@@ -51,8 +51,8 @@ fn fett_kursiv_kombiniert() {
     assert!(t.contains("#std.strong[#std.emph["), "{t}");
     assert!(t.contains("#std.strong[nur fett]"), "{t}");
     assert!(t.contains("#std.emph[nur kursiv]"), "{t}");
-    // Die Kombination darf keine Sternchen übriglassen.
-    assert!(!t.contains("#std.emph[fett und kursiv*"), "{t}");
+    // Die Kombination darf keine Sternchen übriglassen (der Codegen schließt mit `];`).
+    assert!(!t.contains("fett und kursiv*"), "{t}");
 }
 
 #[test]
