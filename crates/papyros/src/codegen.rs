@@ -125,9 +125,13 @@ fn escape(s: &str, at_start: bool) -> String {
     out
 }
 
+/// Taugt der Name als Typst-Variable? `#let`-Bezeichner kennen kein `-` (das wäre
+/// eine Subtraktion) und keine Schlüsselwörter (`in`, `for`, `none` …).
 fn typst_ident_ok(name: &str) -> bool {
     let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_') && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && chars.all(|c| c.is_alphanumeric() || c == '_')
+        && !front::is_keyword(name)
 }
 
 fn label_ok(label: &str) -> bool {
@@ -195,6 +199,19 @@ impl<'a> Gen<'a> {
 
     fn err(&mut self, file: &PrsFile, line: usize, msg: impl Into<String>) {
         self.errors.push(Diagnostic::error(msg).at(&file.path, line));
+    }
+
+    /// Standardwert eines Props als Typst-Code – Literale werden typspezifisch
+    /// übersetzt (`color = navy`, `date = 2026-01-01`, `width = 3cm`), alles andere
+    /// ist ein papyros-Ausdruck.
+    fn prop_default(&mut self, file: &PrsFile, line: usize, p: &Prop) -> String {
+        let Some(d) = p.default.as_deref() else { return "none".into() };
+        let mut problems = vec![];
+        let code = front::default_to_typst(d, &p.ty, &p.name, &mut problems);
+        for msg in problems {
+            self.err(file, line, msg);
+        }
+        code
     }
 
     fn expr(&mut self, file: &PrsFile, line: usize, e: &str) -> String {
@@ -448,6 +465,14 @@ impl<'a> Gen<'a> {
                     if typst_ident_ok(k) {
                         self.mark(entry, 1);
                         self.w(&format!("#let {k} = {}\n", front::json_to_typst(v)));
+                    } else {
+                        // Kein gültiger Bezeichner (`in`, `first-name`, …): stilles Weglassen
+                        // sähe wie ein Tippfehler im Code aus – die Daten bleiben über `data` erreichbar.
+                        self.warnings.push(
+                            Diagnostic::warning(format!("Datenfeld `{k}` ist kein Typst-Name und wird nicht als Variable gesetzt"))
+                                .in_file(&entry.path)
+                                .hint(format!("nutze `data.at({})` oder benenne das Feld um (erlaubt sind Buchstaben, Ziffern und `_`)", quote(k))),
+                        );
                     }
                 }
             }
@@ -463,7 +488,7 @@ impl<'a> Gen<'a> {
                     }
                     Some(v) => front::value_to_typst(v, &p.ty, &p.name, &mut problems),
                     None => match &p.default {
-                        Some(d) => self.expr(entry, p.line, d),
+                        Some(_) => self.prop_default(entry, p.line, p),
                         None if p.required => {
                             let msg = if data.is_none() {
                                 format!("Pflichtfeld `{}` fehlt – keine Daten angegeben", p.name)
@@ -852,16 +877,13 @@ impl<'a> Gen<'a> {
         let mut params = vec![];
         for p in &file.front.props {
             if !typst_ident_ok(&p.name) {
-                self.err(file, p.line, format!("Prop-Name `{}` ist ungültig (nur Buchstaben, Ziffern, - und _)", p.name));
+                self.err(file, p.line, format!("Prop-Name `{}` ist ungültig (nur Buchstaben, Ziffern und _)", p.name));
                 continue;
             }
-            let default = match &p.default {
-                Some(d) => {
-                    let e = self.expr(file, p.line, d);
-                    if matches!(p.ty, Ty::Path) { format!("__pp_resolve({}, {e})", quote(&file.dir)) } else { e }
-                }
-                None => "none".into(),
-            };
+            let mut default = self.prop_default(file, p.line, p);
+            if matches!(p.ty, Ty::Path) && p.default.is_some() {
+                default = format!("__pp_resolve({}, {default})", quote(&file.dir));
+            }
             params.push(format!("{}: {default}", p.name));
         }
         params.push("__slots: (:)".into());
@@ -870,7 +892,7 @@ impl<'a> Gen<'a> {
         self.w("#let slots = __slots;");
         // Objekt-Props: fehlende optionale Felder mit Standardwerten auffüllen
         for p in &file.front.props {
-            if let Some(code) = self.shape(file, &p.name, &p.ty, &p.name) {
+            if let Some(code) = self.shape(file, &p.name, &p.ty, &p.name, p.line) {
                 self.w(&format!("#let {} = {code};", p.name));
             }
         }
@@ -903,45 +925,101 @@ impl<'a> Gen<'a> {
         self.w("]\n");
     }
 
-    /// Typst-Code, der ein Objekt/eine Objektliste gemäß Schema normalisiert.
-    fn shape(&mut self, file: &PrsFile, var: &str, ty: &Ty, name: &str) -> Option<String> {
-        let obj = |g: &mut Self, v: &str, fields: &[Prop]| {
-            let defaults: Vec<String> = fields
-                .iter()
-                .filter(|f| !f.required)
-                .map(|f| {
-                    let d = f.default.as_deref().map_or("none".to_string(), |d| g.expr(file, f.line, d));
-                    format!("{}: {d}", quote(&f.name))
-                })
-                .collect();
-            let required: Vec<String> = fields.iter().filter(|f| f.required).map(|f| quote(&f.name)).collect();
-            format!(
-                "__pp_obj({v}, ({}), ({}), {})",
-                if defaults.is_empty() { ":".to_string() } else { defaults.join(", ") },
-                if required.is_empty() { String::new() } else { format!("{},", required.join(", ")) },
-                quote(name)
-            )
-        };
+    /// Typst-Code, der einen Wert gemäß Schema normalisiert – verschachtelte Objekte
+    /// und Objektlisten rekursiv, damit auch `user.addr.city` seine Standardwerte bekommt.
+    fn shape(&mut self, file: &PrsFile, value: &str, ty: &Ty, name: &str, line: usize) -> Option<String> {
+        let mut problems = vec![];
+        let code = self.shape_code(&mut problems, value, ty, name, 0);
+        for msg in problems {
+            self.err(file, line, msg);
+        }
+        code
+    }
+
+    /// Wie [`Gen::shape`], meldet Feld-Standardwerte aber in `problems` (die Felder
+    /// verschachtelter Objekte kennen keine eigene Zeile).
+    fn shape_code(
+        &mut self,
+        problems: &mut Vec<String>,
+        value: &str,
+        ty: &Ty,
+        name: &str,
+        depth: usize,
+    ) -> Option<String> {
         match ty {
-            Ty::Object(fields) if !fields.is_empty() => Some(obj(self, var, fields)),
             Ty::List(inner) => match inner.as_ref() {
                 Ty::Object(fields) if !fields.is_empty() => {
-                    let item = obj(self, "__x", fields);
-                    Some(format!("if {var} == none {{ none }} else {{ __pp_iter({var}).map(__x => {item}) }}"))
+                    let item = self.shape_code(problems, &format!("__x{depth}"), inner, name, depth + 1)?;
+                    Some(format!("if {value} == none {{ none }} else {{ __pp_iter({value}).map(__x{depth} => {item}) }}"))
                 }
                 _ => None,
             },
+            Ty::Object(fields) if !fields.is_empty() => {
+                let mut defaults: Vec<String> = vec![];
+                let mut required: Vec<String> = vec![];
+                let mut updates: Vec<String> = vec![];
+                for f in fields {
+                    if f.required {
+                        required.push(quote(&f.name));
+                    }
+                    let sub = format!("{name}.{}", f.name);
+                    let nested = match &f.ty {
+                        Ty::Object(inner) => !inner.is_empty(),
+                        Ty::List(inner) => matches!(inner.as_ref(), Ty::Object(o) if !o.is_empty()),
+                        _ => false,
+                    };
+                    if nested {
+                        // Standardwert des Feldes normalisieren, sonst die Standardwerte der
+                        // verschachtelten Struktur – ein fehlendes Objekt bleibt so vollständig.
+                        let fallback = match &f.default {
+                            Some(d) => front::default_to_typst(d, &f.ty, &sub, problems),
+                            None => match &f.ty {
+                                Ty::Object(inner) => front::object_defaults(inner, &sub, problems),
+                                _ => "none".to_string(),
+                            },
+                        };
+                        defaults.push(format!("{}: {fallback}", quote(&f.name)));
+                        let value = format!("__o{depth}.at({}, default: none)", quote(&f.name));
+                        let code = self.shape_code(problems, &value, &f.ty, &sub, depth + 1).unwrap_or(value);
+                        updates.push(format!("{}: {code}", quote(&f.name)));
+                    } else if !f.required {
+                        let d = match &f.default {
+                            Some(d) => front::default_to_typst(d, &f.ty, &sub, problems),
+                            None => "none".to_string(),
+                        };
+                        defaults.push(format!("{}: {d}", quote(&f.name)));
+                    }
+                }
+                let req = if required.is_empty() { String::new() } else { format!("{},", required.join(", ")) };
+                let obj = format!("__pp_obj({value}, ({}), ({req}), {})", defaults.join(", "), quote(name));
+                Some(if updates.is_empty() {
+                    obj
+                } else {
+                    format!(
+                        "{{ let __o{depth} = {obj}; if __o{depth} == none {{ none }} else {{ __o{depth} + ({}) }} }}",
+                        updates.join(", ")
+                    )
+                })
+            }
             _ => None,
         }
     }
 
     fn component_call(&mut self, ctx: &Ctx, el: &Element, comp: &Component) {
         let props = &comp.file.front.props;
-        let mut call_args = vec![];
+        let mut call_args: Vec<(String, String, String)> = vec![];
         for a in &el.attrs {
             let akey = norm_key(&a.name);
             if matches!(akey.as_str(), "class" | "style" | "slot") {
                 continue;
+            }
+            // `first-name` und `first_name` treffen dieselbe Prop – stilles Überschreiben vermeiden.
+            if let Some((_, prev, _)) = call_args.iter().find(|(k, ..)| *k == akey) {
+                self.err(
+                    ctx.file,
+                    a.line,
+                    format!("<{}> hat das Attribut `{}` doppelt (schon als `{prev}` gesetzt)", el.name, a.name),
+                );
             }
             let Some(p) = props.iter().find(|p| norm_key(&p.name) == akey) else {
                 let hint = suggest(&a.name, props.iter().map(|p| p.name.as_str()));
@@ -956,7 +1034,12 @@ impl<'a> Gen<'a> {
                 continue;
             };
             let v = self.attr_value(ctx, el, a, p);
-            call_args.push(format!("{}: {v}", p.name));
+            let entry = (akey, a.name.clone(), format!("{}: {v}", p.name));
+            match call_args.iter_mut().find(|(k, ..)| *k == entry.0) {
+                // Späteres Attribut gewinnt (der Fehler oben sagt es bereits).
+                Some(e) => *e = entry,
+                None => call_args.push(entry),
+            }
         }
         for p in props {
             if p.required && el.attr(&p.name).is_none() {
@@ -975,7 +1058,14 @@ impl<'a> Gen<'a> {
                 && let Item::Element(ch) = item.as_ref()
                 && let Some(slot) = ch.attr_str("slot")
             {
-                named.push((norm_key(slot), child));
+                let key = norm_key(slot);
+                if let Some(e) = named.iter_mut().find(|(k, _)| *k == key) {
+                    // Zwei Elemente mit demselben Slot: der letzte gewinnt, der Fehler bleibt sichtbar.
+                    self.err(ctx.file, ch.line, format!("Slot `{slot}` ist in <{}> doppelt vergeben", el.name));
+                    e.1 = child;
+                } else {
+                    named.push((key, child));
+                }
                 continue;
             }
             rest.push(child.clone());
@@ -984,8 +1074,8 @@ impl<'a> Gen<'a> {
             self.used_bibliography = true;
         }
         self.w(&format!("__c_{}(", comp.name));
-        for a in &call_args {
-            self.w(a);
+        for (_, _, code) in &call_args {
+            self.w(code);
             self.w(", ");
         }
         if !named.is_empty() {
@@ -1029,7 +1119,15 @@ impl<'a> Gen<'a> {
             }
             AttrValue::Expr(e) => {
                 let t = self.expr(file, a.line, e);
-                if matches!(p.ty, Ty::Path) { format!("__pp_resolve({}, ({t}))", quote(&file.dir)) } else { format!("({t})") }
+                // Dynamische Werte typspezifisch konvertieren, damit `color={hex}`,
+                // `date={iso}` und `width={len}` auch mit Text-Daten funktionieren.
+                match &p.ty {
+                    Ty::Path => format!("__pp_resolve({}, ({t}))", quote(&file.dir)),
+                    Ty::Color => format!("__pp_color_val(({t}))"),
+                    Ty::Length => format!("__pp_len_val(({t}))"),
+                    Ty::Date => format!("__pp_date(({t}))"),
+                    _ => format!("({t})"),
+                }
             }
             AttrValue::Str(s) => {
                 let bad = |g: &mut Self, what: &str| {
@@ -1037,24 +1135,30 @@ impl<'a> Gen<'a> {
                     "none".to_string()
                 };
                 match &p.ty {
-                    Ty::String | Ty::Any | Ty::List(_) | Ty::Object(_) => quote(s),
+                    Ty::String | Ty::Any => quote(s),
+                    // Eine Liste oder ein Objekt ist als Text nicht darstellbar – als String
+                    // durchgereicht würde `__pp_iter`/`__pp_obj` erst zur Laufzeit scheitern.
+                    Ty::List(_) => bad(self, "eine Liste als Ausdruck, z. B. items={[\"a\", \"b\"]}"),
+                    Ty::Object(_) => bad(self, "ein Objekt als Ausdruck, z. B. kunde={name: \"…\"}"),
                     Ty::Content => format!("[{}]", escape(s, true)),
                     Ty::Path => self.resolve_path(file, a.line, s),
                     Ty::Number => match s.trim().replace(',', ".").parse::<f64>() {
-                        Ok(n) => format!("{n:?}"),
+                        Ok(n) if n.is_finite() => format!("{n:?}"),
+                        // `NaN`/`inf` parsen erfolgreich, sind in Typst aber kein Zahlenliteral.
+                        Ok(_) => bad(self, "eine endliche Zahl"),
                         Err(_) => bad(self, "eine Zahl"),
                     },
                     Ty::Int => match s.trim().parse::<i64>() {
                         Ok(n) => n.to_string(),
                         Err(_) => bad(self, "eine ganze Zahl"),
                     },
-                    Ty::Bool => match s.trim() {
-                        "true" | "ja" => "true".into(),
-                        "false" | "nein" => "false".into(),
+                    Ty::Bool => match s.trim().to_lowercase().as_str() {
+                        "true" | "ja" | "wahr" => "true".into(),
+                        "false" | "nein" | "falsch" => "false".into(),
                         _ => bad(self, "true oder false"),
                     },
                     Ty::Length => css::length(s).unwrap_or_else(|_| bad(self, "eine Länge wie 3cm")),
-                    Ty::Color => css::color(s).unwrap_or_else(|_| bad(self, "eine Farbe wie #e63946")),
+                    Ty::Color => front::color_to_typst(s).unwrap_or_else(|_| bad(self, "eine Farbe wie #e63946")),
                     Ty::Date => match front::parse_date(s) {
                         Some((y, m, d)) => format!("std.datetime(year: {y}, month: {m}, day: {d})"),
                         None => bad(self, "ein Datum JJJJ-MM-TT"),
@@ -1394,15 +1498,21 @@ impl<'a> Gen<'a> {
                     self.unknown_element(ctx, el);
                     return;
                 };
-                let styled_wrapper = el.attr("class").is_some() || el.attr("style").is_some();
-                if styled_wrapper {
+                let call = |g: &mut Gen, ctx: &Ctx, _: bool| {
+                    g.w("#");
+                    g.component_call(ctx, el, comp);
+                    g.w(";");
+                };
+                // `class={ausdruck}` gilt auch für eigene Komponenten (Klassen zur Laufzeit).
+                if let Some(AttrValue::Expr(class_expr)) = el.attr("class").map(|a| &a.value) {
+                    let class_expr = class_expr.clone();
+                    self.w("#");
+                    self.boxed_dynamic_class(ctx, el, &class_expr, &call);
+                    self.w(";");
+                } else if el.attr("class").is_some() || el.attr("style").is_some() {
                     let Some(styled) = self.element_style(ctx, el) else { return };
                     self.w("#");
-                    self.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, _| {
-                        g.w("#");
-                        g.component_call(ctx, el, comp);
-                        g.w(";");
-                    });
+                    self.boxed(ctx, el, &styled, &call);
                     self.w(";");
                 } else {
                     self.w("#");
@@ -1779,7 +1889,15 @@ impl<'a> Gen<'a> {
         match s.display {
             Display::Grid | Display::Flex => {
                 self.w("let cells = (");
-                self.cells(&inner_ctx, &el.children);
+                // Eigene Komponenten sind eine Zelle: ihre Kinder sind Slots/Props, keine
+                // Grid-Kinder – sonst verschluckt das Raster den Komponentenaufruf ganz.
+                if self.comps.contains_key(&norm_key(&el.name)) {
+                    self.w("[");
+                    content(self, &inner_ctx, true);
+                    self.w("],");
+                } else {
+                    self.cells(&inner_ctx, &el.children);
+                }
                 self.w(")\n");
                 let gap_c = s.col_gap.clone().unwrap_or_else(|| "0pt".into());
                 let gap_r = s.row_gap.clone().unwrap_or_else(|| "0pt".into());
@@ -2198,7 +2316,10 @@ mod tests {
         assert_eq!(escape("1. punkt", true), r"1\. punkt");
         assert_eq!(escape("+ plus", true), r"\+ plus");
         assert!(typst_ident_ok("mein_feld"));
-        assert!(typst_ident_ok("mein-feld"));
+        // `-` wäre in `#let mein-feld = …` eine Subtraktion und ist deshalb kein Bezeichner.
+        assert!(!typst_ident_ok("mein-feld"));
+        assert!(!typst_ident_ok("in"));
+        assert!(!typst_ident_ok("none"));
         assert!(!typst_ident_ok("123abc"));
         assert!(!typst_ident_ok("a b"));
         assert!(label_ok("kap-einleitung"));

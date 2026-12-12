@@ -391,9 +391,18 @@ impl Project {
 fn fill_template(t: &str, data: Option<&Json>) -> String {
     let mut out = String::new();
     let mut rest = t;
-    while let Some(open) = rest.find('{') {
+    loop {
+        // Das gefundene Präfix darf am Ende nur einmal ausgegeben werden – sonst
+        // verdoppelt ein ungeschlossenes `{` den Text davor (`Brief-{name`).
+        let Some(open) = rest.find('{') else {
+            out.push_str(rest);
+            break;
+        };
         out.push_str(&rest[..open]);
-        let Some(close) = rest[open..].find('}') else { break };
+        let Some(close) = rest[open..].find('}') else {
+            out.push_str(&rest[open..]);
+            break;
+        };
         let key = rest[open + 1..open + close].trim();
         let value = data.and_then(|d| d.get_path(key)).map(|v| match v {
             Json::String(s) => s.clone(),
@@ -402,7 +411,6 @@ fn fill_template(t: &str, data: Option<&Json>) -> String {
         out.push_str(&value.unwrap_or_default());
         rest = &rest[open + close + 1..];
     }
-    out.push_str(rest);
     out
 }
 

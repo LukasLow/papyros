@@ -136,6 +136,16 @@ impl<'a> Parser<'a> {
         self.errors.push(Diagnostic::error(msg).at(self.file, line).hint(hint));
     }
 
+    /// Attribut anhängen – ein doppelter Name ist fast immer ein Tippfehler und
+    /// würde sonst still den ersten Wert überschreiben.
+    fn push_attr(&mut self, attrs: &mut Vec<Attr>, attr: Attr) {
+        if let Some(prev) = attrs.iter().find(|a| a.name.eq_ignore_ascii_case(&attr.name)) {
+            let hint = format!("das erste `{}` steht in Zeile {}", prev.name, prev.line);
+            self.err_hint(attr.line, format!("Attribut `{}` ist doppelt", attr.name), hint);
+        }
+        attrs.push(attr);
+    }
+
     fn starts(&self, at: usize, pat: &str) -> bool {
         self.b.get(at..at + pat.len()) == Some(pat.as_bytes())
     }
@@ -794,7 +804,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if self.b.get(self.pos) != Some(&b'=') {
-                attrs.push(Attr { name, value: AttrValue::Flag, line });
+                self.push_attr(&mut attrs, Attr { name, value: AttrValue::Flag, line });
                 continue;
             }
             self.pos += 1;
@@ -805,20 +815,21 @@ impl<'a> Parser<'a> {
                     let raw = self.s[self.pos + 1..end].to_string();
                     self.advance_counting(end + 1);
                     let val = if name == "style" { AttrValue::Str(raw) } else { string_attr(&raw) };
-                    attrs.push(Attr { name, value: val, line });
+                    self.push_attr(&mut attrs, Attr { name, value: val, line });
                 }
                 b'{' => {
                     let end = self.match_brace(self.pos)?;
                     let expr = self.s[self.pos + 1..end].trim().to_string();
                     self.advance_counting(end + 1);
-                    attrs.push(Attr { name, value: AttrValue::Expr(expr), line });
+                    self.push_attr(&mut attrs, Attr { name, value: AttrValue::Expr(expr), line });
                 }
                 _ => {
                     let start = self.pos;
                     while self.pos < self.b.len() && !self.b[self.pos].is_ascii_whitespace() && !matches!(self.b[self.pos], b'>' | b'/') {
                         self.pos += 1;
                     }
-                    attrs.push(Attr { name, value: AttrValue::Str(self.s[start..self.pos].to_string()), line });
+                    let val = AttrValue::Str(self.s[start..self.pos].to_string());
+                    self.push_attr(&mut attrs, Attr { name, value: val, line });
                 }
             }
         }
