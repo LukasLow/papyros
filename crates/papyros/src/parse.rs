@@ -156,31 +156,74 @@ impl<'a> Parser<'a> {
 
     /// Passende `}` zu einer `{` bei `open` finden (Klammern und Strings beachten).
     fn match_brace(&self, open: usize) -> Option<usize> {
-        let mut depth = 0i32;
-        let mut i = open;
+        match_brace_bytes(self.b, open)
+    }
+
+    /// Zitierten Attributwert ab `self.pos` (öffnendes `q`) lesen.
+    ///
+    /// Liefert (Wert, Index des schließenden `q`). Innerhalb `{…}` sind Klammern,
+    /// Strings und Escapes erlaubt; `\q` steht dort wie im Literal für das Zeichen
+    /// `q` selbst (`title="{\"x\"}"` → Ausdruck `"x"`).
+    fn quoted_attr_value(&self, q: u8) -> Option<(String, usize)> {
+        let mut out = String::new();
+        let mut i = self.pos + 1;
+        let mut from = i;
+        let mut depth = 0usize;
+        let mut in_str: Option<u8> = None;
         while i < self.b.len() {
-            match self.b[i] {
-                b'{' | b'(' | b'[' => depth += 1,
-                b'}' | b')' | b']' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return (self.b[i] == b'}').then_some(i);
-                    }
+            let c = self.b[i];
+            if let Some(sq) = in_str {
+                // Innerhalb eines Strings im Ausdruck bleiben Escapes dem Ausdruck überlassen.
+                if c == b'\\' {
+                    i = self.skip_escape(i);
+                    continue;
                 }
-                q @ (b'"' | b'\'') => {
-                    i += 1;
-                    while i < self.b.len() && self.b[i] != q {
-                        if self.b[i] == b'\\' {
-                            i += 1;
-                        }
-                        i += 1;
-                    }
+                if c == sq {
+                    in_str = None;
                 }
-                _ => {}
+                i += 1;
+                continue;
             }
-            i += 1;
+            match c {
+                b'"' | b'\'' if depth > 0 => {
+                    in_str = Some(c);
+                    i += 1;
+                }
+                b'{' => {
+                    depth += 1;
+                    i += 1;
+                }
+                b'(' | b'[' if depth > 0 => {
+                    depth += 1;
+                    i += 1;
+                }
+                b'}' | b')' | b']' if depth > 0 => {
+                    depth -= 1;
+                    i += 1;
+                }
+                b'\\' if self.b.get(i + 1) == Some(&q) => {
+                    out.push_str(&self.s[from..i]);
+                    out.push(q as char);
+                    i += 2;
+                    from = i;
+                }
+                _ if c == q => {
+                    out.push_str(&self.s[from..i]);
+                    return Some((out, i));
+                }
+                _ => i += 1,
+            }
         }
         None
+    }
+
+    /// Position hinter `\\` + nächstem Zeichen (UTF-8-sicher).
+    fn skip_escape(&self, i: usize) -> usize {
+        let mut j = i + 1;
+        if let Some(c) = self.s[j..].chars().next() {
+            j += c.len_utf8();
+        }
+        j
     }
 
     fn seq(&mut self, stop: Stop) -> (Vec<Seg>, Term) {
@@ -607,16 +650,26 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
                 continue;
             }
-            if self.b.get(self.pos) != Some(&b'=') {
+            // Leerraum um `=` erlauben (`a = "b"`, `a= "b"`, `a ="b"`).
+            let mut eq = self.pos;
+            while self.b.get(eq).is_some_and(u8::is_ascii_whitespace) {
+                eq += 1;
+            }
+            if self.b.get(eq) != Some(&b'=') {
                 attrs.push(Attr { name, value: AttrValue::Flag, line });
                 continue;
             }
-            self.pos += 1;
+            self.advance_counting(eq + 1);
+            while self.b.get(self.pos).is_some_and(u8::is_ascii_whitespace) {
+                let next = self.pos + 1;
+                self.advance_counting(next);
+            }
             match self.b.get(self.pos)? {
                 q @ (b'"' | b'\'') => {
-                    let q = *q as char;
-                    let end = self.s[self.pos + 1..].find(q)? + self.pos + 1;
-                    let raw = self.s[self.pos + 1..end].to_string();
+                    let Some((raw, end)) = self.quoted_attr_value(*q) else {
+                        self.err(line, format!("Attributwert von `{name}` wird nicht geschlossen (offenes `{{…}}` oder fehlendes Anführungszeichen)"));
+                        return None;
+                    };
                     self.advance_counting(end + 1);
                     let val = if name == "style" { AttrValue::Str(raw) } else { string_attr(&raw) };
                     attrs.push(Attr { name, value: val, line });
@@ -684,23 +737,67 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Passende `}` zu einer `{` bei `open` finden (Klammern und Strings beachten).
+fn match_brace_bytes(b: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut i = open;
+    while i < b.len() {
+        match b[i] {
+            b'{' | b'(' | b'[' => depth += 1,
+            b'}' | b')' | b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return (b[i] == b'}').then_some(i);
+                }
+            }
+            q @ (b'"' | b'\'') => {
+                i += 1;
+                while i < b.len() && b[i] != q {
+                    if b[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
 /// `"a {x} b"` → Ausdruck `"a " + str(x) + " b"`; ohne `{` bleibt es ein String.
 fn string_attr(raw: &str) -> AttrValue {
     if !raw.contains('{') {
         return AttrValue::Str(raw.to_string());
     }
+    let b = raw.as_bytes();
     let mut parts = vec![];
-    let mut rest = raw;
-    while let Some(open) = rest.find('{') {
-        let Some(close) = rest[open..].find('}') else { break };
-        if open > 0 {
-            parts.push(crate::expr::quote(&rest[..open]));
+    let mut text_from = 0;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'{' {
+            i += 1;
+            continue;
         }
-        parts.push(format!("__pp_str({})", rest[open + 1..open + close].trim()));
-        rest = &rest[open + close + 1..];
+        // Klammern und Strings im Ausdruck zählen mit (`{len({'a': 1})}`).
+        let Some(close) = match_brace_bytes(b, i) else { break };
+        let expr = raw[i + 1..close].trim();
+        if !expr.is_empty() {
+            if text_from < i {
+                parts.push(crate::expr::quote(&raw[text_from..i]));
+            }
+            parts.push(format!("__pp_str({expr})"));
+            text_from = close + 1;
+        }
+        i = close + 1;
     }
-    if !rest.is_empty() {
-        parts.push(crate::expr::quote(rest));
+    if parts.is_empty() {
+        // Kein Ausdruck gefunden (z. B. `{}` oder offene Klammer): bleibt Text.
+        return AttrValue::Str(raw.to_string());
+    }
+    if text_from < raw.len() {
+        parts.push(crate::expr::quote(&raw[text_from..]));
     }
     AttrValue::Expr(parts.join(" + "))
 }
@@ -775,5 +872,66 @@ mod tests {
         // Leerer Ausdruck
         let e = parse_body("Hallo {}", 1, "t.prs").unwrap_err();
         assert!(e[0].message.contains("leerer Ausdruck"));
+    }
+
+    /// Wert eines Attributs als lesbarer Text (`str:`/`expr:`/`flag`).
+    fn dump(v: &AttrValue) -> String {
+        match v {
+            AttrValue::Str(s) => format!("str:{s}"),
+            AttrValue::Expr(e) => format!("expr:{e}"),
+            AttrValue::Flag => "flag".into(),
+        }
+    }
+
+    /// Rohtwert einer `title="…"`-Attributangabe (leer bei Fehler).
+    fn attr_raw(src: &str) -> String {
+        let body = parse_body(src, 1, "t.prs").unwrap();
+        let Block::Item(item) = &body.blocks[0] else { panic!("Element erwartet") };
+        let Item::Element(el) = item.as_ref() else { panic!("Element erwartet") };
+        match &el.attr("title").expect("title fehlt").value {
+            AttrValue::Str(s) => s.clone(),
+            AttrValue::Expr(e) => e.clone(),
+            AttrValue::Flag => "<flag>".into(),
+        }
+    }
+
+    #[test]
+    fn string_attr_balanciert_klammern_und_strings() {
+        // `}` im String beendet die Interpolation nicht
+        assert_eq!(dump(&string_attr("{upper('a}b')}")), "expr:__pp_str(upper('a}b'))");
+        // verschachtelte Klammern (Dict-Literal)
+        assert_eq!(
+            dump(&string_attr("Anzahl: {len({'a': 1, 'b': 2})}")),
+            "expr:\"Anzahl: \" + __pp_str(len({'a': 1, 'b': 2}))"
+        );
+        // Text um die Interpolation bleibt String
+        assert_eq!(dump(&string_attr("Summe: {x | eur}")), "expr:\"Summe: \" + __pp_str(x | eur)");
+        // ohne Interpolation bleibt es ein String
+        assert_eq!(dump(&string_attr("nur Text")), "str:nur Text");
+        // offene Klammer und leere Interpolation bleiben Text statt Panik
+        assert_eq!(dump(&string_attr("offen {x")), "str:offen {x");
+        assert_eq!(dump(&string_attr("leer {}")), "str:leer {}");
+    }
+
+    #[test]
+    fn attributwert_loest_escapes_auf() {
+        // `\"` innerhalb `{…}` beendet den Attributwert nicht
+        assert_eq!(attr_raw("<cmp title=\"{\\\"x\\\"}\"/>"), "__pp_str(\"x\")");
+        // Escapes innerhalb eines Strings im Ausdruck bleiben dem Ausdruck überlassen
+        assert_eq!(attr_raw("<cmp title=\"{'a\\\"b'}\"/>"), "__pp_str('a\\\"b')");
+        // im Literal wird das escapte Anführungszeichen aufgelöst
+        assert_eq!(attr_raw("<cmp title=\"sag \\\"hallo\\\"\"/>"), "sag \"hallo\"");
+    }
+
+    #[test]
+    fn leerzeichen_um_gleich_im_tag() {
+        assert_eq!(attr_raw("<cmp title = \"a\"/>"), "a");
+        assert_eq!(attr_raw("<cmp title= \"a\"/>"), "a");
+        assert_eq!(attr_raw("<cmp title =\"a\"/>"), "a");
+        // Flag-Attribute bleiben Flags
+        let body = parse_body("<cmp disabled title = \"a\"/>", 1, "t.prs").unwrap();
+        let Block::Item(item) = &body.blocks[0] else { panic!("Element erwartet") };
+        let Item::Element(el) = item.as_ref() else { panic!("Element erwartet") };
+        assert_eq!(el.attr("disabled").map(|a| dump(&a.value)), Some("flag".into()));
     }
 }
