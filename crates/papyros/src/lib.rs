@@ -178,8 +178,7 @@ impl Project {
     /// Beispieldaten aus `data:` im Kopf von `+document.prs`.
     pub fn default_data(&self) -> Result<Option<Json>, Diagnostic> {
         let Some(text) = self.files.get(&self.entry).and_then(|b| std::str::from_utf8(b).ok()) else { return Ok(None) };
-        let (yaml, _, _) = front::split(text);
-        let Some((yaml, line)) = yaml else { return Ok(None) };
+        let front::Head::Present { yaml, line, .. } = front::split(text) else { return Ok(None) };
         let Ok(f) = front::parse(yaml, line, &self.entry) else { return Ok(None) };
         let Some(path) = f.data else { return Ok(None) };
         let full = compiler::join(&compiler::dir_of(&self.entry), &path);
@@ -299,8 +298,10 @@ impl Project {
             .files
             .get(&self.entry)
             .and_then(|b| std::str::from_utf8(b).ok())
-            .and_then(|t| front::split(t).0)
-            .and_then(|(y, l)| front::parse(y, l, &self.entry).ok())
+            .and_then(|t| match front::split(t) {
+                front::Head::Present { yaml, line, .. } => front::parse(yaml, line, &self.entry).ok(),
+                front::Head::Absent | front::Head::Unclosed => None,
+            })
             .and_then(|f| f.output);
         let mut name = match template {
             Some(t) => fill_template(&t, data),

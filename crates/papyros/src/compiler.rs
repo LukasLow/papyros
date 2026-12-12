@@ -58,8 +58,12 @@ pub fn join(dir: &str, rel: &str) -> String {
 }
 
 pub fn parse_prs(path: &str, text: &str) -> Result<PrsFile, Vec<Diagnostic>> {
-    let (yaml, body_src, first_line) = front::split(text);
     let mut errors = vec![];
+    let (yaml, body_src, first_line) = match front::split(text) {
+        front::Head::Present { yaml, line, body, body_line } => (Some((yaml, line)), body, body_line),
+        front::Head::Absent => (None, text, 1),
+        front::Head::Unclosed => return Err(vec![front::Head::unclosed_error(path)]),
+    };
     let front = match yaml {
         Some((y, line)) => front::parse(y, line, path).unwrap_or_else(|mut e| {
             errors.append(&mut e);
