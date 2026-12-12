@@ -115,6 +115,23 @@
   let k = std.lower(name).replace("-", "").replace("_", "").replace(" ", "")
   if k in slots { slots.at(k) } else { none }
 }
+// Enthält ein Slot-/Body-Inhalt etwas Sichtbares? (leere Blöcke zählen nicht)
+#let __pp_has(c) = if c == none { false } else if std.type(c) == std.content { c.fields().len() > 0 } else { true }
+// Mehrzeilige Texte aus Props: ein echtes oder geschriebenes "\n" wird zum Zeilenumbruch.
+#let __pp_lines(s) = std.str(s).replace("\\n", "\n").split("\n").map(l => l.trim()).filter(l => l != "").join(std.linebreak())
+// Seitenzahlen: `#set page(numbering: …)` in einer Komponente erreicht keine Seite,
+// weil der Komponenten-Block leer ist. `<page-number>` merkt sich das Format deshalb
+// in einem State, den die Fußzeile hier liest.
+#let __pp_page_fmt = std.state("__pp_page_fmt", none)
+// Muster mit Gesamtzahl ("1 / 1", "1 von 3") brauchen beide Zählerstände.
+#let __pp_page_both(f) = f.contains("/") or f.contains(" von ") or f.contains(" of ")
+#let __pp_page_number() = context {
+  let f = __pp_page_fmt.get()
+  if f == none or f == "" { none } else {
+    std.align(std.center, std.counter(std.page).display(f, both: __pp_page_both(f)))
+  }
+}
+#set std.page(footer: __pp_page_number())
 // Verweise auf Überschriften ohne Nummer zeigen den Titel als Link
 #show std.ref: it => {
   let el = it.element

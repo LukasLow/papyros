@@ -1,5 +1,6 @@
 ---
 # Mehrspaltige Geschäfts-Fußzeile (Adresse, Kontakt, Bank, Register) mit feiner Trennlinie.
+# Leere Spalten entfallen, damit z. B. fehlende Kontaktdaten keine Lücke hinterlassen.
 props:
   columns: list
 ---
@@ -17,10 +18,11 @@ props:
 .col { white-space: pre-line; }
 </style>
 
-{#if len(columns) > 0}
+{@let gefuellt = [c for c in columns if __pp_str(c).trim() != ""]}
+{#if len(gefuellt) > 0}
 <cmp class="footer">
-  {#each columns as col}
-  <cmp class="col">{col}</cmp>
+  {#each gefuellt as col}
+  <cmp class="col">{__pp_lines(col)}</cmp>
   {/each}
 </cmp>
 {/if}

@@ -1,10 +1,12 @@
 ---
 # Seitenzahlen konfigurieren (Format z. B. "1", "I", "i", "1 / 1"; optional Startnummer).
+# Das Format landet in einem State (Prelude `__pp_page_fmt`), weil `#set page(numbering: …)`
+# in diesem Block keine Seite erreichen würde – der Komponenten-Block ist leer.
 props:
   format: string = "1"
   start: number?
 ---
 <typst>
-#set std.page(numbering: format)
+#__pp_page_fmt.update(if format == "" { none } else { format })
 #if start != none { std.counter(std.page).update(std.int(start)) }
 </typst>
