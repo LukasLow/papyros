@@ -72,17 +72,7 @@
   else if s.ends-with("fr") { std.float(s.slice(0, -2)) * 1fr }
   else { std.float(s) * 1pt }
 } else { x }
-#let __pp_named_colors = (
-  "black": "#000000", "white": "#ffffff", "red": "#ff0000", "green": "#008000",
-  "blue": "#0000ff", "gray": "#808080", "grey": "#808080", "silver": "#c0c0c0",
-  "navy": "#000080", "teal": "#008080", "orange": "#ffa500", "yellow": "#ffff00",
-  "purple": "#800080", "maroon": "#800000", "olive": "#808000", "lime": "#00ff00",
-  "aqua": "#00ffff", "fuchsia": "#ff00ff", "pink": "#ffc0cb", "brown": "#a52a2a",
-  "gold": "#ffd700", "darkgreen": "#006400", "darkblue": "#00008b", "darkred": "#8b0000",
-  "darkgray": "#a9a9a9", "lightgray": "#d3d3d3", "whitesmoke": "#f5f5f5",
-  "beige": "#f5f5dc", "ivory": "#fffff0", "tomato": "#ff6347", "crimson": "#dc143c",
-  "forestgreen": "#228b22", "sienna": "#a0522d", "chocolate": "#d2691e",
-)
+// `__pp_named_colors` wird aus `value.rs` erzeugt (vor diesem Prelude) – eine Farbtabelle für Rust und Typst.
 #let __pp_color_val(x) = if x == none { none } else if std.type(x) == std.str {
   let s = x.trim()
   let lo = std.lower(s)
@@ -143,15 +133,31 @@
 #let __pp_months_en = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 #let __pp_months_short_de = ("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
 #let __pp_months_short_en = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+// Datumsregeln wie in `value.rs` (Rust): einstellige Tage/Monate sind erlaubt,
+// unmögliche Monate/Tage (`2026-13-99`, `2026-02-30`) nicht.
+#let __pp_is_digits(s) = s.len() > 0 and s.clusters().all(c => c >= "0" and c <= "9")
+#let __pp_is_leap_year(y) = std.calc.rem(y, 4) == 0 and (std.calc.rem(y, 100) != 0 or std.calc.rem(y, 400) == 0)
+#let __pp_days_in_month(y, m) = {
+  if m == 2 { if __pp_is_leap_year(y) { 29 } else { 28 } }
+  else if m == 4 or m == 6 or m == 9 or m == 11 { 30 }
+  else { 31 }
+}
 #let __pp_date(x) = if x == none { none } else if std.type(x) == std.datetime { x } else {
   let s = std.str(x).trim()
-  let p = s.split("-")
-  if p.len() < 3 { std.panic("ungültiges Datum `" + s + "` (erwartet YYYY-MM-DD)") }
-  let day_part = p.at(2).split("T").at(0).split(" ").at(0)
-  std.datetime(year: std.int(p.at(0)), month: std.int(p.at(1)), day: std.int(day_part))
+  let bad() = std.panic("ungültiges Datum `" + s + "` (erwartet JJJJ-MM-TT)")
+  // Uhrzeit-Suffix abschneiden: `2026-12-06T10:11:12.000Z`
+  let date_part = s.split("T").at(0).split("t").at(0).split(" ").at(0)
+  let p = date_part.split("-")
+  if p.len() != 3 or not __pp_is_digits(p.at(0)) or not __pp_is_digits(p.at(1)) or not __pp_is_digits(p.at(2)) { bad() }
+  let y = std.int(p.at(0))
+  let m = std.int(p.at(1))
+  let d = std.int(p.at(2))
+  if m < 1 or m > 12 or d < 1 or d > __pp_days_in_month(y, m) { bad() }
+  std.datetime(year: y, month: m, day: d)
 }
-#let __pp_is_ascii_alpha(ch) = (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z")
-#let __pp_is_ascii_lower(ch) = ch >= "a" and ch <= "z"
+// Wortzeichen für die Platzhalter-Ersetzung: Buchstaben und Ziffern gehören zu Wörtern,
+// damit `STAMMDATEN` oder `PROGRAMM` unangetastet bleiben.
+#let __pp_is_word(ch) = (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9")
 #let __pp_f_date(x, ..a) = {
   let d = __pp_date(x)
   if d == none { return "" }
@@ -165,22 +171,24 @@
   let out = ""
   let i = 0
   while i < n {
-    let prev_alpha = i > 0 and __pp_is_ascii_alpha(cs.at(i - 1))
-    let prev_lower = i > 0 and __pp_is_ascii_lower(cs.at(i - 1))
+    // Platzhalter greifen nur als eigenes Wort – `STAMMDATEN` und `PROGRAMM` bleiben Text.
+    let prev_word = i > 0 and __pp_is_word(cs.at(i - 1))
     let rem = cs.slice(i).join()
-    if not prev_lower and rem.starts-with("YYYY") and (i + 4 >= n or not __pp_is_ascii_lower(cs.at(i + 4))) {
+    // Steht nach dem Platzhalter der Länge `k` ein Wortzeichen?
+    let ends_word(k) = i + k < n and __pp_is_word(cs.at(i + k))
+    if not prev_word and rem.starts-with("YYYY") and not ends_word(4) {
       out += std.str(d.year()); i += 4
-    } else if not prev_lower and rem.starts-with("MMMM") and (i + 4 >= n or not __pp_is_ascii_lower(cs.at(i + 4))) {
+    } else if not prev_word and rem.starts-with("MMMM") and not ends_word(4) {
       out += months.at(d.month() - 1); i += 4
-    } else if not prev_lower and rem.starts-with("MMM") and (i + 3 >= n or not __pp_is_ascii_lower(cs.at(i + 3))) {
+    } else if not prev_word and rem.starts-with("MMM") and not ends_word(3) {
       out += months_short.at(d.month() - 1); i += 3
-    } else if not prev_lower and rem.starts-with("MM") and (i + 2 >= n or not __pp_is_ascii_lower(cs.at(i + 2))) {
+    } else if not prev_word and rem.starts-with("MM") and not ends_word(2) {
       out += pad(d.month()); i += 2
-    } else if not prev_lower and rem.starts-with("DD") and (i + 2 >= n or not __pp_is_ascii_lower(cs.at(i + 2))) {
+    } else if not prev_word and rem.starts-with("DD") and not ends_word(2) {
       out += pad(d.day()); i += 2
-    } else if not prev_alpha and cs.at(i) == "M" and (i + 1 >= n or not __pp_is_ascii_alpha(cs.at(i + 1))) {
+    } else if not prev_word and cs.at(i) == "M" and not ends_word(1) {
       out += std.str(d.month()); i += 1
-    } else if not prev_alpha and cs.at(i) == "D" and (i + 1 >= n or not __pp_is_ascii_alpha(cs.at(i + 1))) {
+    } else if not prev_word and cs.at(i) == "D" and not ends_word(1) {
       out += std.str(d.day()); i += 1
     } else {
       out += cs.at(i); i += 1

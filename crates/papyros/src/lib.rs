@@ -21,6 +21,7 @@ pub mod front;
 pub mod markdown;
 pub mod parse;
 pub mod stdlib;
+pub mod value;
 mod world;
 
 use std::collections::BTreeMap;
