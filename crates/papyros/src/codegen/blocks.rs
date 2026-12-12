@@ -16,12 +16,6 @@ impl<'a> Gen<'a> {
             self.inlines(ctx, body, true);
             return;
         }
-        if let [Block::Paragraph { body, .. }] = children
-            && !block
-        {
-            self.inlines(ctx, body, true);
-            return;
-        }
         for (i, b) in children.iter().enumerate() {
             if i > 0 {
                 self.w("\n\n");

@@ -46,5 +46,7 @@ fn bibliografie_ohne_steuerzeichen_im_code() {
     let code = typst(&p);
     assert!(!code.contains('\u{0}'), "Steuerzeichen im erzeugten Code: {code:?}");
     assert_eq!(code.matches("#std.bibliography").count(), 1, "genau ein Bibliografie-Aufruf:\n{code}");
-    assert!(!code.contains("__pp_bib_platzhalter__"), "Platzhalter-Text im Code:\n{code}");
+    // Die Positionsmarke ist nur ein Eintrag in `Gen::marks` – sie darf nie im
+    // erzeugten Code stehen (sonst landet sie im PDF-Text oder bricht Typst).
+    assert!(!code.contains("$pp_bibliografie"), "Positionsmarke im Code:\n{code}");
 }
