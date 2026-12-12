@@ -7,8 +7,9 @@ props:
 <typst>
 #set std.page(paper: "a4", flipped: true, margin: 0pt, header: none, footer: none, numbering: none)
 #let __m() = {
+  // `bottom` = Unterkante der Marke am Bogenrand (ohne `dy`), oben am `top`-Rand.
   std.place(std.top + std.left, dx: 148.5mm, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(145)))
-  std.place(std.bottom + std.left, dx: 148.5mm, dy: -4mm, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(145)))
+  std.place(std.bottom + std.left, dx: 148.5mm, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(145)))
 }
 #let __sheet(a, b) = std.block(width: 297mm, height: 210mm, spacing: 0pt, {
   std.grid(columns: (148.5mm, 148.5mm), rows: 210mm,

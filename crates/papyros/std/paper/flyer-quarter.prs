@@ -15,9 +15,11 @@ props:
   )
   if marks {
     std.place(std.top + std.left, dx: 105mm, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(145)))
-    std.place(std.bottom + std.left, dx: 105mm, dy: -4mm, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(145)))
+    // `bottom` = Unterkante der Marke am Bogenrand (ohne `dy`), oben am `top`-Rand.
+    std.place(std.bottom + std.left, dx: 105mm, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(145)))
+    // Quermarken auf halber Bogenhöhe: links am Bogenrand, rechts an der rechten Bogenkante.
     std.place(std.top + std.left, dy: 148.5mm, std.line(length: 4mm, stroke: 0.3pt + std.luma(145)))
-    std.place(std.top + std.right, dx: -4mm, dy: 148.5mm, std.line(length: 4mm, stroke: 0.3pt + std.luma(145)))
+    std.place(std.top + std.right, dy: 148.5mm, std.line(length: 4mm, stroke: 0.3pt + std.luma(145)))
   }
 })
 #let __tl = __pp_slot(__slots, "tl")
