@@ -375,9 +375,7 @@ pub fn length(v: &str) -> Result<String, String> {
     if v == "0" {
         return Ok("0pt".into());
     }
-    let num_end = v.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+')).unwrap_or(v.len());
-    let (num, unit) = v.split_at(num_end);
-    let n: f64 = num.parse().map_err(|_| format!("Länge erwartet, gefunden `{v}`"))?;
+    let (n, unit) = crate::value::parse_length(v).ok_or_else(|| format!("Länge erwartet, gefunden `{v}`"))?;
     let fmt = fmt_num;
     Ok(match unit {
         "px" => format!("{}pt", fmt(n * 0.75)),
@@ -397,43 +395,6 @@ pub fn length_auto(v: &str) -> Result<String, String> {
     }
     length(v)
 }
-
-const NAMED_COLORS: &[(&str, &str)] = &[
-    ("black", "#000000"),
-    ("white", "#ffffff"),
-    ("red", "#ff0000"),
-    ("green", "#008000"),
-    ("blue", "#0000ff"),
-    ("gray", "#808080"),
-    ("grey", "#808080"),
-    ("silver", "#c0c0c0"),
-    ("navy", "#000080"),
-    ("teal", "#008080"),
-    ("orange", "#ffa500"),
-    ("yellow", "#ffff00"),
-    ("purple", "#800080"),
-    ("maroon", "#800000"),
-    ("olive", "#808000"),
-    ("lime", "#00ff00"),
-    ("aqua", "#00ffff"),
-    ("fuchsia", "#ff00ff"),
-    ("pink", "#ffc0cb"),
-    ("brown", "#a52a2a"),
-    ("gold", "#ffd700"),
-    ("darkgreen", "#006400"),
-    ("darkblue", "#00008b"),
-    ("darkred", "#8b0000"),
-    ("darkgray", "#a9a9a9"),
-    ("lightgray", "#d3d3d3"),
-    ("whitesmoke", "#f5f5f5"),
-    ("beige", "#f5f5dc"),
-    ("ivory", "#fffff0"),
-    ("tomato", "#ff6347"),
-    ("crimson", "#dc143c"),
-    ("forestgreen", "#228b22"),
-    ("sienna", "#a0522d"),
-    ("chocolate", "#d2691e"),
-];
 
 /// Einzelner `rgb()`-Kanal: nur Zahlen (0–255) oder Prozentwerte (0–100 %).
 fn color_channel(t: &str, whole: &str) -> Result<String, String> {
@@ -508,7 +469,7 @@ pub fn color(v: &str) -> Result<String, String> {
         }
         return Ok(format!("cmyk({})", parts.join(", ")));
     }
-    if let Some((_, hex)) = NAMED_COLORS.iter().find(|(n, _)| *n == lower) {
+    if let Some(hex) = crate::value::named_color(&lower) {
         return Ok(format!("rgb({})", quote(hex)));
     }
     Err(format!("unbekannte Farbe `{v}` (erlaubt: #hex, rgb(), rgba(), cmyk(), Farbnamen)"))

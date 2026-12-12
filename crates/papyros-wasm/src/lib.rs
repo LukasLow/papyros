@@ -39,36 +39,16 @@ fn parse_data(data: &JsValue) -> Result<Option<Json>, JsError> {
     decode_data(Some(bytes)).map_err(|e| JsError::new(&e))
 }
 
-/// `"2026-12-06"` (auch mit Uhrzeit-Suffix) → (2026, 12, 6); leer → kein Datum.
+/// `"2026-12-06"` (auch einstellig oder mit Uhrzeit-Suffix) → (2026, 12, 6); leer → kein Datum.
 ///
-/// Ungültige Angaben werden abgelehnt statt still ignoriert, damit JavaScript
-/// kein falsches Datum bemerkt.
+/// Geprüft wird mit dem zentralen Parser [`papyros::value::parse_date`]; ungültige
+/// Angaben werden abgelehnt statt still ignoriert, damit JavaScript kein falsches Datum bemerkt.
 pub fn parse_today(today: Option<String>) -> Result<Option<(i32, u8, u8)>, String> {
     let Some(t) = today else { return Ok(None) };
-    let t = t.trim();
-    if t.is_empty() {
+    if t.trim().is_empty() {
         return Ok(None);
     }
-    let fehler = || format!("today: ungültiges Datum \"{t}\" – erwartet JJJJ-MM-TT");
-    let mut teile = t.split('-');
-    // Jahr vollständig, Monat/Tag höchstens zwei Ziffern (Uhrzeit-Suffix bleibt so außen vor).
-    let zahlen: Vec<&str> = teile
-        .by_ref()
-        .take(3)
-        .enumerate()
-        .map(|(i, teil)| {
-            let max = if i == 0 { teil.len() } else { teil.len().min(2) };
-            teil.get(..max).unwrap_or("")
-        })
-        .collect();
-    let [jahr, monat, tag] = zahlen[..] else { return Err(fehler()) };
-    let jahr: i32 = jahr.parse().map_err(|_| fehler())?;
-    let monat: u8 = monat.parse().map_err(|_| fehler())?;
-    let tag: u8 = tag.parse().map_err(|_| fehler())?;
-    if teile.next().is_some() || !(1..=12).contains(&monat) || !(1..=31).contains(&tag) {
-        return Err(fehler());
-    }
-    Ok(Some((jahr, monat, tag)))
+    papyros::value::parse_date(&t).map(Some).ok_or_else(|| format!("today: ungültiges Datum \"{t}\" – erwartet JJJJ-MM-TT"))
 }
 
 /// Text direkt zu Bytes – ohne Umweg über eine JS-Kopie.

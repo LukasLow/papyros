@@ -5,6 +5,8 @@ use akku::yaml::Value as Yaml;
 
 use crate::diag::Diagnostic;
 use crate::expr::quote;
+// Datum und Länge kommen aus dem zentralen Wert-Parser; `pub use` hält die alten Pfade stabil.
+pub use crate::value::{is_length, parse_date};
 
 /// Kopf einer `.prs`-Datei.
 #[derive(Debug, Default, Clone)]
@@ -617,21 +619,6 @@ fn array(parts: &[String]) -> String {
 
 fn dict(parts: &[String]) -> String {
     if parts.is_empty() { "(:)".into() } else { format!("({})", parts.join(", ")) }
-}
-
-pub fn is_length(s: &str) -> bool {
-    let s = s.trim();
-    let num_end = s.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(s.len());
-    num_end > 0 && matches!(&s[num_end..], "pt" | "mm" | "cm" | "in" | "em" | "%" | "fr")
-}
-
-pub fn parse_date(s: &str) -> Option<(i32, u8, u8)> {
-    let s = s.trim();
-    let mut parts = s.get(..10).unwrap_or(s).split('-');
-    let y = parts.next()?.parse().ok()?;
-    let m = parts.next()?.parse().ok()?;
-    let d = parts.next()?.parse().ok()?;
-    Some((y, m, d))
 }
 
 #[cfg(test)]

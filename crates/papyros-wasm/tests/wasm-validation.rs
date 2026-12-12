@@ -12,8 +12,16 @@ fn heute_wird_geparst() {
 }
 
 #[test]
+fn einstelliges_und_schaltjahr_heute() {
+    assert_eq!(parse_today(Some("2026-5-7".into())).unwrap(), Some((2026, 5, 7)));
+    assert_eq!(parse_today(Some("2024-02-29".into())).unwrap(), Some((2024, 2, 29)));
+}
+
+#[test]
 fn ungueltiges_heute_wird_abgelehnt() {
-    for kaputt in ["heute", "2026-13-01", "2026-00-10", "2026-12-32", "2026-12-00", "2026-12", "06.12.2026"] {
+    for kaputt in
+        ["heute", "2026-13-01", "2026-00-10", "2026-12-32", "2026-12-00", "2026-12", "06.12.2026", "2026-02-30", "2025-02-29"]
+    {
         let err = parse_today(Some(kaputt.into())).expect_err(kaputt);
         assert!(err.contains("today"), "Fehler nennt den Parameter: {err}");
     }

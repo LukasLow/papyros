@@ -250,6 +250,8 @@ impl<'a> Gen<'a> {
 
         let lang = entry.front.lang.clone().unwrap_or_else(|| "de".into());
         self.w(&format!("#let __pp_lang = {}\n", quote(&lang)));
+        // Farbtabelle aus `value.rs` – eine Quelle für Rust und Typst.
+        self.w(&crate::value::typst_named_colors());
         self.w(PRELUDE);
         self.w("\n");
 
@@ -1159,7 +1161,7 @@ impl<'a> Gen<'a> {
                     },
                     Ty::Length => css::length(s).unwrap_or_else(|_| bad(self, "eine Länge wie 3cm")),
                     Ty::Color => front::color_to_typst(s).unwrap_or_else(|_| bad(self, "eine Farbe wie #e63946")),
-                    Ty::Date => match front::parse_date(s) {
+                    Ty::Date => match crate::value::parse_date(s) {
                         Some((y, m, d)) => format!("std.datetime(year: {y}, month: {m}, day: {d})"),
                         None => bad(self, "ein Datum JJJJ-MM-TT"),
                     },
