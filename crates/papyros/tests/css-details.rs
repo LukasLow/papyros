@@ -158,7 +158,7 @@ fn page_left_mergt_mit_basis_raendern() {
     assert!(line.contains("outside: 30mm"), "linker Rand aus :left: {line}");
     assert!(line.contains("inside: 15mm"), "rechter Rand aus der Basis: {line}");
     assert!(line.contains("top: 20mm"), "oberer Rand aus der Basis: {line}");
-    assert!(line.contains("binding: left"), "{line}");
+    assert!(line.contains("binding: std.left"), "Binding mit `std.left` (Props dürfen `left` nicht überschreiben): {line}");
     assert!(!line.contains("auto"), "kein `auto` in Typst-Rändern: {line}");
 }
 
@@ -323,7 +323,7 @@ fn dynamische_rahmenbreite() {
     let s = styled("border: {w} solid red;").unwrap();
     let stroke = block_value(&s, "stroke").expect("stroke");
     assert!(stroke.contains("__pp_len_val"), "Breite bleibt Ausdruck: {stroke}");
-    assert!(stroke.contains("paint: rgb(\"#ff0000\")"), "Farbe bleibt Farbe: {stroke}");
+    assert!(stroke.contains("paint: std.rgb(\"#ff0000\")"), "Farbe bleibt Farbe: {stroke}");
     assert!(!stroke.contains("__pp_color_val"), "Ausdruck ist keine Farbe: {stroke}");
 
     // Statische Breite funktioniert weiter.
@@ -357,10 +357,10 @@ fn scale_und_rotate_validiert() {
 
 #[test]
 fn rgb_und_cmyk_validiert() {
-    assert_eq!(styled("color: rgb(1, 2, 3);").unwrap().text[0].1, "rgb(1, 2, 3)");
-    assert_eq!(styled("color: rgba(0, 0, 0, 0.5);").unwrap().text[0].1, "rgb(0, 0, 0, 50%)");
+    assert_eq!(styled("color: rgb(1, 2, 3);").unwrap().text[0].1, "std.rgb(1, 2, 3)");
+    assert_eq!(styled("color: rgba(0, 0, 0, 0.5);").unwrap().text[0].1, "std.rgb(0, 0, 0, 50%)");
     // Prozentwerte wie in CSS.
-    assert_eq!(styled("color: rgb(100%, 0%, 50%);").unwrap().text[0].1, "rgb(100%, 0%, 50%)");
+    assert_eq!(styled("color: rgb(100%, 0%, 50%);").unwrap().text[0].1, "std.rgb(100%, 0%, 50%)");
 
     for bad in [
         "color: rgb(red, green, blue);",
@@ -371,7 +371,7 @@ fn rgb_und_cmyk_validiert() {
         assert!(styled(bad).is_err(), "{bad} muss ein Fehler sein");
     }
 
-    assert_eq!(styled("color: cmyk(0%, 80%, 100%, 0%);").unwrap().text[0].1, "cmyk(0%, 80%, 100%, 0%)");
+    assert_eq!(styled("color: cmyk(0%, 80%, 100%, 0%);").unwrap().text[0].1, "std.cmyk(0%, 80%, 100%, 0%)");
     assert!(styled("color: cmyk(0, 0.8, 1, 0);").is_ok());
     for bad in ["color: cmyk(0, 0, 0, hide(x));", "color: cmyk(1, 0, 0);", "color: cmyk(2, 0, 0, 0);"] {
         assert!(styled(bad).is_err(), "{bad} muss ein Fehler sein");

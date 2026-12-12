@@ -11,6 +11,8 @@ mod codegen_props;
 mod compiler_components;
 #[path = "css-details.rs"]
 mod css_details;
+#[path = "css-std-prefix-vars.rs"]
+mod css_std_prefix_vars;
 #[path = "css-security.rs"]
 mod css_security;
 #[path = "e2e-typst.rs"]

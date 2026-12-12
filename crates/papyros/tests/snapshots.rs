@@ -36,7 +36,7 @@ props:
 #let __pp_cite_style = "apa"
 #let __pp_theme = ("accent": "#0f766e", "accent-soft": "#eef4fa", "border": "#d1d5db", "danger": "#b91c1c", "danger-soft": "#fef2f2", "muted": "#6b7280", "radius": "1.5mm", "success": "#15803d", "success-soft": "#f0fdf4", "surface": "#f8fafc", "text": "#111827", "warning": "#b45309", "warning-soft": "#fffbeb")
 #let __pp_var(name, default) = __pp_theme.at(name, default: default)
-#let __pp_color(name, default) = std.rgb(__pp_theme.at(name, default: default))
+#let __pp_color(name, default) = __pp_color_val(__pp_theme.at(name, default: default))
 #let items = (("name": "A", "price": 10), ("name": "B", "price": 25.5))
 #let data = ("items": (("name": "A", "price": 10), ("name": "B", "price": 25.5)))
 #set std.text(lang: "en")
@@ -44,7 +44,7 @@ props:
 
 #{
 let c = [#(__pp_concat("Total: ", __pp_f_currency(total, "USD")));]
-c = std.block(fill: rgb("#f8fafc"), stroke: (left: (thickness: 1mm, paint: rgb("#0f766e"))), width: 100%, c)
+c = std.block(fill: std.rgb("#f8fafc"), stroke: (left: (thickness: 1mm, paint: std.rgb("#0f766e"))), width: 100%, c)
 c
 };"##;
     assert_eq!(body, expected);

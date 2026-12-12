@@ -151,9 +151,23 @@ fn kleinunternehmer_hinweis_zweisprachig() {
 
 // ── Theme-Tokens in den Standardkomponenten ─────────────────────────────────
 
+/// Standardkomponenten dürfen im `<typst>`-Block keine Farbe hart hinschreiben: sie
+/// kommt über `__pp_color("token", …)` (bzw. im CSS über `var(--…)`), damit
+/// `:root { --muted: … }` wirkt. CSS-Farben aus `var(--…)` stehen im erzeugten Code
+/// ebenfalls als Hex – deshalb wird die Komponentenquelle geprüft, nicht die Ausgabe.
 fn ohne_hartcodierte_farbe(p: &Project, name: &str) {
+    let src = papyros::stdlib::get(&format!("std/{}", name.trim_start_matches("std/"))).unwrap_or_else(|| panic!("{name} nicht gefunden"));
+    for (i, block) in src.split("<typst>").skip(1).enumerate() {
+        let block = block.split("</typst>").next().unwrap_or_default();
+        for line in block.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            assert!(
+                !line.contains("std.rgb(\"#") && !line.contains("std.cmyk("),
+                "{name}: hartcodierte Farbe im <typst>-Block (Zeile {}): {line}",
+                i + 1
+            );
+        }
+    }
     let b = body(p);
-    assert!(!b.contains("std.rgb(\"#"), "{name} nutzt noch eine hartcodierte Farbe:\n{b}");
     assert!(b.contains("__pp_color("), "{name} sollte Theme-Tokens nutzen:\n{b}");
 }
 
@@ -162,15 +176,15 @@ fn std_komponenten_nutzen_theme_tokens() {
     let titelseite = dokument(
         "---\nuse: std/comp/title-page\n---\n<title-page title=\"Titel\" subtitle=\"Untertitel\" author=\"Autor\" date=\"2026\"/>\n",
     );
-    ohne_hartcodierte_farbe(&titelseite, "title-page");
+    ohne_hartcodierte_farbe(&titelseite, "comp/title-page");
 
     let thesis = dokument("---\nuse: std/norm/thesis\n---\n<thesis title=\"Arbeit\"># Kapitel\n\nText\n</thesis>\n");
-    ohne_hartcodierte_farbe(&thesis, "thesis");
+    ohne_hartcodierte_farbe(&thesis, "norm/thesis");
 
     let din = dokument(
         "---\nuse: std/norm/din5008-a\n---\n<din5008-a sender=\"A · B\" recipient=\"X\nY\" subject=\"Test\" date=\"06.12.2026\">Hallo</din5008-a>\n",
     );
-    ohne_hartcodierte_farbe(&din, "din5008-a");
+    ohne_hartcodierte_farbe(&din, "norm/din5008-a");
 
     let figure = dateien(&[
         (
@@ -179,17 +193,17 @@ fn std_komponenten_nutzen_theme_tokens() {
         ),
         ("icon.svg", SVG_ICON),
     ]);
-    ohne_hartcodierte_farbe(&figure, "figure");
+    ohne_hartcodierte_farbe(&figure, "comp/figure");
 
     let infoblock = dokument(
         "---\nuse: std/comp/letter-infoblock\n---\n<letter-infoblock date=\"06.12.2026\" info={{\"Zeichen\": \"AB-1\"}}/>\n",
     );
-    ohne_hartcodierte_farbe(&infoblock, "letter-infoblock");
+    ohne_hartcodierte_farbe(&infoblock, "comp/letter-infoblock");
 
     let fenster = dokument(
         "---\nuse: std/comp/german-letterwindow\n---\n<german-letterwindow sender=\"A · B\" recipient=\"Firma\nStraße 2\" note=\"Vermerk\"/>\n",
     );
-    ohne_hartcodierte_farbe(&fenster, "german-letterwindow");
+    ohne_hartcodierte_farbe(&fenster, "comp/german-letterwindow");
 }
 
 #[test]

@@ -10,7 +10,7 @@ props:
   // 2 × 85 mm = 170 mm → 20 mm Rand links/rechts; 5 × 55 mm = 275 mm → 11 mm Rand oben/unten
   std.place(std.top + std.left, dx: 20mm, dy: 11mm,
     std.grid(columns: (85mm, 85mm), rows: (55mm,) * 5,
-      ..range(10).map(_ => std.block(width: 85mm, height: 55mm, clip: true, spacing: 0pt, card))
+      ..std.range(10).map(_ => std.block(width: 85mm, height: 55mm, clip: true, spacing: 0pt, card))
     )
   )
   if marks {
