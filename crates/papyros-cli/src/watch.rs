@@ -302,6 +302,12 @@ fn rebuild(path: &Path, data: Option<&str>) {
 pub fn run(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     let path = PathBuf::from(m.get_str("projekt").unwrap_or("."));
     let data = m.get_str("data").map(str::to_string);
+    // stdin lässt sich beim nächsten Rebuild nicht erneut lesen.
+    if data.as_deref() == Some(crate::STDIN) {
+        return Err(vec![
+            Diagnostic::error("`--data -` (stdin) geht nicht mit `watch`").hint("gib eine Datendatei an – jede Änderung löst einen neuen Build aus"),
+        ]);
+    }
     let host = m.get_str("host").unwrap_or("127.0.0.1").to_string();
     let port = m.get_str("port").unwrap_or("4242").to_string();
     rebuild(&path, data.as_deref());

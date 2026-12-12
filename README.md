@@ -35,6 +35,10 @@ papyros build mein-brief.papyros --format svg  # → SVG pro Seite in .out/
 papyros build mein-brief.papyros -o bericht.pdf # Ausgabeziel statt .out/ (`-o -` = stdout, `-o ordner` = JSONL)
 papyros watch mein-brief.papyros               # SVG-Live-Vorschau auf http://127.0.0.1:4242
 papyros build rechnung.papyros --data kunden.jsonl   # Serienbrief: ein PDF pro Zeile
+papyros build brief.papyros --data adressen.json      # JSON-Array [{…}, {…}] = ein PDF pro Objekt
+cat adressen.jsonl | papyros build brief.papyros --data -  # Daten aus der Pipe (JSON oder JSONL)
+papyros check brief.papyros --strict           # prüfen; Warnungen gelten als Fehler (CI)
+papyros unpack brief.papyros                   # .papyros-Datei → Ordner (Gegenstück zu pack)
 papyros std                                    # alle eingebauten std/-Komponenten anzeigen
 ```
 
@@ -51,7 +55,8 @@ mein-projekt.papyros/
 ```
 
 Der Ordnername `std/` ist für die eingebaute Standardbibliothek reserviert.
-Ein einzelnes `.prs` geht auch. `papyros pack` packt einen Ordner in **eine** `.papyros`-Datei (Zip).
+Ein einzelnes `.prs` geht auch. `papyros pack` packt einen Ordner in **eine** `.papyros`-Datei (Zip),
+`papyros unpack` holt sie wieder als Ordner heraus.
 
 ## Standardbibliothek (`std/`)
 
