@@ -118,7 +118,14 @@ impl<'a> MemoryWorld<'a> {
             return Err(FileError::AccessDenied);
         }
         let path = rooted.vpath().get_without_slash();
-        self.files.get(path).ok_or_else(|| FileError::NotFound(path.into()))
+        // Normalfall: exakter Pfad (Serienbriefe fragen dieselben Bilder immer wieder an).
+        if let Some(bytes) = self.files.get(path) {
+            return Ok(bytes);
+        }
+        // Eine Regel für alle Dateipfade: Groß-/Kleinschreibung ist egal (siehe
+        // `compiler::find_path`); geliefert wird die Datei aus dem Projekt.
+        let real = crate::compiler::find_path(self.files.keys(), path);
+        real.and_then(|p| self.files.get(p)).ok_or_else(|| FileError::NotFound(path.into()))
     }
 }
 
@@ -169,6 +176,16 @@ mod tests {
 
     fn bytes_files(list: &[(&str, &[u8])]) -> BTreeMap<String, Bytes> {
         list.iter().map(|(k, v)| (k.to_string(), Bytes::new(v.to_vec()))).collect()
+    }
+
+    /// Typst fragt auch Dateien mit anderer Schreibweise an – eine Regel für alle Pfade.
+    #[test]
+    fn dateipfade_ignorieren_gross_klein() {
+        let files = bytes_files(&[("bilder/logo.png", &[1u8, 2, 3])]);
+        let fonts = FontCache::new(&files, &[]);
+        let world = MemoryWorld::new("#let x = 1\n".to_string(), &files, &fonts, None);
+        let id = file_id("Bilder/Logo.PNG").expect("gültiger Pfad");
+        assert_eq!(world.file(id).expect("Datei gefunden").as_slice(), &[1u8, 2, 3][..]);
     }
 
     /// `file()` darf die Projektdateien nicht pro Aufruf kopieren (Serienbriefe

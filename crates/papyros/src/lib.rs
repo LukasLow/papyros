@@ -183,7 +183,7 @@ impl Project {
         // Gepackter Ordner `name.papyros/…` → Präfix entfernen. Bei mehreren
         // Einstiegen (z. B. `projekt/` und `__MACOSX/projekt/`) gewinnt der kürzeste.
         let kandidaten = |files: &BTreeMap<String, Vec<u8>>| -> Option<String> {
-            if files.contains_key(ENTRY) {
+            if compiler::find_path(files.keys(), ENTRY).is_some() {
                 return None;
             }
             files
@@ -193,7 +193,7 @@ impl Project {
         };
         if let Some(prefix) = kandidaten(&files) {
             files = files.into_iter().filter_map(|(k, v)| k.strip_prefix(&prefix).map(|s| (s.to_string(), v))).collect();
-        } else if !files.contains_key(ENTRY) {
+        } else if compiler::find_path(files.keys(), ENTRY).is_none() {
             // Einzelne Dateien ohne gemeinsamen Ordner: Unterordner weglassen, damit
             // der Einstieg im Wurzelverzeichnis gefunden wird.
             files.retain(|k, _| !k.contains('/'));
@@ -266,10 +266,10 @@ impl Project {
         let Ok(f) = front::parse(yaml, line, &self.entry) else { return Ok(None) };
         let Some(path) = f.data else { return Ok(None) };
         let full = compiler::join(&compiler::dir_of(&self.entry), &path);
-        let bytes = self
-            .files
-            .get(&full)
+        // Auch hier gilt: Groß-/Kleinschreibung ist egal (wie bei allen Dateipfaden).
+        let real = compiler::find_path(self.files.keys(), &full)
             .ok_or_else(|| Diagnostic::error(format!("Beispieldaten `{full}` (aus `data:`) nicht gefunden")).in_file(&self.entry))?;
+        let bytes = &self.files[real];
         let text = std::str::from_utf8(bytes).map_err(|_| Diagnostic::error(format!("{full}: kein UTF-8")))?;
         parse_json(text).map(Some).map_err(|d| d.in_file(&full))
     }
@@ -457,8 +457,8 @@ fn fill_template(t: &str, data: Option<&Json>) -> String {
 }
 
 fn find_entry(files: &BTreeMap<String, Vec<u8>>) -> Result<String, Diagnostic> {
-    if files.contains_key(ENTRY) {
-        return Ok(ENTRY.into());
+    if let Some(entry) = compiler::find_path(files.keys(), ENTRY) {
+        return Ok(entry.clone());
     }
     let root_prs: Vec<&String> = files.keys().filter(|k| k.ends_with(".prs") && !k.contains('/')).collect();
     match root_prs.as_slice() {

@@ -96,6 +96,29 @@ pub fn norm_key(s: &str) -> String {
     s.chars().filter(|c| !matches!(c, '-' | '_' | ' ')).flat_map(char::to_lowercase).collect()
 }
 
+/// Projektdatei zu einem Projektpfad: exakt, sonst ohne Rücksicht auf Groß-/Kleinschreibung.
+///
+/// Eine Regel für **alle** Dateipfade: Attribute (`src="…"`), CSS-`url(…)`, `<Include>`,
+/// `data:` und die Typst-Welt finden `Bilder/Logo.PNG` wie `bilder/logo.png`. Liefert
+/// den tatsächlichen Pfad aus dem Projekt (für die Typst-Welt), nie nur eine Fundstelle.
+pub fn find_path<'a>(paths: impl Iterator<Item = &'a String>, path: &str) -> Option<&'a String> {
+    // Der exakte Treffer wird zuerst geprüft (Normalfall, ohne Umwandlung).
+    let mut lower: Option<String> = None;
+    let mut fallback: Option<&'a String> = None;
+    for p in paths {
+        if p == path {
+            return Some(p);
+        }
+        if fallback.is_none() {
+            let l = lower.get_or_insert_with(|| path.to_lowercase());
+            if p.to_lowercase() == *l {
+                fallback = Some(p);
+            }
+        }
+    }
+    fallback
+}
+
 /// Dateiname → Komponentenname: `german-letterwindow.prs` → `GermanLetterwindow`.
 pub fn component_name(path: &str) -> String {
     let stem = path.rsplit('/').next().unwrap_or(path);
@@ -178,7 +201,8 @@ impl Loader<'_> {
         if path.starts_with("std/") {
             return stdlib::get(path).map(str::to_string);
         }
-        let bytes = self.files.get(path)?;
+        // Eine Regel für alle Dateipfade: Groß-/Kleinschreibung ist egal.
+        let bytes = find_path(self.files.keys(), path).and_then(|p| self.files.get(p))?;
         match String::from_utf8(bytes.clone()) {
             Ok(s) => Some(s),
             Err(_) => {
@@ -588,6 +612,19 @@ mod tests {
     fn order(list: &[(&str, &str)]) -> Vec<String> {
         let (comps, files) = project(list);
         order_components(comps, &files, &HashMap::new()).expect("Reihenfolge").into_iter().map(|c| c.name).collect()
+    }
+
+    #[test]
+    fn dateipfade_ignorieren_gross_klein() {
+        let files: BTreeMap<String, Vec<u8>> =
+            [("bilder/logo.png".to_string(), vec![]), ("Bilder/Logo.PNG".to_string(), vec![])].into_iter().collect();
+        // Ein exakter Treffer gewinnt gegen eine anders geschriebene Datei.
+        assert_eq!(find_path(files.keys(), "bilder/logo.png").map(String::as_str), Some("bilder/logo.png"));
+        assert_eq!(find_path(files.keys(), "Bilder/Logo.PNG").map(String::as_str), Some("Bilder/Logo.PNG"));
+
+        let files: BTreeMap<String, Vec<u8>> = [("kapitel/eins.prs".to_string(), vec![])].into_iter().collect();
+        assert_eq!(find_path(files.keys(), "Kapitel/Eins.PRS").map(String::as_str), Some("kapitel/eins.prs"));
+        assert_eq!(find_path(files.keys(), "kapitel/zwei.prs"), None);
     }
 
     #[test]

@@ -89,16 +89,20 @@
   else if s.ends-with("turn") { std.float(s.slice(0, -4)) * 360deg }
   else { std.float(s) * 1deg }
 } else { x }
-#let __pp_is_en() = std.lower(__pp_lang).starts-with("en")
-#let __pp_fmt(x, digits) = {
+// Sprachabhängige Filter bekommen die Sprache der Datei als Argument
+// (`lang:` aus `expr.rs`) – eine Komponente mit eigenem `lang:` wirkt so auch
+// auf `eur`, `num`, `percent` und `date`, ohne die Dokumentsprache zu ändern.
+#let __pp_is_en(lang: __pp_lang) = std.lower(lang).starts-with("en")
+#let __pp_lang_von(a) = a.named().at("lang", default: __pp_lang)
+#let __pp_fmt(x, digits, lang: __pp_lang) = {
   let d = std.calc.max(0, std.int(std.calc.round(digits)))
   let neg = x < 0
   let p = std.calc.pow(10, d)
   let scaled = std.int(std.calc.round(std.calc.abs(x) * p))
   let ip = std.calc.quo(scaled, p)
   let fp = std.calc.rem(scaled, p)
-  let thousands = if __pp_is_en() { "," } else { "." }
-  let decimal = if __pp_is_en() { "." } else { "," }
+  let thousands = if __pp_is_en(lang: lang) { "," } else { "." }
+  let decimal = if __pp_is_en(lang: lang) { "." } else { "," }
   let groups = std.str(ip).clusters().rev().chunks(3).map(c => c.rev().join()).rev().join(thousands)
   let f = std.str(fp)
   while f.len() < d { f = "0" + f }
@@ -107,15 +111,16 @@
 #let __pp_f_num(x, ..a) = if x == none { "" } else {
   let n = __pp_num(x)
   let d = a.pos().at(0, default: if std.calc.round(n) == n { 0 } else { 2 })
-  __pp_fmt(n, d)
+  __pp_fmt(n, d, lang: __pp_lang_von(a))
 }
 #let __pp_f_currency(x, ..a) = if x == none { "" } else {
   let code = std.upper(std.str(a.pos().at(0, default: "EUR")))
   let n = __pp_num(x)
   let neg = n < 0 and std.int(std.calc.round(std.calc.abs(n) * 100)) != 0
-  let val = __pp_fmt(std.calc.abs(n), 2)
+  let lang = __pp_lang_von(a)
+  let val = __pp_fmt(std.calc.abs(n), 2, lang: lang)
   let sign = if neg { "−" } else { "" }
-  if __pp_is_en() {
+  if __pp_is_en(lang: lang) {
     if code == "USD" { sign + "$" + val }
     else if code == "EUR" { sign + "€" + val }
     else if code == "GBP" { sign + "£" + val }
@@ -127,10 +132,11 @@
     else { sign + val + "\u{a0}" + code }
   }
 }
-#let __pp_f_eur(x, ..a) = __pp_f_currency(x, "EUR")
+#let __pp_f_eur(x, ..a) = __pp_f_currency(x, "EUR", lang: __pp_lang_von(a))
 #let __pp_f_percent(x, ..a) = if x == none { "" } else {
-  let val = __pp_fmt(__pp_num(x) * 100, a.pos().at(0, default: 0))
-  if __pp_is_en() { val + "%" } else { val + "\u{a0}%" }
+  let lang = __pp_lang_von(a)
+  let val = __pp_fmt(__pp_num(x) * 100, a.pos().at(0, default: 0), lang: lang)
+  if __pp_is_en(lang: lang) { val + "%" } else { val + "\u{a0}%" }
 }
 #let __pp_f_upper(x, ..a) = if x == none { "" } else { std.upper(__pp_str(x)) }
 #let __pp_f_lower(x, ..a) = if x == none { "" } else { std.lower(__pp_str(x)) }
@@ -171,10 +177,11 @@
   let d = __pp_date(x)
   if d == none { return "" }
   let pad(n) = if n < 10 { "0" + std.str(n) } else { std.str(n) }
-  let default_fmt = if __pp_is_en() { "MMMM D, YYYY" } else { "DD.MM.YYYY" }
+  let lang = __pp_lang_von(a)
+  let default_fmt = if __pp_is_en(lang: lang) { "MMMM D, YYYY" } else { "DD.MM.YYYY" }
   let fmt = a.pos().at(0, default: default_fmt)
-  let months = if __pp_is_en() { __pp_months_en } else { __pp_months_de }
-  let months_short = if __pp_is_en() { __pp_months_short_en } else { __pp_months_short_de }
+  let months = if __pp_is_en(lang: lang) { __pp_months_en } else { __pp_months_de }
+  let months_short = if __pp_is_en(lang: lang) { __pp_months_short_en } else { __pp_months_short_de }
   let cs = fmt.clusters()
   let n = cs.len()
   let out = ""
@@ -205,11 +212,20 @@
   }
   out
 }
+// Objekt-Schlüssel wie Attributnamen behandeln (`norm_key` in Rust): `first_name`,
+// `first-name` und `firstName` treffen dasselbe deklarierte Feld.
+#let __pp_norm_key(s) = std.lower(std.str(s)).replace("-", "").replace("_", "").replace(" ", "")
 #let __pp_obj(x, defaults, required, name) = {
   if x == none { return none }
   if std.type(x) != std.dictionary { std.panic("`" + name + "` muss ein Objekt sein") }
-  for k in required { if k not in x or x.at(k) == none { std.panic("Feld `" + name + "." + k + "` fehlt") } }
-  defaults + x
+  let std_werte = if std.type(defaults) == std.dictionary { defaults } else { (:) }
+  let felder = (:)
+  for (k, _) in std_werte.pairs() { felder.insert(__pp_norm_key(k), k) }
+  let werte = (:)
+  for (k, v) in x.pairs() { werte.insert(felder.at(__pp_norm_key(k), default: k), v) }
+  let o = std_werte + werte
+  for k in required { if k not in o or o.at(k) == none { std.panic("Feld `" + name + "." + k + "` fehlt") } }
+  o
 }
 #let __pp_fill() = if std.type(std.text.fill) == std.color { std.text.fill.to-hex() } else { "#000000" }
 #let __pp_truthy(x) = not (x == none or x == false or x == "" or x == 0 or x == () or x == (:) or x == [])
@@ -246,10 +262,30 @@
     std.link(el.location(), el.body)
   } else { it }
 }
-#let page = context std.counter(std.page).display()
+// `page` und `pages` formatieren gleich: Muster aus `@page`/`#set page(numbering: …)`
+// oder aus `<page-number format="…"/>` (Zustand `__pp_page_fmt`). Muster mit Gesamtzahl
+// ("1 / 1", "1 von 3") werden geteilt – `page` nimmt den ersten, `pages` den letzten Teil.
+#let __pp_page_parts(f) = {
+  if f == none or std.type(f) != std.str { return ("", "") }
+  let s = std.str(f).trim()
+  if s == "" { ("", "") }
+  else if s.contains(" von ") { (s.split(" von ").at(0), s.split(" von ").at(-1)) }
+  else if s.contains(" of ") { (s.split(" of ").at(0), s.split(" of ").at(-1)) }
+  else if s.contains("/") { (s.split("/").at(0), s.split("/").at(-1)) }
+  else { (s, s) }
+}
+#let __pp_page_fmt_now() = {
+  let f = __pp_page_fmt.get()
+  if f != none and f != "" { f } else { std.page.numbering }
+}
+#let page = context {
+  let fmt = __pp_page_fmt_now()
+  let teil = __pp_page_parts(fmt).at(0).trim()
+  if teil == "" { std.counter(std.page).display() } else { std.counter(std.page).display(teil) }
+}
 #let pages = context {
   let n = std.counter(std.page).final().first()
-  let fmt = std.page.numbering
-  if fmt != none { std.numbering(fmt, n) } else { std.str(n) }
+  let teil = __pp_page_parts(__pp_page_fmt_now()).at(1).trim()
+  if teil == "" { std.str(n) } else { std.numbering(teil, n) }
 }
 // ── Ende Prelude ─────────────────────────────────────────────────

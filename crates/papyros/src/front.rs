@@ -568,7 +568,9 @@ pub fn value_to_typst(v: &Json, ty: &Ty, path: &str, errors: &mut Vec<String>) -
             let mut parts = vec![];
             for f in fields {
                 let sub = format!("{path}.{}", f.name);
-                match obj.get(&f.name) {
+                // Objekt-Schlüssel werden wie Attributnamen normalisiert (`norm_key`).
+                let treffer = obj.iter().find(|(k, _)| crate::compiler::norm_key(k) == crate::compiler::norm_key(&f.name));
+                match treffer.map(|(_, v)| v) {
                     // `null` erfüllt ein Pflichtfeld nicht – stilles `none` würde den Fehler verdecken.
                     Some(Json::Null) if f.required => {
                         errors.push(format!("Feld `{sub}` ist null (erwartet {})", f.ty.name()));
@@ -582,7 +584,7 @@ pub fn value_to_typst(v: &Json, ty: &Ty, path: &str, errors: &mut Vec<String>) -
                 }
             }
             for (k, val) in obj.iter() {
-                if !fields.iter().any(|f| f.name == k) {
+                if !fields.iter().any(|f| crate::compiler::norm_key(&f.name) == crate::compiler::norm_key(k)) {
                     parts.push(format!("{}: {}", quote(k), json_to_typst(val)));
                 }
             }
