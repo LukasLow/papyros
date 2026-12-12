@@ -19,6 +19,13 @@ fn alle_beispiele_bauen() {
             .render(&opts)
             .unwrap_or_else(|e| panic!("{}:\n{}", path.display(), e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")));
         assert!(out.pdf.starts_with(b"%PDF"), "{}", path.display());
+        // Die Beispiele sind unsere Visitenkarte: sie dürfen auch nicht warnen.
+        assert!(
+            out.warnings.is_empty(),
+            "{}: Warnungen:\n{}",
+            path.display(),
+            out.warnings.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")
+        );
         let text = project.extract_text(&opts).unwrap().join("\n");
         let name = path.file_name().unwrap().to_string_lossy();
         if name.contains("bewilligungsbescheid") {
@@ -44,5 +51,10 @@ fn alle_beispiele_bauen() {
         let out = project.render(&opts).expect("pitch render");
         assert!(out.pdf.starts_with(b"%PDF"));
         assert_eq!(out.pages, 6);
+        assert!(
+            out.warnings.is_empty(),
+            "example-papyrospitch: Warnungen:\n{}",
+            out.warnings.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")
+        );
     }
 }
