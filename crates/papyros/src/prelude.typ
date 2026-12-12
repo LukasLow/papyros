@@ -30,6 +30,15 @@
   else { std.float(s) * 1pt }
 } else { x }
 #let __pp_color_val(x) = if std.type(x) == std.str { std.rgb(x.trim()) } else { x }
+#let __pp_font_val(x) = if std.type(x) == std.str or std.type(x) == std.array { x } else { std.str(x) }
+#let __pp_angle_val(x) = if std.type(x) == std.str {
+  let s = x.trim()
+  if s.ends-with("deg") { std.float(s.slice(0, -3)) * 1deg }
+  else if s.ends-with("grad") { std.float(s.slice(0, -4)) * 0.9deg }
+  else if s.ends-with("rad") { std.float(s.slice(0, -3)) * 1rad }
+  else if s.ends-with("turn") { std.float(s.slice(0, -4)) * 360deg }
+  else { std.float(s) * 1deg }
+} else { x }
 #let __pp_is_en() = std.lower(__pp_lang).starts-with("en")
 #let __pp_fmt(x, digits) = {
   let neg = x < 0

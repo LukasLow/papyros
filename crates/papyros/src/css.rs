@@ -40,6 +40,37 @@ pub fn collect_vars(decls: &[Decl], vars: &mut Vars) {
     }
 }
 
+/// `url(…)` in Deklarationen absolut machen (relativ zu `dir`): globale `.css`-Dateien
+/// sollen Bilder relativ zu ihrer eigenen Datei finden, nicht zum Dokument.
+pub fn absolutize_urls(decls: &mut [Decl], dir: &str) {
+    for d in decls.iter_mut() {
+        if !d.value.contains("url(") {
+            continue;
+        }
+        let src = d.value.clone();
+        let mut out = String::with_capacity(src.len());
+        let mut rest = src.as_str();
+        while let Some(pos) = rest.find("url(") {
+            out.push_str(&rest[..pos]);
+            let after = &rest[pos + 4..];
+            let Some(end) = after.find(')') else {
+                out.push_str(&rest[pos..]);
+                rest = "";
+                break;
+            };
+            let inner = after[..end].trim().trim_matches(['"', '\'']);
+            if inner.is_empty() || inner.starts_with('/') || inner.starts_with("data:") || inner.contains("://") {
+                out.push_str(&rest[pos..pos + 4 + end + 1]);
+            } else {
+                out.push_str(&format!("url(\"{}\")", crate::compiler::join(dir, inner)));
+            }
+            rest = &after[end + 1..];
+        }
+        out.push_str(rest);
+        d.value = out;
+    }
+}
+
 /// Löst `var(--name)` und `var(--name, fallback)` auf (inkl. Verschachtelung).
 pub fn resolve_vars(input: &str, vars: &Vars) -> Result<String, String> {
     resolve_vars_depth(input, vars, 0)
@@ -186,15 +217,29 @@ pub fn parse_sheet(src: &str, first_line: usize, file: &str) -> Result<Vec<Rule>
 }
 
 fn strip_comments(src: &str) -> String {
+    // `/*` in einer Zeichenkette ist Text, kein Kommentar. Das Ende wird erst ab
+    // dem dritten Zeichen gesucht: `/*/` ist – wie in CSS – ein *offener* Kommentar.
     let mut out = String::with_capacity(src.len());
-    let mut rest = src;
-    while let Some(start) = rest.find("/*") {
-        out.push_str(&rest[..start]);
-        let end = rest[start..].find("*/").map_or(rest.len(), |e| start + e + 2);
-        out.extend(rest[start..end].chars().filter(|&c| c == '\n'));
-        rest = &rest[end..];
+    let mut copied = 0;
+    let mut quote: Option<char> = None;
+    let mut iter = src.char_indices().peekable();
+    while let Some((i, c)) = iter.next() {
+        match c {
+            '"' | '\'' if quote.is_none() => quote = Some(c),
+            q if Some(q) == quote => quote = None,
+            '/' if quote.is_none() && src[i..].starts_with("/*") => {
+                out.push_str(&src[copied..i]);
+                let end = src[i + 2..].find("*/").map_or(src.len(), |e| i + 2 + e + 2);
+                out.extend(src[i..end].chars().filter(|&c| c == '\n'));
+                copied = end;
+                while iter.peek().is_some_and(|(j, _)| *j < end) {
+                    iter.next();
+                }
+            }
+            _ => {}
+        }
     }
-    out.push_str(rest);
+    out.push_str(&src[copied..]);
     out
 }
 
@@ -250,8 +295,24 @@ fn parse_selector(s: &str) -> Result<Selector, String> {
             other => Err(format!("CSS: `@page {other}` wird nicht unterstützt (erlaubt: :left, :right, :first)")),
         };
     }
+    // Pseudoklassen wie `:hover` oder verkettete Klassen wie `.a.b` können wir nicht
+    // abbilden – das muss ein Fehler sein, kein Selektor, der nie greift.
+    if s != ":root" && s.contains(':') {
+        return Err(format!("CSS: Pseudoklassen werden nicht unterstützt (`{s}`) – erlaubt: element, .klasse, .klasse element, body, @page"));
+    }
     let parts: Vec<&str> = s.split_whitespace().collect();
     let unsupported = || format!("CSS: Selektor `{s}` wird nicht unterstützt (erlaubt: element, .klasse, .klasse element, body, @page)");
+    let class = |c: &str| -> Result<String, String> {
+        let name = c.trim_start_matches('.');
+        if name.is_empty() {
+            return Err(format!("CSS: `.` ohne Klassennamen in `{s}`"));
+        }
+        if !name.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_')) {
+            let hint = if name.contains('.') { " – verkettete Klassen (`.a.b`) werden nicht unterstützt" } else { "" };
+            return Err(format!("CSS: Selektor `{s}` wird nicht unterstützt{hint} (erlaubt: element, .klasse, .klasse element)"));
+        }
+        Ok(name.to_string())
+    };
     let elem = |e: &str| -> Result<String, String> {
         let e = e.to_lowercase();
         if ELEMENTS.contains(&e.as_str()) {
@@ -263,9 +324,9 @@ fn parse_selector(s: &str) -> Result<Selector, String> {
     };
     match parts.as_slice() {
         [one] if matches!(*one, "body" | "html" | ":root" | "*") => Ok(Selector::Root),
-        [one] if one.starts_with('.') => Ok(Selector::Class(one[1..].to_string())),
+        [one] if one.starts_with('.') => Ok(Selector::Class(class(one)?)),
         [one] => Ok(Selector::Element(elem(one)?)),
-        [cls, el] if cls.starts_with('.') => Ok(Selector::ClassElement(cls[1..].to_string(), elem(el)?)),
+        [cls, el] if cls.starts_with('.') => Ok(Selector::ClassElement(class(cls)?, elem(el)?)),
         _ => Err(unsupported()),
     }
 }
@@ -275,12 +336,16 @@ fn parse_selector(s: &str) -> Result<Selector, String> {
 fn dyn_expr(v: &str) -> Option<Result<String, String>> {
     let t = v.trim();
     if t.starts_with('{') && t.ends_with('}') && t.len() >= 2 {
-        // Prüfen, ob die äußerste `{` wirklich erst am Ende schließt
+        // Prüfen, ob die äußerste `{` wirklich erst am Ende schließt – Klammern in
+        // Zeichenketten (`{"}" if a else "10mm"}`) zählen dabei nicht.
         let mut depth = 0i32;
+        let mut quote: Option<char> = None;
         for (i, ch) in t.char_indices() {
             match ch {
-                '{' => depth += 1,
-                '}' => {
+                q if Some(q) == quote => quote = None,
+                '"' | '\'' if quote.is_none() => quote = Some(ch),
+                '{' if quote.is_none() => depth += 1,
+                '}' if quote.is_none() => {
                     depth -= 1;
                     if depth == 0 && i + 1 < t.len() {
                         return None;
@@ -295,6 +360,13 @@ fn dyn_expr(v: &str) -> Option<Result<String, String>> {
     None
 }
 
+/// Zahl für Typst formatieren (ohne überflüssige Nullen).
+fn fmt_num(x: f64) -> String {
+    let s = format!("{x:.4}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s.is_empty() || s == "-" { "0".to_string() } else { s.to_string() }
+}
+
 pub fn length(v: &str) -> Result<String, String> {
     let v = v.trim();
     if let Some(res) = dyn_expr(v) {
@@ -303,17 +375,10 @@ pub fn length(v: &str) -> Result<String, String> {
     if v == "0" {
         return Ok("0pt".into());
     }
-    if v == "auto" {
-        return Ok("auto".into());
-    }
     let num_end = v.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+')).unwrap_or(v.len());
     let (num, unit) = v.split_at(num_end);
     let n: f64 = num.parse().map_err(|_| format!("Länge erwartet, gefunden `{v}`"))?;
-    let fmt = |x: f64| {
-        let s = format!("{x:.4}");
-        let s = s.trim_end_matches('0').trim_end_matches('.');
-        if s.is_empty() || s == "-" { "0".to_string() } else { s.to_string() }
-    };
+    let fmt = fmt_num;
     Ok(match unit {
         "px" => format!("{}pt", fmt(n * 0.75)),
         "pt" | "mm" | "cm" | "in" | "em" | "fr" | "%" => format!("{}{unit}", fmt(n)),
@@ -323,6 +388,14 @@ pub fn length(v: &str) -> Result<String, String> {
         "" => return Err(format!("Länge `{v}` braucht eine Einheit (mm, cm, pt, em, %)")),
         other => return Err(format!("unbekannte Einheit `{other}` in `{v}`")),
     })
+}
+
+/// Wie [`length`], erlaubt aber `auto` – CSS kennt das nur bei Breiten, Höhen und Offsets.
+pub fn length_auto(v: &str) -> Result<String, String> {
+    if v.trim() == "auto" {
+        return Ok("auto".into());
+    }
+    length(v)
 }
 
 const NAMED_COLORS: &[(&str, &str)] = &[
@@ -362,6 +435,21 @@ const NAMED_COLORS: &[(&str, &str)] = &[
     ("chocolate", "#d2691e"),
 ];
 
+/// Einzelner `rgb()`-Kanal: nur Zahlen (0–255) oder Prozentwerte (0–100 %).
+fn color_channel(t: &str, whole: &str) -> Result<String, String> {
+    let t = t.trim();
+    let (num, percent) = match t.strip_suffix('%') {
+        Some(n) => (n.trim(), true),
+        None => (t, false),
+    };
+    let n: f64 = num.parse().map_err(|_| format!("ungültige Farbe `{whole}`"))?;
+    let (lo, hi) = if percent { (0.0, 100.0) } else { (0.0, 255.0) };
+    if !n.is_finite() || !(lo..=hi).contains(&n) {
+        return Err(format!("Farbwert `{t}` in `{whole}` liegt außerhalb von 0–{hi}"));
+    }
+    Ok(if percent { format!("{}%", fmt_num(n)) } else { fmt_num(n) })
+}
+
 pub fn color(v: &str) -> Result<String, String> {
     let v = v.trim();
     if let Some(res) = dyn_expr(v) {
@@ -379,17 +467,46 @@ pub fn color(v: &str) -> Result<String, String> {
     let lower = v.to_lowercase();
     if let Some(args) = lower.strip_prefix("rgba(").or_else(|| lower.strip_prefix("rgb(")).and_then(|a| a.strip_suffix(')')) {
         let nums: Vec<&str> = args.split([',', ' ', '/']).filter(|s| !s.is_empty()).collect();
+        if nums.len() != 3 && nums.len() != 4 {
+            return Err(format!("rgb()/rgba() braucht 3 oder 4 Zahlen, gefunden `{v}`"));
+        }
+        let r = color_channel(nums[0], v)?;
+        let g = color_channel(nums[1], v)?;
+        let b = color_channel(nums[2], v)?;
         if nums.len() == 3 {
-            return Ok(format!("rgb({})", nums.join(", ")));
+            return Ok(format!("rgb({r}, {g}, {b})"));
         }
-        if nums.len() == 4 {
-            let a: f64 = nums[3].trim_end_matches('%').parse().map_err(|_| format!("ungültige Farbe `{v}`"))?;
-            let a = if nums[3].ends_with('%') { a / 100.0 } else { a };
-            return Ok(format!("rgb({}, {}, {}, {}%)", nums[0], nums[1], nums[2], (a * 100.0).round()));
+        let alpha = nums[3];
+        let (num, percent) = match alpha.strip_suffix('%') {
+            Some(n) => (n.trim(), true),
+            None => (alpha, false),
+        };
+        let a: f64 = num.parse().map_err(|_| format!("ungültige Deckkraft in `{v}`"))?;
+        let a = if percent { a / 100.0 } else { a };
+        if !a.is_finite() || !(0.0..=1.0).contains(&a) {
+            return Err(format!("Deckkraft in `{v}` muss zwischen 0 und 1 (bzw. 0% und 100%) liegen"));
         }
+        return Ok(format!("rgb({r}, {g}, {b}, {}%)", fmt_num((a * 100.0).round())));
     }
-    if lower.starts_with("cmyk(") && lower.ends_with(')') {
-        return Ok(lower);
+    if let Some(args) = lower.strip_prefix("cmyk(").and_then(|a| a.strip_suffix(')')) {
+        let nums: Vec<&str> = args.split([',', ' ', '/']).filter(|s| !s.is_empty()).collect();
+        if nums.len() != 4 {
+            return Err(format!("cmyk() braucht 4 Werte, gefunden `{v}`"));
+        }
+        let mut parts = vec![];
+        for n in nums {
+            let (num, percent) = match n.strip_suffix('%') {
+                Some(x) => (x.trim(), true),
+                None => (n, false),
+            };
+            let x: f64 = num.parse().map_err(|_| format!("cmyk(): Zahl erwartet, gefunden `{n}`"))?;
+            let factor = if percent { x / 100.0 } else { x };
+            if !factor.is_finite() || !(0.0..=1.0).contains(&factor) {
+                return Err(format!("cmyk()-Wert `{n}` muss zwischen 0 und 1 (bzw. 0% und 100%) liegen"));
+            }
+            parts.push(if percent { format!("{}%", fmt_num(x)) } else { fmt_num(x) });
+        }
+        return Ok(format!("cmyk({})", parts.join(", ")));
     }
     if let Some((_, hex)) = NAMED_COLORS.iter().find(|(n, _)| *n == lower) {
         return Ok(format!("rgb({})", quote(hex)));
@@ -442,14 +559,31 @@ fn stroke(v: &str) -> Result<String, String> {
     let mut thickness = None;
     let mut paint = None;
     let mut dash = None;
+    // `{…}`-Ausdrücke sind erst am Ende zuzuordnen: sie können Breite oder Farbe sein
+    // (`border: {w} solid red` vs. `border-left: 1mm solid {farbe}`).
+    let mut dyns = vec![];
     for tok in split_ws_outside_parens(v) {
+        if dyn_expr(&tok).is_some() {
+            dyns.push(tok);
+            continue;
+        }
         match tok.as_str() {
             "solid" => {}
             "dashed" => dash = Some("\"dashed\""),
             "dotted" => dash = Some("\"dotted\""),
             "none" => return Ok("none".into()),
-            t if t.starts_with(|c: char| c.is_ascii_digit()) => thickness = Some(length(t)?),
+            t if t.starts_with(|c: char| c.is_ascii_digit() || c == '.' || c == '-' || c == '+') => thickness = Some(length(t)?),
             t => paint = Some(color(t)?),
+        }
+    }
+    for d in dyns {
+        if thickness.is_none() && paint.is_some() {
+            thickness = Some(length(&d)?);
+        } else if paint.is_none() && thickness.is_some() {
+            paint = Some(color(&d)?);
+        } else {
+            // Allein stehend bleibt ein Ausdruck wie bisher eine Farbe.
+            paint = Some(color(&d)?);
         }
     }
     let mut parts = vec![];
@@ -491,22 +625,51 @@ fn url(v: &str) -> Option<String> {
     Some(inner.trim().trim_matches(['"', '\'']).to_string())
 }
 
-fn font_family(v: &str) -> String {
-    let fonts: Vec<String> = v
-        .split(',')
-        .map(|f| f.trim().trim_matches(['"', '\'']))
-        .filter_map(|f| match f {
-            "serif" => Some("Libertinus Serif".to_string()),
-            "monospace" => Some("DejaVu Sans Mono".to_string()),
-            "sans-serif" | "system-ui" | "ui-sans-serif" => Some("Atkinson Hyperlegible".to_string()),
-            "cursive" | "fantasy" => None,
-            "" => None,
-            f => Some(f.to_string()),
-        })
-        .collect();
-    match fonts.as_slice() {
-        [one] => quote(one),
-        many => format!("({})", many.iter().map(|f| quote(f)).collect::<Vec<_>>().join(", ")),
+fn font_family(v: &str) -> Result<String, String> {
+    if let Some(res) = dyn_expr(v) {
+        return res.map(|e| format!("__pp_font_val(({e}))"));
+    }
+    let mut fonts = vec![];
+    for f in v.split(',') {
+        let f = f.trim().trim_matches(['"', '\'']).trim();
+        let mapped = match f.to_lowercase().as_str() {
+            "serif" => "Libertinus Serif",
+            "monospace" => "DejaVu Sans Mono",
+            "sans-serif" | "system-ui" | "ui-sans-serif" => "Atkinson Hyperlegible",
+            "cursive" | "fantasy" => {
+                return Err(format!("Schriftfamilie `{f}` gibt es in Typst nicht – nenne eine konkrete Schrift (z. B. `Libertinus Serif`)"));
+            }
+            _ => f,
+        };
+        if !mapped.is_empty() {
+            fonts.push(quote(mapped));
+        }
+    }
+    match fonts.len() {
+        0 => Err("font-family braucht mindestens eine Schrift".into()),
+        1 => Ok(fonts.remove(0)),
+        _ => Ok(format!("({})", fonts.join(", "))),
+    }
+}
+
+/// `rotate(…)` kennt nur Winkel – keine beliebigen Typst-Ausdrücke.
+fn angle(v: &str) -> Result<String, String> {
+    if let Some(res) = dyn_expr(v) {
+        return res.map(|e| format!("__pp_angle_val(({e}))"));
+    }
+    let num_end = v.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+')).unwrap_or(v.len());
+    let (num, unit) = v.split_at(num_end);
+    let n: f64 = num.parse().map_err(|_| format!("rotate: Winkel erwartet, gefunden `{v}`"))?;
+    if !n.is_finite() {
+        return Err(format!("rotate: Winkel muss eine endliche Zahl sein, gefunden `{v}`"));
+    }
+    match unit {
+        "deg" | "rad" => Ok(format!("{}{unit}", fmt_num(n))),
+        // Typst kennt nur `deg` und `rad` – `grad` (400er) und `turn` umrechnen.
+        "grad" => Ok(format!("{}deg", fmt_num(n * 0.9))),
+        "turn" => Ok(format!("{}deg", fmt_num(n * 360.0))),
+        "" => Ok(format!("{}deg", fmt_num(n))),
+        _ => Err(format!("rotate: Winkel mit Einheit erwartet (deg, grad, rad, turn), gefunden `{v}`")),
     }
 }
 
@@ -550,9 +713,15 @@ pub struct Styled {
     pub align: Option<String>,
     pub block: Vec<(String, String)>,
     pub margin: Option<[String; 4]>,
+    /// Welche Ränder (`top`, `right`, `bottom`, `left`) wirklich gesetzt wurden – ein
+    /// fehlender Rand darf die Gegenseite nicht auf `0` ziehen.
+    pub margin_set: [bool; 4],
     pub center_block: bool,
     pub wrappers: Vec<Wrapper>,
     pub display: Display,
+    /// `white-space: nowrap` – macht Text inline, solange `display` nicht explizit gesetzt ist.
+    pub nowrap: bool,
+    pub display_set: bool,
     pub grid_columns: Option<String>,
     pub row_gap: Option<String>,
     pub col_gap: Option<String>,
@@ -628,6 +797,10 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
     let mut padding: [Option<String>; 4] = Default::default();
     let mut margin: [Option<String>; 4] = Default::default();
     let mut border: [Option<String>; 4] = Default::default();
+    // Offsets (`top`, `left`, …) wirken nur mit `position: absolute|fixed`; die
+    // Reihenfolge der Deklarationen darf dabei egal sein.
+    let mut offsets: [Option<String>; 4] = Default::default();
+    let mut offset_lines = [0usize; 4];
     let mut bg_size = "cover".to_string();
     let has_local_vars = decls.iter().any(|d| d.prop.starts_with("--"));
     let local_vars;
@@ -655,7 +828,7 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
         let v = resolved.as_str();
         let r: Result<(), String> = (|| {
             match d.prop.as_str() {
-                "font-family" => s.text.push(("font".into(), font_family(v))),
+                "font-family" => s.text.push(("font".into(), font_family(v)?)),
                 "font-size" => {
                     let size = match v {
                         "xx-small" => "0.6em".into(),
@@ -735,11 +908,19 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                     }
                 }
                 "text-indent" => s.par.push(("first-line-indent".into(), length(v)?)),
-                "hyphens" => s.text.push(("hyphenate".into(), (v == "auto").to_string())),
+                "hyphens" => s.text.push((
+                    "hyphenate".into(),
+                    match v {
+                        "auto" => "true".to_string(),
+                        "manual" | "none" => "false".to_string(),
+                        _ => return Err(format!("hyphens `{v}` unbekannt (erlaubt: auto, manual, none)")),
+                    },
+                )),
                 "white-space" => match v {
                     "pre-line" | "pre-wrap" | "pre" => s.pre_line = true,
                     "normal" => s.pre_line = false,
-                    "nowrap" => s.display = Display::Inline,
+                    // `nowrap` macht Text inline – aber nur, wenn kein `display` gesetzt ist.
+                    "nowrap" => s.nowrap = true,
                     _ => return Err(format!("white-space `{v}` unbekannt")),
                 },
                 "lang" => s.text.push(("lang".into(), quote(v.trim_matches(['"', '\''])))),
@@ -763,12 +944,15 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                         s.block.push(("fill".into(), color(&rest.join(" "))?));
                     }
                 }
-                "background-size" => {
-                    bg_size = v.to_string();
-                    if let Some(bg) = s.background_image.as_mut() {
-                        bg.1 = v.to_string();
+                "background-size" => match v {
+                    "cover" | "contain" => {
+                        bg_size = v.to_string();
+                        if let Some(bg) = s.background_image.as_mut() {
+                            bg.1 = v.to_string();
+                        }
                     }
-                }
+                    _ => return Err(format!("background-size `{v}` wird nicht unterstützt (erlaubt: cover, contain)")),
+                },
                 "border" => {
                     let st = stroke(v)?;
                     border = [Some(st.clone()), Some(st.clone()), Some(st.clone()), Some(st)];
@@ -809,9 +993,10 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                 "margin-right" => margin[1] = Some(length(v)?),
                 "margin-bottom" => margin[2] = Some(length(v)?),
                 "margin-left" => margin[3] = Some(length(v)?),
-                "width" => s.width = Some(length(v)?),
-                "height" | "min-height" => s.height = Some(length(v)?),
+                "width" => s.width = Some(length_auto(v)?),
+                "height" | "min-height" => s.height = Some(length_auto(v)?),
                 "display" => {
+                    s.display_set = true;
                     s.display = match v {
                         "block" => Display::Block,
                         "inline" | "inline-block" => Display::Inline,
@@ -834,6 +1019,9 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                             s.col_gap = Some(length(b)?);
                         }
                         _ => return Err(format!("gap: 1 oder 2 Werte erwartet, gefunden `{v}`")),
+                    }
+                    if let Some(c) = s.columns.as_mut() {
+                        c.1 = s.col_gap.clone();
                     }
                 }
                 "row-gap" => s.row_gap = Some(length(v)?),
@@ -864,24 +1052,47 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                     }
                     .into())
                 }
-                "flex-direction" => s.flex_column = matches!(v, "column" | "column-reverse"),
+                "flex-direction" => match v {
+                    "row" => s.flex_column = false,
+                    "column" => s.flex_column = true,
+                    "row-reverse" | "column-reverse" => {
+                        return Err(format!("flex-direction `{v}` wird nicht unterstützt (nur row, column)"));
+                    }
+                    _ => return Err(format!("flex-direction `{v}` unbekannt (erlaubt: row, column)")),
+                },
                 "position" => match v {
                     "absolute" => s.position.get_or_insert_with(Position::default).fixed = false,
                     "fixed" => s.position.get_or_insert_with(Position::default).fixed = true,
                     "static" | "relative" => {}
                     _ => return Err(format!("position `{v}` unbekannt (erlaubt: absolute, fixed)")),
                 },
-                "top" => s.position.get_or_insert_with(Position::default).top = Some(length(v)?),
-                "left" => s.position.get_or_insert_with(Position::default).left = Some(length(v)?),
-                "right" => s.position.get_or_insert_with(Position::default).right = Some(length(v)?),
-                "bottom" => s.position.get_or_insert_with(Position::default).bottom = Some(length(v)?),
+                "top" => {
+                    offsets[0] = Some(length_auto(v)?);
+                    offset_lines[0] = d.line;
+                }
+                "left" => {
+                    offsets[1] = Some(length_auto(v)?);
+                    offset_lines[1] = d.line;
+                }
+                "right" => {
+                    offsets[2] = Some(length_auto(v)?);
+                    offset_lines[2] = d.line;
+                }
+                "bottom" => {
+                    offsets[3] = Some(length_auto(v)?);
+                    offset_lines[3] = d.line;
+                }
                 "transform" => {
                     for tok in split_ws_outside_parens(v) {
                         if let Some(a) = tok.strip_prefix("rotate(").and_then(|a| a.strip_suffix(')')) {
-                            s.wrappers.push(Wrapper::Rotate(a.trim().to_string()));
+                            s.wrappers.push(Wrapper::Rotate(angle(a.trim())?));
                         } else if let Some(a) = tok.strip_prefix("scale(").and_then(|a| a.strip_suffix(')')) {
-                            let f: f64 = a.trim().parse().map_err(|_| "scale(zahl) erwartet".to_string())?;
-                            s.wrappers.push(Wrapper::Scale(format!("{}%", (f * 100.0).round())));
+                            let a = a.trim();
+                            let f: f64 = a.parse().map_err(|_| format!("scale(zahl) erwartet, gefunden `{a}`"))?;
+                            if !f.is_finite() || f <= 0.0 {
+                                return Err(format!("scale({a}) muss eine endliche, positive Zahl sein"));
+                            }
+                            s.wrappers.push(Wrapper::Scale(format!("{}%", fmt_num((f * 100.0).round()))));
                         } else if tok != "none" {
                             return Err(format!("transform `{tok}` unbekannt (erlaubt: rotate(), scale())"));
                         }
@@ -889,23 +1100,26 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                 }
                 "break-before" | "page-break-before" => s.break_before = page_break(v)?,
                 "break-after" | "page-break-after" => s.break_after = page_break(v)?,
-                "break-inside" | "page-break-inside" => {
-                    if v == "avoid" {
-                        s.block.push(("breakable".into(), "false".into()));
-                    }
-                }
+                "break-inside" | "page-break-inside" => match v {
+                    "avoid" | "avoid-page" => s.block.push(("breakable".into(), "false".into())),
+                    "auto" => {}
+                    _ => return Err(format!("break-inside `{v}` unbekannt (erlaubt: auto, avoid)")),
+                },
                 "columns" | "column-count" => {
                     let n = v.split_whitespace().next().unwrap_or("1");
                     let n: u32 = n.parse().map_err(|_| format!("columns: Anzahl erwartet, gefunden `{v}`"))?;
+                    if n == 0 {
+                        return Err("columns: Anzahl der Spalten muss mindestens 1 sein".into());
+                    }
                     s.columns = Some((n.to_string(), s.col_gap.clone()));
                 }
                 "grid-column" => s.colspan = Some(span(v)?),
                 "grid-row" => s.rowspan = Some(span(v)?),
-                "visibility" => {
-                    if v == "hidden" {
-                        s.wrappers.push(Wrapper::Hide);
-                    }
-                }
+                "visibility" => match v {
+                    "hidden" => s.wrappers.push(Wrapper::Hide),
+                    "visible" => {}
+                    _ => return Err(format!("visibility `{v}` unbekannt (erlaubt: visible, hidden)")),
+                },
                 "size" => {
                     let parts = split_ws_outside_parens(v);
                     let landscape = parts.iter().any(|p| p == "landscape");
@@ -952,7 +1166,33 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
             s.block.push(("stroke".into(), side_dict(&border)));
         }
     }
+    if offsets.iter().any(Option::is_some) {
+        match s.position.as_mut() {
+            Some(pos) => {
+                let [top, left, right, bottom] = offsets.clone();
+                pos.top = top;
+                pos.left = left;
+                pos.right = right;
+                pos.bottom = bottom;
+            }
+            None => {
+                const NAMES: [&str; 4] = ["top", "left", "right", "bottom"];
+                for (i, o) in offsets.iter().enumerate() {
+                    if o.is_some() {
+                        errors.push(
+                            Diagnostic::error(format!("`{}` wirkt nur mit `position: absolute` oder `fixed`", NAMES[i]))
+                                .at(file, offset_lines[i]),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    if s.nowrap && !s.display_set {
+        s.display = Display::Inline;
+    }
     if margin.iter().any(Option::is_some) {
+        s.margin_set = margin.each_ref().map(Option::is_some);
         s.margin = Some(margin.map(|m| m.unwrap_or_else(|| "0pt".into())));
     }
     if errors.is_empty() { Ok(s) } else { Err(errors) }
@@ -1018,7 +1258,9 @@ pub fn compute_page(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn F
                     let sub = compute(std::slice::from_ref(&resolved_decl), file, vars, resolve_url).map_err(|e| e[0].message.clone())?;
                     s.page.extend(sub.page);
                 }
-                "margin" => s.page_margin = Some(sides(v)?),
+                // `margin: auto` bleibt Typsts Standardrand.
+                "margin" if v != "auto" => s.page_margin = Some(sides(v)?),
+                "margin" => {}
                 "margin-top" => s.page_margin.get_or_insert_with(|| ["auto".into(), "auto".into(), "auto".into(), "auto".into()])[0] = length(v)?,
                 "margin-right" => s.page_margin.get_or_insert_with(|| ["auto".into(), "auto".into(), "auto".into(), "auto".into()])[1] = length(v)?,
                 "margin-bottom" => s.page_margin.get_or_insert_with(|| ["auto".into(), "auto".into(), "auto".into(), "auto".into()])[2] = length(v)?,
