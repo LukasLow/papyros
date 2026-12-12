@@ -324,7 +324,7 @@ fn walk_inlines(inlines: &[Inline], f: &mut dyn FnMut(&Item)) {
     for i in inlines {
         match i {
             Inline::Item(item) => walk_item(item, f),
-            Inline::Strong(b) | Inline::Emph(b) | Inline::Footnote(b) => walk_inlines(b, f),
+            Inline::Strong(b) | Inline::Emph(b) | Inline::Strike(b) | Inline::Footnote(b) => walk_inlines(b, f),
             Inline::Link { body, .. } => walk_inlines(body, f),
             _ => {}
         }
