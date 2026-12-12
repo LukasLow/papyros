@@ -2,10 +2,11 @@
 //! Ausdrücke (`{x}`) und `<style>`. Der Text dazwischen geht an den
 //! Markdown-Parser.
 //!
-//! Tolerant: `<` ist nur ein Tag, wenn ein bekannter Name folgt
-//! (`cmp`, `slot`, `style`, `typst` oder ein großgeschriebener Name).
+//! Tolerant: `<` ist nur ein Tag, wenn ein bekannter Name folgt (`cmp`, `slot`,
+//! `style`, `typst` …), der Name großgeschrieben ist (`<Logo/>`) oder im
+//! Dokument ein passendes Gegenstück steht (`</Name>` bzw. `<Name … />`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Attr, AttrValue, Block, Element, Inline, Item};
 use crate::diag::Diagnostic;
@@ -30,6 +31,7 @@ pub fn parse_body(src: &str, first_line: usize, file: &str) -> Result<Body, Vec<
         errors: vec![],
         styles: vec![],
         footnotes: HashMap::new(),
+        closed: closed_tag_names(src),
     };
     let (segs, term) = p.seq(Stop::Eof);
     match term {
@@ -75,6 +77,48 @@ struct Parser<'a> {
     errors: Vec<Diagnostic>,
     styles: Vec<(String, usize)>,
     footnotes: HashMap<String, Vec<Inline>>,
+    /// Namen aller `</…>`-Tags im Quelltext (kleingeschrieben).
+    closed: HashSet<String>,
+}
+
+/// Namen, die immer ein Tag sind – auch ohne Schließtag. So wird ein
+/// vergessenes `</cmp>` oder `</style>` zu einer klaren Fehlermeldung.
+/// Grundlage sind die eingebauten Elemente aus `codegen`, dazu die reinen
+/// Parser-Tags `<style>`, `<typst>` und `<svg>`.
+fn known_tag_name(name: &str) -> bool {
+    const PARSER_TAGS: &[&str] = &["style", "typst", "svg"];
+    PARSER_TAGS.iter().chain(crate::codegen::BUILTIN_ELEMENTS).any(|t| t.eq_ignore_ascii_case(name))
+}
+
+/// Häufige Verwechslungen aus Svelte/Handlebars: `{#else}` statt `{:else}`,
+/// `{#endif}` statt `{/if}` … Liefert den passenden Hinweis.
+fn block_tippfehler(kw: &str) -> Option<&'static str> {
+    Some(match kw.to_ascii_lowercase().as_str() {
+        "else" | "elseif" | "elsif" | "elif" => "für Verzweigungen schreibe `{:else}` bzw. `{:else if bedingung}`",
+        "endif" | "fi" => "schreibe `{/if}`",
+        "endfor" | "endforeach" => "schreibe `{/each}`",
+        "for" | "foreach" => "schreibe `{#each liste as x}`",
+        _ => return None,
+    })
+}
+
+/// Alle Namen, die im Quelltext als Schließtag (`</Name>`) vorkommen.
+fn closed_tag_names(src: &str) -> HashSet<String> {
+    let b = src.as_bytes();
+    let mut out = HashSet::new();
+    let mut from = 0;
+    while let Some(off) = src[from..].find("</") {
+        let start = from + off + 2;
+        let mut i = start;
+        while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'-' || b[i] == b'_') {
+            i += 1;
+        }
+        if i > start && b[start].is_ascii_alphabetic() {
+            out.insert(src[start..i].to_ascii_lowercase());
+        }
+        from = i;
+    }
+    out
 }
 
 /// Placeholder-Zeichen für den Markdown-Parser.
@@ -251,24 +295,23 @@ impl<'a> Parser<'a> {
                     text.push_str(chunk);
                 }
                 b'$' => {
-                    let end = if self.starts(self.pos, "$$") {
-                        self.find(self.pos + 2, "$$").map_or(self.pos + 2, |e| e + 2)
-                    } else {
-                        let line_end = self.find(self.pos, "\n").unwrap_or(self.b.len());
-                        self.s[self.pos + 1..line_end].find('$').map_or(self.pos + 1, |e| self.pos + 1 + e + 1)
-                    };
+                    // Formeln unverändert übernehmen, damit `<`/`{` darin Text bleiben.
+                    let end = self.math_span(self.pos).unwrap_or(self.pos + 1);
                     let chunk = self.advance_counting(end);
                     text.push_str(chunk);
                 }
                 b'<' if self.starts(self.pos, "<!--") => {
-                    let end = self.find(self.pos, "-->").map_or(self.b.len(), |e| e + 3);
+                    let end = self.comment_end(self.pos);
                     let chunk = self.advance_counting(end);
-                    for _ in chunk.bytes().filter(|&c| c == b'\n') {
-                        text.push('\n');
+                    // Kommentare verschwinden spurlos – auch ihre Leerzeilen, sonst
+                    // zerreißt ein mehrzeiliger Kommentar den Absatz. Danach beginnt
+                    // ein neues Textsegment, damit die Zeilennummern stimmen.
+                    if chunk.contains('\n') {
+                        flush(&mut segs, &mut text, text_line, false);
                     }
                 }
                 b'<' => {
-                    let Some((closing, name)) = self.tag_name(self.pos) else {
+                    let Some((closing, name)) = self.tag_name(self.pos, stop) else {
                         text.push('<');
                         self.pos += 1;
                         continue;
@@ -310,12 +353,12 @@ impl<'a> Parser<'a> {
                             let source = if self_closing {
                                 String::new()
                             } else {
-                                let Some(end) = self.find_ci(self.pos, "</svg>") else {
+                                let Some(end) = self.svg_end(self.pos) else {
                                     self.err(line, "<svg> wird nicht mit </svg> geschlossen");
                                     self.pos = self.b.len();
                                     continue;
                                 };
-                                self.advance_counting(end + "</svg>".len());
+                                self.advance_counting(end);
                                 self.s[start..self.pos].to_string()
                             };
                             let block = at_start && self.rest_blank(self.pos);
@@ -326,6 +369,15 @@ impl<'a> Parser<'a> {
                             }
                         }
                         "style" | "typst" => {
+                            // `<style/>` und `<typst/>` haben keinen Inhalt.
+                            if self_closing {
+                                let block = at_start && self.rest_blank(self.pos);
+                                flush(&mut segs, &mut text, text_line, block);
+                                if block {
+                                    self.skip_rest_of_line();
+                                }
+                                continue;
+                            }
                             let close = format!("</{lower}>");
                             let content_start = self.pos;
                             let content_line = self.line;
@@ -405,6 +457,12 @@ impl<'a> Parser<'a> {
                     if let Some(rest) = inner.strip_prefix('#') {
                         let (kw, arg) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
                         let arg = arg.trim().to_string();
+                        // Tippfehler wie `{#else}` oder `{#endif}` klar melden statt
+                        // sie als `{#label}` durchzureichen.
+                        if let Some(hint) = block_tippfehler(kw) {
+                            self.err_hint(line, format!("unbekannter Block {{#{kw}}}"), hint);
+                            continue;
+                        }
                         // `{#label}` hinter Überschriften/Formeln bleibt Text für Markdown
                         if kw != "if"
                             && kw != "each"
@@ -488,20 +546,33 @@ impl<'a> Parser<'a> {
                             self.err(line, format!("{{:{rest}}} außerhalb von {{#if}}"));
                             continue;
                         }
+                        // Wortgrenze: nur `{:else}` und `{:else if bedingung}`.
+                        let after = rest.strip_prefix("else").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace));
+                        let Some(after) = after else {
+                            self.err_hint(
+                                line,
+                                format!("unbekannt: {{:{rest}}}"),
+                                "erlaubt sind `{:else}` und `{:else if bedingung}`",
+                            );
+                            continue;
+                        };
+                        let after = after.trim_start();
+                        let term = if after.is_empty() {
+                            Term::Else(None)
+                        } else if let Some(cond) = after.strip_prefix("if").filter(|c| c.starts_with(char::is_whitespace)) {
+                            Term::Else(Some(cond.trim().to_string()))
+                        } else {
+                            self.err_hint(
+                                line,
+                                format!("unbekannt: {{:{rest}}}"),
+                                "erlaubt sind `{:else}` und `{:else if bedingung}`",
+                            );
+                            continue;
+                        };
                         flush(&mut segs, &mut text, text_line, alone);
                         if alone {
                             self.skip_rest_of_line();
                         }
-                        let term = match rest.strip_prefix("else") {
-                            Some(r) => match r.trim().strip_prefix("if") {
-                                Some(c) => Term::Else(Some(c.trim().to_string())),
-                                None => Term::Else(None),
-                            },
-                            None => {
-                                self.err(line, format!("unbekannt: {{:{rest}}}"));
-                                continue;
-                            }
-                        };
                         return (segs, term);
                     } else if let Some(rest) = inner.strip_prefix('/') {
                         let term = match rest.trim() {
@@ -516,8 +587,12 @@ impl<'a> Parser<'a> {
                         flush(&mut segs, &mut text, text_line, alone);
                         return (segs, term);
                     } else if let Some(rest) = inner.strip_prefix('@') {
-                        let Some(rest) = rest.strip_prefix("let") else {
-                            self.err(line, format!("unbekannt: {{@{rest}}}"));
+                        // Wortgrenze: nur `{@let name = ausdruck}` ist erlaubt.
+                        let after = rest
+                            .strip_prefix("let")
+                            .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace) || r.starts_with('='));
+                        let Some(rest) = after else {
+                            self.err_hint(line, format!("unbekannt: {{@{rest}}}"), "erlaubt ist nur `{@let name = ausdruck}`");
                             continue;
                         };
                         let Some((name, expr)) = rest.split_once('=') else {
@@ -553,7 +628,14 @@ impl<'a> Parser<'a> {
     }
 
     /// Prüft, ob bei `at` ein Tag beginnt. Liefert (schließend?, Name).
-    fn tag_name(&self, at: usize) -> Option<(bool, String)> {
+    ///
+    /// Tolerant wie in CommonMark-Erweiterungen: `<` ist nur dann ein Tag, wenn
+    /// der Name zu einem eingebauten Element gehört (`cmp`, `slot`, `style` …),
+    /// großgeschrieben ist (Komponenten wie `<Logo/>`) oder im Dokument ein
+    /// passendes Gegenstück steht – entweder ein Schließtag `</Name>` oder ein
+    /// selbstschließendes `<Name … />`. Fließtext wie „Ersetze <name> durch …“
+    /// bleibt so Text, statt als ungeschlossene Komponente zu gelten.
+    fn tag_name<'s>(&self, at: usize, stop: Stop<'s>) -> Option<(bool, String)> {
         let mut i = at + 1;
         let closing = self.b.get(i) == Some(&b'/');
         if closing {
@@ -567,8 +649,112 @@ impl<'a> Parser<'a> {
             i += 1;
         }
         let name = &self.s[start..i];
-        let next_ok = matches!(self.b.get(i), Some(b' ' | b'\t' | b'\n' | b'\r' | b'>' | b'/'));
-        next_ok.then(|| (closing, name.to_string()))
+        if !matches!(self.b.get(i), Some(b' ' | b'\t' | b'\n' | b'\r' | b'>' | b'/')) {
+            return None;
+        }
+        let known = known_tag_name(name);
+        let capitalized = name.chars().next().is_some_and(char::is_uppercase);
+        let paired = if closing {
+            // `</Name>` gehört nur dann zum Dokument, wenn der Aufrufer genau
+            // dieses Element sucht oder der Name geläufig ist.
+            matches!(stop, Stop::Close(expected) if crate::compiler::norm_key(expected) == crate::compiler::norm_key(name))
+        } else {
+            self.closed.contains(&name.to_ascii_lowercase()) || self.self_closes(i)
+        };
+        (known || capitalized || paired).then(|| (closing, name.to_string()))
+    }
+
+    /// Endet das Tag ab `from` (hinter dem Namen) auf `/>`?
+    fn self_closes(&self, from: usize) -> bool {
+        let mut quote: Option<u8> = None;
+        let mut braces = 0usize;
+        let mut i = from;
+        while i < self.b.len() {
+            let c = self.b[i];
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some(_), _) => {}
+                (None, b'"' | b'\'') => quote = Some(c),
+                (None, b'{') => braces += 1,
+                (None, b'}') if braces > 0 => braces -= 1,
+                (None, b'>') if braces == 0 => return i > from && self.b[i - 1] == b'/',
+                (None, b'<') if braces == 0 => return false,
+                _ => {}
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// Ende eines HTML-Kommentars ab `at` (hinter `-->`).
+    fn comment_end(&self, at: usize) -> usize {
+        // `<!-->` ist ein leerer Kommentar.
+        if self.starts(at + 4, ">") {
+            return at + 5;
+        }
+        // Erst hinter dem Öffner suchen, damit dessen Striche nicht als Ende gelten.
+        self.find(at + 4, "-->").or_else(|| self.find(at, "-->")).map_or(self.b.len(), |e| e + 3)
+    }
+
+    /// Formel ab `at` überspringen und das Ende liefern – gleiche Regel wie in
+    /// `markdown.rs`: nach `$` kein Leerraum, `\$` schließt nicht, `$$` auch
+    /// über mehrere Zeilen.
+    fn math_span(&self, at: usize) -> Option<usize> {
+        if self.starts(at, "$$") && self.at_line_start(at) {
+            return self.find(at + 2, "$$").map(|e| e + 2);
+        }
+        let delim = if self.starts(at, "$$") { 2 } else { 1 };
+        if self.s.get(at + delim..)?.chars().next()?.is_whitespace() {
+            return None;
+        }
+        // Nur innerhalb des Absatzes suchen – Leerzeilen beenden ihn (wie in markdown.rs).
+        let mut range_end = self.b.len();
+        let mut l = at;
+        while let Some(nl) = self.find(l, "\n") {
+            if self.rest_blank(nl + 1) {
+                range_end = nl;
+                break;
+            }
+            l = nl + 1;
+        }
+        let mut i = at + delim;
+        while i < range_end {
+            if self.b[i] == b'$'
+                && self.b[i - 1] != b'\\'
+                && !self.b[i - 1].is_ascii_whitespace()
+                && (delim == 1 || self.b.get(i + 1) == Some(&b'$'))
+            {
+                return Some(i + delim);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// Ende eines `<svg>`-Elements ab `from` (hinter dem passenden `</svg>`);
+    /// verschachtelte `<svg>` werden mitgezählt.
+    fn svg_end(&self, from: usize) -> Option<usize> {
+        let mut depth = 1usize;
+        let mut i = from;
+        loop {
+            let close = self.find_ci(i, "</svg")?;
+            let mut open = self.find_ci(i, "<svg");
+            while let Some(o) = open {
+                if o >= close {
+                    break;
+                }
+                // `<svg …/>` schachtelt nicht.
+                if !self.self_closes(o + 4) {
+                    depth += 1;
+                }
+                open = self.find_ci(o + 4, "<svg");
+            }
+            depth -= 1;
+            if depth == 0 {
+                return self.find(close, ">").map(|e| e + 1);
+            }
+            i = close + 5;
+        }
     }
 
     /// Attribute ab `from` bis `>` oder `/>` lesen. Setzt `pos` hinter das Tag.
