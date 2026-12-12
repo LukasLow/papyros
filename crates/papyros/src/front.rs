@@ -13,6 +13,12 @@ pub use crate::value::{is_length, parse_date};
 pub struct Front {
     pub title: Option<String>,
     pub author: Option<String>,
+    /// Kurzbeschreibung für die PDF-Metadaten (`std.document(description: …)`).
+    pub description: Option<String>,
+    /// Schlüsselwörter für die PDF-Metadaten (`keywords: [a, b]` oder `keywords: a, b`).
+    pub keywords: Vec<String>,
+    /// Erstellungsdatum für die PDF-Metadaten (`JJJJ-MM-TT`).
+    pub date: Option<String>,
     pub lang: Option<String>,
     pub uses: Vec<(String, usize)>,
     pub props: Vec<Prop>,
@@ -189,6 +195,17 @@ pub fn parse(yaml: &str, base: usize, file: &str) -> Result<Front, Vec<Diagnosti
         match key {
             "title" => front.title = as_string(),
             "author" => front.author = as_string(),
+            "description" => front.description = as_string(),
+            "keywords" => {
+                front.keywords = match v {
+                    Yaml::Sequence(items) => items.iter().filter_map(scalar_string).collect(),
+                    // Auch als Text: `keywords: Papier, Druck, PDF`
+                    _ => as_string()
+                        .map(|s| s.split(',').map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).collect())
+                        .unwrap_or_default(),
+                }
+            }
+            "date" => front.date = as_string(),
             "lang" => front.lang = as_string(),
             "layout" => errors.push(
                 Diagnostic::error("`layout:` gibt es nicht mehr – alles sind Komponenten mit `<slot/>`")

@@ -1,6 +1,8 @@
 //! Alle Integrationstests dieser Crate in **einem** Binary (schnelleres Linken).
 //! Neue Testdatei ⇒ hier eintragen (autotests ist aus). Schnell: `cargo soft`, vollständig: `cargo slow`.
 
+#[path = "codegen_boxed_props.rs"]
+mod codegen_boxed_props;
 #[path = "codegen-classes-inline.rs"]
 mod codegen_classes_inline;
 #[path = "codegen-include-bib.rs"]
