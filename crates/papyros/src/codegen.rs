@@ -217,8 +217,10 @@ impl<'a> Gen<'a> {
         }
         let meta_parts: Vec<String> = meta.iter().map(|(k, v)| format!("{}: {}", quote(k), front::json_to_typst(v))).collect();
         self.w(&format!("#let meta = ({})\n", if meta_parts.is_empty() { ":".to_string() } else { meta_parts.join(", ") }));
-        if let Some((y, m, d)) = today {
-            self.w(&format!("#let today = std.datetime(year: {y}, month: {m}, day: {d})\n"));
+        // `today` ist immer definiert, damit `{#if today}` auch ohne Datumsangabe funktioniert.
+        match today {
+            Some((y, m, d)) => self.w(&format!("#let today = std.datetime(year: {y}, month: {m}, day: {d})\n")),
+            None => self.w("#let today = none\n"),
         }
         let bibs: Vec<String> = unit.bibs.iter().map(|b| quote(&format!("/{b}"))).collect();
         self.w(&format!("#let __pp_bib = ({})\n", if bibs.is_empty() { String::new() } else { format!("{},", bibs.join(", ")) }));
@@ -361,6 +363,11 @@ impl<'a> Gen<'a> {
             for p in props {
                 let value = obj.and_then(|o| o.get(&p.name));
                 let code = match value {
+                    // `null` erfüllt ein Pflichtfeld nicht – stilles `none` würde den Fehler verdecken.
+                    Some(Json::Null) if p.required => {
+                        problems.push(format!("`{}`: null ist kein gültiger Wert (erwartet {})", p.name, p.ty.name()));
+                        "none".into()
+                    }
                     Some(v) => front::value_to_typst(v, &p.ty, &p.name, &mut problems),
                     None => match &p.default {
                         Some(d) => self.expr(entry, p.line, d),

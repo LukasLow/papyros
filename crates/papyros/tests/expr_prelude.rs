@@ -113,7 +113,7 @@ MAX_EMPTY={max([]) == None}
     assert!(!text.contains("JOIN_EMPTY=none"), "{text}");
     assert!(!text.contains("JOIN_M=none"), "{text}");
     assert!(text.contains("MOD=4"), "{text}");
-    assert!(text.contains("MOD2=-4"), "{text}");
+    assert!(text.contains("MOD2=\u{2212}4"), "{text}");
     assert!(text.contains("LOG=3"), "{text}");
     assert!(text.contains("ASIN=1.57"), "{text}");
     assert!(text.contains("STRIP=Hallo"), "{text}");

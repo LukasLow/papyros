@@ -43,7 +43,7 @@ props:
 #let total = (__pp_sum(__pp_iter(items).filter(x => __pp_truthy((x.price > 0))).map(x => x.price)));
 
 #{
-let c = [#(("Total: " + __pp_str(__pp_f_currency(total, "USD"))));]
+let c = [#(__pp_concat("Total: ", __pp_f_currency(total, "USD")));]
 c = std.block(fill: rgb("#f8fafc"), stroke: (left: (thickness: 1mm, paint: rgb("#0f766e"))), width: 100%, c)
 c
 };"##;
