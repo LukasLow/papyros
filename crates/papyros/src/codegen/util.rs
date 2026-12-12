@@ -258,5 +258,4 @@ mod tests {
         assert!(label_ok("kap-einleitung"));
         assert!(!label_ok("a b"));
     }
-
 }
