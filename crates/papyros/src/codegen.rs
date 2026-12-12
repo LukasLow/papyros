@@ -36,6 +36,7 @@ pub struct Input<'a> {
     pub today: Option<(i32, u8, u8)>,
 }
 
+#[derive(Clone, Copy)]
 struct Ctx<'a> {
     file: &'a PrsFile,
     comp: Option<&'a Component>,
@@ -44,6 +45,24 @@ struct Ctx<'a> {
     in_flex: bool,
     skip_first_header: bool,
     skip_first_footer: bool,
+    /// `#set std.page(…)` erreicht von hier aus keine Seite: Container (Block, Grid,
+    /// Box), `{#if}`/`{#each}`, `<slot/>` und `<Include>` kapseln die Einstellung.
+    in_container: bool,
+    /// Innerhalb von `{#if}`/`{#each}`: Bedingungen und Schleifenvariablen stehen
+    /// nicht zur Verfügung, wenn Kopf-/Fußzeilen auf Dokumentebene wandern.
+    in_conditional: bool,
+}
+
+impl<'a> Ctx<'a> {
+    /// Kontext innerhalb eines Containers: Seiten-Einstellungen greifen dort nicht.
+    fn contained(&self) -> Ctx<'a> {
+        Ctx { in_container: true, ..*self }
+    }
+
+    /// Kontext innerhalb einer Bedingung/Schleife (dito, plus Bedingung geht verloren).
+    fn conditional(&self) -> Ctx<'a> {
+        Ctx { in_container: true, in_conditional: true, ..*self }
+    }
 }
 
 struct Gen<'a> {
@@ -65,6 +84,23 @@ struct Gen<'a> {
     inc_stack: Vec<String>,
     /// Gerade expandierte Fußnoten als (Datei, `[^id]`) – Zyklusschutz.
     fn_stack: Vec<(String, String)>,
+    /// Puffer für `#set std.page(…)`-Code je offener Ebene (Dokument, Komponente).
+    hoists: Vec<Vec<Hoisted>>,
+}
+
+/// Ergebnis der Auswertung von `skip-first` an `<Header>`/`<Footer>`.
+enum SkipFirst {
+    Ja,
+    Nein,
+    /// Ausdruck: entscheidet erst zur Laufzeit (Typst-Bedingung im Kopf/Footer).
+    Dynamisch(String),
+}
+
+/// `#set std.page(…)`-Zeile, die erst auf Dokument- bzw. Komponentenebene eingesetzt wird.
+struct Hoisted {
+    code: String,
+    /// Marks relativ zum Anfang von `code`.
+    marks: Vec<(usize, String, usize)>,
 }
 
 pub fn generate(input: Input) -> Result<Generated, Vec<Diagnostic>> {
@@ -85,6 +121,7 @@ pub fn generate(input: Input) -> Result<Generated, Vec<Diagnostic>> {
         used_bibliography: false,
         inc_stack: vec![],
         fn_stack: vec![],
+        hoists: vec![],
     };
     g.program(input.data, input.today);
     if g.errors.is_empty() {
@@ -311,17 +348,22 @@ impl<'a> Gen<'a> {
             if theme_entries.is_empty() { ":".to_string() } else { theme_entries.join(", ") }
         ));
 
-        // Seitenränder vorab bestimmen (für position: fixed)
-        for (r, f) in &global_rules {
-            if r.selector == Selector::Page(None) {
-                let resolve = |_: &str| Ok(String::new());
-                if let Ok(s) = css::compute_page(&r.decls, f, &self.theme_vars, &resolve)
-                    && s.page_margin.is_some()
-                {
-                    self.page_margin = s.page_margin;
-                }
-            }
-        }
+        // Feste Seitenränder für `position: fixed` sammeln: zuerst die Komponenten
+        // (`<A4>`, `<Report>`, `<Din5008B>` … setzen sie im eigenen `@page`), dann
+        // Dokument und `.css` – die globalen Regeln gewinnen.
+        let comp_margins: Vec<(Rule, String)> = unit
+            .components
+            .iter()
+            .flat_map(|c| {
+                c.file
+                    .rules
+                    .iter()
+                    .filter(|r| r.selector == Selector::Page(None))
+                    .map(|r| (r.clone(), c.file.path.clone()))
+            })
+            .collect();
+        self.take_page_margins(&comp_margins);
+        self.take_page_margins(&global_rules);
 
         // Komponenten
         for comp in &unit.components {
@@ -368,7 +410,17 @@ impl<'a> Gen<'a> {
         // an der richtigen Stelle im Baum (siehe `bib_platzhalter`).
         let mut blocks = entry.body.blocks.clone();
         self.bib_platzhalter(&mut blocks);
-        let ctx = Ctx { file: &entry, comp: None, pre_line: false, in_flex: false, skip_first_header, skip_first_footer };
+        let ctx = Ctx {
+            file: &entry,
+            comp: None,
+            pre_line: false,
+            in_flex: false,
+            skip_first_header,
+            skip_first_footer,
+            in_container: false,
+            in_conditional: false,
+        };
+        let hoisted = self.hoist_open();
         self.blocks(&ctx, &blocks);
 
         if self.used_bibliography && unit.bibs.is_empty() {
@@ -401,6 +453,7 @@ impl<'a> Gen<'a> {
         if !ersatz.is_empty() {
             self.w(&ersatz);
         }
+        self.hoist_close(hoisted);
     }
 
     /// Platzhalter für die automatische Bibliografie ans Ende des Dokumentinhalts
@@ -435,6 +488,77 @@ impl<'a> Gen<'a> {
             },
             _ => false,
         })
+    }
+
+    /// Feste Seitenränder aus `@page`-Regeln übernehmen (für `position: fixed`).
+    fn take_page_margins(&mut self, rules: &[(Rule, String)]) {
+        for (r, path) in rules {
+            if r.selector != Selector::Page(None) {
+                continue;
+            }
+            let vars = match self.file_for(path) {
+                Some(file) => self.vars_for(&file),
+                // `.css`-Datei: nur Theme-Variablen
+                None => self.theme_vars.clone(),
+            };
+            let resolve = |_: &str| Ok(String::new());
+            if let Ok(s) = css::compute_page(&r.decls, path, &vars, &resolve)
+                && s.page_margin.is_some()
+            {
+                self.page_margin = s.page_margin;
+            }
+        }
+    }
+
+    // ── Seiten-Einstellungen auf Dokumentebene ────────────────────
+
+    /// Puffer für `#set std.page(…)` öffnen, das auf diese Ebene gehört.
+    /// Liefert die Einfügestelle (Position im Code, Anzahl Marks) für `hoist_close`.
+    fn hoist_open(&mut self) -> (usize, usize) {
+        self.hoists.push(vec![]);
+        (self.out.len(), self.marks.len())
+    }
+
+    /// Puffer schließen und den gesammelten Code an der gemerkten Stelle einsetzen.
+    fn hoist_close(&mut self, start: (usize, usize)) {
+        let Some(items) = self.hoists.pop() else { return };
+        if items.is_empty() {
+            return;
+        }
+        let (at, marks_ab) = start;
+        let tail = self.out.split_off(at);
+        let mut tail_marks = self.marks.split_off(marks_ab);
+        for m in &mut tail_marks {
+            m.0 -= at;
+        }
+        let mut code = String::new();
+        let mut hoisted = vec![];
+        for h in items {
+            let base = code.len();
+            code.push_str(&h.code);
+            for (off, file, line) in h.marks {
+                hoisted.push((base + off, file, line));
+            }
+        }
+        self.out.push_str(&code);
+        for (off, file, line) in hoisted {
+            self.marks.push((at + off, file, line));
+        }
+        let base = self.out.len();
+        for (off, file, line) in tail_marks {
+            self.marks.push((base + off, file, line));
+        }
+        self.out.push_str(&tail);
+    }
+
+    /// Code in einen eigenen Puffer schreiben; Marks bleiben relativ zu diesem Puffer.
+    fn capture(&mut self, f: impl FnOnce(&mut Self)) -> (String, Vec<(usize, String, usize)>) {
+        let out = std::mem::take(&mut self.out);
+        let marks = std::mem::take(&mut self.marks);
+        f(self);
+        let inner = std::mem::replace(&mut self.out, out);
+        let inner_marks = std::mem::replace(&mut self.marks, marks);
+        (inner, inner_marks)
     }
 
     fn file_for(&self, path: &str) -> Option<std::rc::Rc<PrsFile>> {
@@ -922,8 +1046,21 @@ impl<'a> Gen<'a> {
                 self.element_rule(file, r, None);
             }
         }
-        let ctx = Ctx { file, comp: Some(comp), pre_line: false, in_flex: false, skip_first_header, skip_first_footer };
+        let ctx = Ctx {
+            file,
+            comp: Some(comp),
+            pre_line: false,
+            in_flex: false,
+            skip_first_header,
+            skip_first_footer,
+            in_container: false,
+            in_conditional: false,
+        };
+        // Kopf-/Fußzeilen aus Containern/Bedingungen gehören an den Anfang des
+        // Komponenten-Blocks – von dort erreichen sie die Seiten.
+        let hoisted = self.hoist_open();
         self.blocks(&ctx, &file.body.blocks);
+        self.hoist_close(hoisted);
         self.w("]\n");
     }
 
@@ -1373,6 +1510,8 @@ impl<'a> Gen<'a> {
                     in_flex: ctx.in_flex,
                     skip_first_header: ctx.skip_first_header,
                     skip_first_footer: ctx.skip_first_footer,
+                    in_container: true,
+                    in_conditional: ctx.in_conditional,
                 };
                 self.fn_stack.push(key);
                 self.w("#std.footnote[");
@@ -1425,6 +1564,8 @@ impl<'a> Gen<'a> {
             }
             Item::If { branches, otherwise, line } => {
                 self.mark(ctx.file, *line);
+                // Im Block greifen Seiten-Einstellungen nicht (Kopf-/Fußzeilen werden gehoistet).
+                let inner = ctx.conditional();
                 for (i, (cond, body)) in branches.iter().enumerate() {
                     let c = self.expr(ctx.file, *line, cond);
                     if i == 0 {
@@ -1432,12 +1573,12 @@ impl<'a> Gen<'a> {
                     } else {
                         self.w(&format!(" else if __pp_truthy({c}) ["));
                     }
-                    self.children(ctx, body, block);
+                    self.children(&inner, body, block);
                     self.w("]");
                 }
                 if let Some(o) = otherwise {
                     self.w(" else [");
-                    self.children(ctx, o, block);
+                    self.children(&inner, o, block);
                     self.w("]");
                 }
                 self.w(";");
@@ -1453,7 +1594,7 @@ impl<'a> Gen<'a> {
                     Some(i) => self.w(&format!("#for ({i}, {var}) in __pp_iter({l}).enumerate() [")),
                     None => self.w(&format!("#for {var} in __pp_iter({l}) [")),
                 }
-                self.children(ctx, body, block);
+                self.children(&ctx.conditional(), body, block);
                 self.w("];");
             }
         }
@@ -1486,13 +1627,43 @@ impl<'a> Gen<'a> {
             "header" | "footer" => {
                 let key = if lower == "header" { "header" } else { "footer" };
                 let Some(styled) = self.element_style(ctx, el) else { return };
-                let skip_first = el.attr("skip-first").is_some() || if lower == "header" { ctx.skip_first_header } else { ctx.skip_first_footer };
-                self.w(&format!("#set std.page({key}: "));
-                if skip_first {
-                    self.w("context if std.counter(std.page).get().first() > 1 ");
+                let skip_first = self.skip_first(ctx, el, &lower);
+                // Inhalt in einen eigenen Puffer: er landet ggf. auf Dokumentebene.
+                let (content, marks) = self.capture(|g| {
+                    g.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| {
+                        g.children(ctx, &el.children, inner_block)
+                    });
+                });
+                let value = match skip_first {
+                    SkipFirst::Nein => content,
+                    SkipFirst::Ja => format!("context if std.counter(std.page).get().first() > 1 {content}"),
+                    // Ausdruck: entscheidet erst zur Laufzeit, ob die erste Seite ausbleibt.
+                    SkipFirst::Dynamisch(e) => {
+                        format!("context if not __pp_truthy({e}) or std.counter(std.page).get().first() > 1 {content}")
+                    }
+                };
+                let line = format!("#set std.page({key}: {value})\n");
+                if ctx.in_container && !self.hoists.is_empty() {
+                    // In einem Container/einer Bedingung würde `#set std.page(…)` die Seite
+                    // nie erreichen – deshalb nach oben hoisten.
+                    if ctx.in_conditional {
+                        self.warnings.push(
+                            Diagnostic::warning(
+                                "Kopf-/Fußzeile aus `{#if}`/`{#each}` gilt für das ganze Dokument – Bedingung und Schleifenvariablen werden nicht ausgewertet",
+                            )
+                            .at(&ctx.file.path, el.line),
+                        );
+                    }
+                    if let Some(buf) = self.hoists.last_mut() {
+                        buf.push(Hoisted { code: line, marks });
+                    }
+                    return;
                 }
-                self.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| g.children(ctx, &el.children, inner_block));
-                self.w(")");
+                let base = self.out.len();
+                self.out.push_str(&line);
+                for (off, file, l) in marks {
+                    self.marks.push((base + off, file, l));
+                }
             }
             _ => {
                 let key = norm_key(&el.name);
@@ -1640,15 +1811,16 @@ impl<'a> Gen<'a> {
             self.err(ctx.file, el.line, "<slot/> ist nur in Komponenten erlaubt");
             return;
         }
+        let inner = ctx.contained();
         match el.attr_str("name") {
             Some(name) => {
                 self.w(&format!("#if {q} in __slots {{ __slots.at({q}) }} else [", q = quote(&norm_key(name))));
-                self.children(ctx, &el.children, el.block);
+                self.children(&inner, &el.children, el.block);
                 self.w("];");
             }
             None => {
                 self.w("#if __body != none { __body } else [");
-                self.children(ctx, &el.children, el.block);
+                self.children(&inner, &el.children, el.block);
                 self.w("];");
             }
         }
@@ -1683,7 +1855,8 @@ impl<'a> Gen<'a> {
             for r in &file.rules {
                 self.element_rule(&file, r, None);
             }
-            let ictx = Ctx { file: &file, comp: None, pre_line: false, in_flex: false, skip_first_header: ctx.skip_first_header, skip_first_footer: ctx.skip_first_footer };
+            // `#[…]` kapselt Seiten-Einstellungen: Kopf-/Fußzeilen darin werden gehoistet.
+            let ictx = Ctx { file: &file, comp: None, pre_line: false, in_flex: false, in_container: true, ..*ctx };
             self.inc_stack.push(p.clone());
             self.blocks(&ictx, &file.body.blocks);
             self.inc_stack.pop();
@@ -1711,6 +1884,33 @@ impl<'a> Gen<'a> {
             kandidaten.push(c.file.clone());
         }
         kandidaten.iter().find_map(|f| f.body.footnotes.get(id).map(|body| (f.clone(), body.clone())))
+    }
+
+    /// `skip-first` auswerten: das Attribut schlägt `@page :first { header: none }`.
+    fn skip_first(&mut self, ctx: &Ctx, el: &Element, kind: &str) -> SkipFirst {
+        let erbe = if kind == "header" { ctx.skip_first_header } else { ctx.skip_first_footer };
+        let Some(a) = el.attr("skip-first") else {
+            return if erbe { SkipFirst::Ja } else { SkipFirst::Nein };
+        };
+        match &a.value {
+            AttrValue::Flag => SkipFirst::Ja,
+            AttrValue::Str(s) => match s.trim().to_lowercase().as_str() {
+                "true" | "ja" | "1" => SkipFirst::Ja,
+                "false" | "nein" | "0" => SkipFirst::Nein,
+                _ => {
+                    self.err(ctx.file, a.line, format!("`skip-first` erwartet true oder false, gefunden \"{s}\""));
+                    SkipFirst::Nein
+                }
+            },
+            AttrValue::Expr(e) => match e.trim() {
+                "true" | "True" | "1" => SkipFirst::Ja,
+                "false" | "False" | "0" | "none" | "None" => SkipFirst::Nein,
+                _ => {
+                    let code = self.expr(ctx.file, a.line, e);
+                    SkipFirst::Dynamisch(code)
+                }
+            },
+        }
     }
 
     /// Stil eines Elements aus Klassen + style-Attribut.
@@ -1780,12 +1980,9 @@ impl<'a> Gen<'a> {
             _ => el.block,
         };
         let inner_ctx = Ctx {
-            file: ctx.file,
-            comp: ctx.comp,
             pre_line: inline.pre_line || ctx.pre_line,
-            in_flex: ctx.in_flex,
-            skip_first_header: ctx.skip_first_header,
-            skip_first_footer: ctx.skip_first_footer,
+            in_container: true,
+            ..*ctx
         };
 
         // Alle im Scope definierten Klassen in Kaskaden-Reihenfolge (global → lokal) sammeln
@@ -1886,7 +2083,7 @@ impl<'a> Gen<'a> {
             _ => el.block || el.name.eq_ignore_ascii_case("header") || el.name.eq_ignore_ascii_case("footer"),
         };
         let in_flex = ctx.in_flex || (s.display == Display::Flex && !s.flex_column);
-        let inner_ctx = Ctx { file: ctx.file, comp: ctx.comp, pre_line: s.pre_line || ctx.pre_line, in_flex, skip_first_header: ctx.skip_first_header, skip_first_footer: ctx.skip_first_footer };
+        let inner_ctx = Ctx { pre_line: s.pre_line || ctx.pre_line, in_flex, in_container: true, ..*ctx };
         self.w("{\n");
         match s.display {
             Display::Grid | Display::Flex => {
@@ -1917,14 +2114,40 @@ impl<'a> Gen<'a> {
                     };
                     self.w(&format!("let c = std.stack(dir: ttb, spacing: {gap_r}, ..cells{map})\n"));
                 } else {
-                    let (cols, cells) = match s.justify.as_deref() {
-                        Some("end") => ("(1fr, ..((auto,) * cells.len()))", "([], ..cells)"),
-                        Some("center") => ("(1fr, ..((auto,) * cells.len()), 1fr)", "([], ..cells, [])"),
-                        Some("between") => ("((auto,) * cells.len()).intersperse(1fr)", "cells.intersperse([])"),
-                        Some("around") => ("(1fr, ..((auto,) * cells.len()).intersperse(1fr), 1fr)", "([], ..cells.intersperse([]), [])"),
-                        _ => ("(auto,) * cells.len()", "cells"),
+                    // `justify-content`: der Freiraum steckt in dehnbaren Spalten, die leere
+                    // Zellen belegen. Die Lücken (`gap`) dürfen deshalb nur zwischen zwei
+                    // echten Zellen stehen: ein pauschales `column-gutter` erzeugt sonst
+                    // doppelte Abstände und am Rand einen sichtbaren Gutter. Die Gutter
+                    // bekommen dafür einen Wert je Spalte (0pt an den dehnbaren Spalten).
+                    let n = "cells.len()";
+                    let (cols, cells, gutters) = match s.justify.as_deref() {
+                        // rechtsbündig: dehnbare Spalte links
+                        Some("end") => (
+                            format!("(1fr,) + (auto,) * {n}"),
+                            "([], ..cells)".to_string(),
+                            format!("(0pt,) + ({gap_c},) * ({n} - 1)"),
+                        ),
+                        // mittig: je eine dehnbare Spalte außen
+                        Some("center") => (
+                            format!("(1fr,) + (auto,) * {n} + (1fr,)"),
+                            "([], ..cells, [])".to_string(),
+                            format!("(0pt,) + ({gap_c},) * ({n} - 1) + (0pt,)"),
+                        ),
+                        // space-between: dehnbare Spalte zwischen den Zellen
+                        Some("between") => (
+                            format!("((auto,) * {n}).intersperse(1fr)"),
+                            "cells.intersperse([])".to_string(),
+                            format!("({gap_c}, 0pt) * ({n} - 1) + (0pt,)"),
+                        ),
+                        // space-around/space-evenly: halbe Luft außen (0.5fr), volle dazwischen
+                        Some("around") => (
+                            format!("(0.5fr,) + ((auto,) * {n}).intersperse(1fr) + (0.5fr,)"),
+                            "([], ..cells.intersperse([]), [])".to_string(),
+                            format!("(0pt,) + ({gap_c}, 0pt) * ({n} - 1) + (0pt,)"),
+                        ),
+                        _ => (format!("(auto,) * {n}"), "cells".to_string(), gap_c.clone()),
                     };
-                    self.w(&format!("let c = std.grid(columns: {cols}, column-gutter: {gap_c}, align: {align}, ..{cells})\n"));
+                    self.w(&format!("let c = std.grid(columns: {cols}, column-gutter: {gutters}, align: {align}, ..{cells})\n"));
                 }
             }
             _ => {
@@ -2059,10 +2282,21 @@ impl<'a> Gen<'a> {
                 _ => "0pt".into(),
             };
             if pos.fixed {
-                match &self.page_margin {
+                match self.page_margin.clone() {
                     Some([t, r, b, l]) => {
-                        dx = if h == "left" { format!("({dx}) - ({l})") } else { format!("({dx}) + ({r})") };
-                        dy = if v == "top" { format!("({dy}) - ({t})") } else { format!("({dy}) + ({b})") };
+                        // `auto` (z. B. bei nur `margin-top`) hat keinen Zahlenwert – dann
+                        // bleibt der Versatz 0, statt `(0pt) - (auto)` zu erzeugen.
+                        let fest = |m: &str| m != "auto";
+                        if h == "left" && fest(&l) {
+                            dx = format!("({dx}) - ({l})");
+                        } else if h == "right" && fest(&r) {
+                            dx = format!("({dx}) + ({r})");
+                        }
+                        if v == "top" && fest(&t) {
+                            dy = format!("({dy}) - ({t})");
+                        } else if v == "bottom" && fest(&b) {
+                            dy = format!("({dy}) + ({b})");
+                        }
                     }
                     None => self.warnings.push(
                         Diagnostic::warning("position: fixed braucht feste Seitenränder in @page { margin: … } – wird wie absolute behandelt")
@@ -2093,8 +2327,9 @@ impl<'a> Gen<'a> {
                     _ => false,
                 };
                 let items = body.iter().filter(|i| is_cell_item(i)).count();
-                let has_text = body.iter().any(|i| !is_cell_item(i) && !matches!(i, Inline::Text(t) if t.trim().is_empty()) && !matches!(i, Inline::SoftBreak));
-                if items > 1 || (items == 1 && has_text) {
+                // Auch ein einzelnes Element/`{#each}`/`{#if}` auspacken: sonst landet eine
+                // einzeilige Schleife als eine einzige Zelle im Grid statt als echte Zellen.
+                if items > 0 {
                     let mut blocks: Vec<Block> = vec![];
                     let mut run: Vec<Inline> = vec![];
                     let flush = |run: &mut Vec<Inline>, blocks: &mut Vec<Block>| {
