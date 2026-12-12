@@ -115,10 +115,57 @@ pub fn component_name(path: &str) -> String {
     out
 }
 
+/// Erlaubte `use:`-Dateitypen (für Fehlermeldungen).
+const USE_TYPES_HINT: &str = "erlaubt: .prs (Komponenten), .css (Styles), .ttf/.otf (Schriften), .bib/.yml (Literatur)";
+
+/// Taugt ein Komponentenname als Typst-Bezeichner (`__c_<Name>`)?
+fn name_ok(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(char::is_alphabetic) && chars.all(char::is_alphanumeric)
+}
+
+/// Welche Projektdateien ein `use:`-Muster trifft (relativ zu `dir`).
+///
+/// Globs werden wie in `<Include>` gematcht (ohne `.prs`). Ohne Platzhalter
+/// zählt zusätzlich der Ordnername: `use: comp` ≡ `use: comp/*` – analog zu
+/// `use: std/comp`.
+fn use_matches(pattern: &str, dir: &str, files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<String>, String> {
+    let full = join(dir, pattern);
+    let full_lower = full.to_lowercase();
+    if full_lower.contains('*') || full_lower.contains('?') || full_lower.contains('[') {
+        let matcher = akku::fs::GlobMatcher::new(&full_lower).map_err(|e| e.to_string())?;
+        return Ok(files
+            .keys()
+            .filter(|k| {
+                let kl = k.to_lowercase();
+                let no_ext = kl.strip_suffix(".prs").unwrap_or(&kl);
+                matcher.is_match(&kl) || matcher.is_match(no_ext)
+            })
+            .cloned()
+            .collect());
+    }
+    let with_prs = format!("{full_lower}.prs");
+    let mut hits: Vec<String> = files
+        .keys()
+        .filter(|k| {
+            let kl = k.to_lowercase();
+            kl == full_lower || kl == with_prs
+        })
+        .cloned()
+        .collect();
+    if hits.is_empty() {
+        let prefix = format!("{}/", full_lower.trim_end_matches('/'));
+        hits = files.keys().filter(|k| k.to_lowercase().starts_with(&prefix)).cloned().collect();
+    }
+    Ok(hits)
+}
+
 struct Loader<'a> {
     files: &'a BTreeMap<String, Vec<u8>>,
     errors: Vec<Diagnostic>,
     components: Vec<Component>,
+    /// Komponentenname (normalisiert) → Datei; fängt auch transitive Duplikate.
+    names: HashMap<String, String>,
     seen: HashSet<String>,
     includes: HashMap<String, Rc<PrsFile>>,
     global_css: Vec<(Rule, String)>,
@@ -190,37 +237,15 @@ impl Loader<'_> {
                 }
                 continue;
             }
-            let full = join(&file.dir, &pattern);
-            let full_lower = full.to_lowercase();
-            let matches: Vec<String> = if full_lower.contains('*') || full_lower.contains('?') || full_lower.contains('[') {
-                let matcher = match akku::fs::GlobMatcher::new(&full_lower) {
-                    Ok(m) => m,
-                    Err(e) => {
-                        self.errors.push(Diagnostic::error(format!("ungültiges Muster `{raw_pattern}`: {e}")).at(&file.path, line));
-                        continue;
-                    }
-                };
-                self.files
-                    .keys()
-                    .filter(|k| {
-                        let kl = k.to_lowercase();
-                        let no_ext = kl.strip_suffix(".prs").unwrap_or(&kl);
-                        matcher.is_match(&kl) || matcher.is_match(no_ext)
-                    })
-                    .cloned()
-                    .collect()
-            } else {
-                let with_prs = format!("{full_lower}.prs");
-                self.files
-                    .keys()
-                    .filter(|k| {
-                        let kl = k.to_lowercase();
-                        kl == full_lower || kl == with_prs
-                    })
-                    .cloned()
-                    .collect()
+            let matches = match use_matches(&pattern, &file.dir, self.files) {
+                Ok(m) => m,
+                Err(e) => {
+                    self.errors.push(Diagnostic::error(format!("ungültiges Muster `{raw_pattern}`: {e}")).at(&file.path, line));
+                    continue;
+                }
             };
             if matches.is_empty() {
+                let full = join(&file.dir, &pattern);
                 let hint = suggest(&full, self.files.keys().map(String::as_str)).map(|s| format!("meintest du `{s}`?"));
                 let mut d = Diagnostic::error(format!("`use: {raw_pattern}` findet keine Datei")).at(&file.path, line);
                 if let Some(h) = hint {
@@ -238,20 +263,33 @@ impl Loader<'_> {
         if !self.seen.insert(path.to_lowercase()) {
             return;
         }
-        let ext = path.rsplit('.').next().unwrap_or("").to_lowercase();
+        // Endung der Datei, nicht des ganzen Pfads (sonst landet der Ordner in der Meldung).
+        let file_name = path.rsplit('/').next().unwrap_or(path);
+        let ext = file_name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
         match ext.as_str() {
             "prs" => {
                 let Some(file) = self.load(path) else { return };
                 let name = component_name(path);
-                let key = norm_key(&name);
-                if let Some(other) = self.components.iter().find(|c| norm_key(&c.name) == key) {
+                if !name_ok(&name) {
                     self.errors.push(
-                        Diagnostic::error(format!("Komponente <{name}> gibt es doppelt: {} und {path}", other.file.path))
+                        Diagnostic::error(format!("Komponenten-Datei `{path}` ergibt keinen gültigen Namen <{name}>"))
+                            .at(from, line)
+                            .hint(format!("erlaubt sind Buchstaben und Ziffern; benenne die Datei um ({path})")),
+                    );
+                    return;
+                }
+                let key = norm_key(&name);
+                if let Some(other) = self.names.get(&key) {
+                    self.errors.push(
+                        Diagnostic::error(format!("Komponente <{name}> gibt es doppelt: {other} und {path}"))
                             .at(from, line)
                             .hint("benenne eine der Dateien um"),
                     );
                     return;
                 }
+                // Namen vor `resolve_uses` merken, damit auch Duplikate durch die
+                // `use:`-Kette auffallen (nicht nur solche im selben Kopf).
+                self.names.insert(key, path.to_string());
                 self.resolve_uses(&file);
                 self.components.push(Component { name, file });
             }
@@ -265,10 +303,11 @@ impl Loader<'_> {
             "ttf" | "otf" | "ttc" | "otc" => self.fonts.push(path.to_string()),
             "bib" | "yml" | "yaml" => self.bibs.push(path.to_string()),
             "json" | "png" | "jpg" | "jpeg" | "svg" | "gif" | "webp" | "pdf" => {}
+            "" => self.errors.push(
+                Diagnostic::error(format!("`use:` braucht eine Dateiendung ({path})")).at(from, line).hint(USE_TYPES_HINT),
+            ),
             other => self.errors.push(
-                Diagnostic::error(format!("`use:` kennt den Dateityp `.{other}` nicht ({path})"))
-                    .at(from, line)
-                    .hint("erlaubt: .prs (Komponenten), .css (Styles), .ttf/.otf (Schriften), .bib/.yml (Literatur)"),
+                Diagnostic::error(format!("`use:` kennt den Dateityp `.{other}` nicht ({path})")).at(from, line).hint(USE_TYPES_HINT),
             ),
         }
     }
@@ -289,7 +328,13 @@ impl Loader<'_> {
             let full_lower = full.to_lowercase();
             let paths = match akku::fs::GlobMatcher::new(&full_lower) {
                 Ok(m) => self.files.keys().filter(|k| m.is_match(&k.to_lowercase())).cloned().collect::<Vec<_>>(),
-                Err(_) => vec![full.clone()],
+                Err(e) => {
+                    // `kap[1.prs` darf nicht stillschweigend nichts einbinden.
+                    self.errors.push(
+                        Diagnostic::error(format!("<Include src=\"{src}\">: ungültiges Muster: {e}")).at(&file.path, line),
+                    );
+                    continue;
+                }
             };
             if paths.is_empty() {
                 self.errors.push(Diagnostic::error(format!("<Include src=\"{src}\"> findet keine Datei")).at(&file.path, line));
@@ -355,6 +400,7 @@ pub fn load(files: &BTreeMap<String, Vec<u8>>, entry: &str) -> Result<Unit, Vec<
         files,
         errors: vec![],
         components: vec![],
+        names: HashMap::new(),
         seen: HashSet::new(),
         includes: HashMap::new(),
         global_css: vec![],
@@ -383,7 +429,7 @@ pub fn load(files: &BTreeMap<String, Vec<u8>>, entry: &str) -> Result<Unit, Vec<
         return Err(l.errors);
     }
 
-    let components = order_components(l.components).map_err(|e| vec![e])?;
+    let components = order_components(l.components, files, &l.includes).map_err(|e| vec![e])?;
     Ok(Unit {
         entry: entry_file,
         components,
@@ -394,44 +440,182 @@ pub fn load(files: &BTreeMap<String, Vec<u8>>, entry: &str) -> Result<Unit, Vec<
     })
 }
 
+/// `__c_<Name>(…)`-Aufrufe in freiem Typst-Code (`<typst>`) finden.
+fn raw_calls(code: &str, names: &HashSet<String>, out: &mut HashSet<String>) {
+    let mut rest = code;
+    while let Some(at) = rest.find("__c_") {
+        rest = &rest[at + 4..];
+        let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-')).unwrap_or(rest.len());
+        let key = norm_key(&rest[..end]);
+        if names.contains(&key) {
+            out.insert(key);
+        }
+        rest = &rest[end..];
+    }
+}
+
+/// Komponenten sammeln, die eine Datei benutzt: Elemente in Blöcken und
+/// Fußnoten, `__c_*` in `<typst>`-Code sowie alles über `<Include>`-Dateien.
+fn collect_used(
+    file: &PrsFile,
+    names: &HashSet<String>,
+    includes: &HashMap<String, Rc<PrsFile>>,
+    visited: &mut HashSet<String>,
+    out: &mut HashSet<String>,
+) {
+    let mut srcs: Vec<String> = vec![];
+    {
+        let mut look = |item: &Item| match item {
+            Item::Element(el) => {
+                let key = norm_key(&el.name);
+                if names.contains(&key) {
+                    out.insert(key.clone());
+                }
+                if key == "include" && let Some(src) = el.attr_str("src") {
+                    srcs.push(src.to_string());
+                }
+            }
+            Item::Raw { code, .. } => raw_calls(code, names, out),
+            _ => {}
+        };
+        walk_blocks(&file.body.blocks, &mut look);
+        // Fußnoten hängen nicht an den Blöcken, werden aber im Komponenten-Rumpf erzeugt.
+        for body in file.body.footnotes.values() {
+            walk_inlines(body, &mut look);
+        }
+    }
+    for src in srcs {
+        let full_lower = join(&file.dir, &src).to_lowercase();
+        let Ok(matcher) = akku::fs::GlobMatcher::new(&full_lower) else { continue };
+        for (path, inc) in includes {
+            if matcher.is_match(&path.to_lowercase()) && visited.insert(path.clone()) {
+                collect_used(inc, names, includes, visited, out);
+            }
+        }
+    }
+}
+
+fn ready(i: usize, deps: &[HashSet<String>], done: &HashSet<String>) -> bool {
+    deps[i].iter().all(|d| done.contains(d))
+}
+
 /// Komponenten so sortieren, dass Abhängigkeiten zuerst definiert werden.
-fn order_components(comps: Vec<Component>) -> Result<Vec<Component>, Diagnostic> {
+///
+/// Harte Abhängigkeiten (benutzte Komponenten) bestimmen die Reihenfolge und
+/// melden Kreise; `use:`-Kanten sind nur ein Wunsch, damit gegenseitige
+/// `use:`-Listen keinen falschen Kreis ergeben.
+fn order_components(
+    comps: Vec<Component>,
+    files: &BTreeMap<String, Vec<u8>>,
+    includes: &HashMap<String, Rc<PrsFile>>,
+) -> Result<Vec<Component>, Diagnostic> {
     let names: HashSet<String> = comps.iter().map(|c| norm_key(&c.name)).collect();
-    let deps: Vec<HashSet<String>> = comps
-        .iter()
-        .map(|c| {
-            let self_key = norm_key(&c.name);
-            let mut d = HashSet::new();
-            walk_blocks(&c.file.body.blocks, &mut |item| {
-                if let Item::Element(el) = item {
-                    let k = norm_key(&el.name);
-                    if names.contains(&k) && k != self_key {
-                        d.insert(k);
+    let paths: HashSet<String> = comps.iter().map(|c| c.file.path.clone()).collect();
+    let mut hard: Vec<HashSet<String>> = Vec::with_capacity(comps.len());
+    let mut soft: Vec<HashSet<String>> = Vec::with_capacity(comps.len());
+    for comp in &comps {
+        let self_key = norm_key(&comp.name);
+        let mut deps = HashSet::new();
+        collect_used(&comp.file, &names, includes, &mut HashSet::new(), &mut deps);
+        deps.remove(&self_key);
+        let mut wish = HashSet::new();
+        for (raw, _) in &comp.file.front.uses {
+            let pattern = raw.trim().replace('\\', "/");
+            let lower = pattern.to_lowercase();
+            let lower = lower.strip_prefix('/').unwrap_or(&lower);
+            if lower == "std" || lower.starts_with("std/") || lower.starts_with("std:") {
+                continue;
+            }
+            let Ok(hits) = use_matches(&pattern, &comp.file.dir, files) else { continue };
+            for hit in hits {
+                if !paths.contains(&hit) {
+                    continue;
+                }
+                if let Some(other) = comps.iter().find(|o| o.file.path == hit) {
+                    let key = norm_key(&other.name);
+                    if key != self_key && !deps.contains(&key) {
+                        wish.insert(key);
                     }
                 }
-            });
-            d
-        })
-        .collect();
+            }
+        }
+        hard.push(deps);
+        soft.push(wish);
+    }
     let mut done: HashSet<String> = HashSet::new();
     let mut order = vec![];
     let mut remaining: Vec<usize> = (0..comps.len()).collect();
     while !remaining.is_empty() {
-        let before = remaining.len();
-        remaining.retain(|&i| {
-            if deps[i].iter().all(|d| done.contains(d)) {
+        let pick = remaining
+            .iter()
+            .copied()
+            .find(|&i| ready(i, &hard, &done) && soft[i].iter().all(|d| done.contains(d)))
+            .or_else(|| remaining.iter().copied().find(|&i| ready(i, &hard, &done)));
+        match pick {
+            Some(i) => {
+                remaining.retain(|&j| j != i);
                 done.insert(norm_key(&comps[i].name));
                 order.push(i);
-                false
-            } else {
-                true
             }
-        });
-        if remaining.len() == before {
-            let cycle: Vec<String> = remaining.iter().map(|&i| comps[i].name.clone()).collect();
-            return Err(Diagnostic::error(format!("Komponenten benutzen sich gegenseitig im Kreis: {}", cycle.join(" → "))));
+            None => {
+                let cycle: Vec<String> = remaining.iter().map(|&i| comps[i].name.clone()).collect();
+                return Err(Diagnostic::error(format!(
+                    "Komponenten benutzen sich gegenseitig im Kreis: {}",
+                    cycle.join(" → ")
+                )));
+            }
         }
     }
     let mut slots: Vec<Option<Component>> = comps.into_iter().map(Some).collect();
     Ok(order.into_iter().filter_map(|i| slots[i].take()).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project(list: &[(&str, &str)]) -> (Vec<Component>, BTreeMap<String, Vec<u8>>) {
+        let files: BTreeMap<String, Vec<u8>> = list.iter().map(|(p, t)| (p.to_string(), t.as_bytes().to_vec())).collect();
+        let comps = list
+            .iter()
+            .map(|(p, t)| Component { name: component_name(p), file: Rc::new(parse_prs(p, t).expect("Datei")) })
+            .collect();
+        (comps, files)
+    }
+
+    fn order(list: &[(&str, &str)]) -> Vec<String> {
+        let (comps, files) = project(list);
+        order_components(comps, &files, &HashMap::new()).expect("Reihenfolge").into_iter().map(|c| c.name).collect()
+    }
+
+    #[test]
+    fn komponentennamen_werden_geprueft() {
+        assert!(name_ok(&component_name("cmp/card-v2.prs")));
+        assert!(name_ok(&component_name("cmp/card_v2.prs")));
+        assert!(name_ok(&component_name("cmp/größe.prs")));
+        assert!(!name_ok(&component_name("cmp/card.v2.prs")));
+        assert!(!name_ok(&component_name("2karten.prs")));
+    }
+
+    #[test]
+    fn use_kante_kommt_zuerst() {
+        // `a` benutzt `b` nur im Kopf – trotzdem muss `b` zuerst da stehen.
+        assert_eq!(order(&[("a.prs", "---\nuse: b.prs\n---\nA\n"), ("b.prs", "B\n")]), ["B", "A"]);
+    }
+
+    #[test]
+    fn gegenseitige_use_koepfe_sind_kein_kreis() {
+        let both = [("a.prs", "---\nuse: b.prs\n---\nA\n"), ("b.prs", "---\nuse: a.prs\n---\nB\n")];
+        assert_eq!(order(&both), ["A", "B"]);
+    }
+
+    #[test]
+    fn echter_kreis_ist_ein_fehler() {
+        let (comps, files) = project(&[("a.prs", "<B/>\n"), ("b.prs", "<A/>\n")]);
+        let e = match order_components(comps, &files, &HashMap::new()) {
+            Ok(_) => panic!("Kreis erwartet"),
+            Err(e) => e,
+        };
+        assert!(e.message.contains("Kreis"), "Meldung unerwartet: {e}");
+    }
 }
