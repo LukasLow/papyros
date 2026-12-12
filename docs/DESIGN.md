@@ -199,6 +199,7 @@ Unbekannte Eigenschaften → Fehler, kein stilles Ignorieren.
 
 **Scoping-Modell (für Dokumente & Print optimiert):**
 - **`.klassen`** in `<style>` einer Komponente sind **datei-lokal** – zwei Komponenten können beide `.box` definieren, ohne sich zu überschreiben.
+- **Klassen aus `<style>` des Dokuments** (`+document.prs`) gelten im Dokument inklusive `<include>`-Dateien, aber **nicht innerhalb von Komponenten** – dort zählt nur, was die Komponente selbst (oder eine `.css`-Datei) definiert. Überall gelten nur `.klassen` aus `.css`-Dateien.
 - **Globale & Element-Regeln** (`body`, `h1`, `p`, `table`, `@page`) gelten als Normalfall für den gesamten Teilbaum – in `+document.prs` / `.css`-Dateien fürs ganze Dokument, und in Wrapper-Komponenten (wie `<Report>` oder `<us-letter>`) für die Komponente **inkl. ihres `<slot/>`**. Einzelne Komponenten können jederzeit gezielt abweichen.
 
 ### CSS-Variablen & Standard-Theme-Tokens (`var(--...)`)

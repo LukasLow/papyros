@@ -50,9 +50,14 @@ struct Gen<'a> {
     comps: HashMap<String, &'a Component>,
     errors: Vec<Diagnostic>,
     warnings: Vec<Diagnostic>,
-    /// Globale Klassen: Name → (Deklarationen, Datei)
+    /// Klassen aus globalen `.css`-Dateien: Name → (Deklarationen, Datei). Sie gelten
+    /// überall (Dokument, Komponenten, Includes).
     global_classes: Vec<(String, Vec<css::Decl>, String)>,
     global_class_elements: Vec<(String, String, Vec<css::Decl>, String)>,
+    /// Klassen aus `<style>` des Dokuments (`+document.prs`): `(Name, Deklarationen, Datei)`.
+    /// Sie gelten nur im Dokument selbst und in `<Include>`-Dateien, nicht in Komponenten.
+    doc_classes: Vec<(String, Vec<css::Decl>, String)>,
+    doc_class_elements: Vec<(String, String, Vec<css::Decl>, String)>,
     theme_vars: css::Vars,
     page_margin: Option<[String; 4]>,
     used_cite: bool,
@@ -71,6 +76,8 @@ pub fn generate(input: Input) -> Result<Generated, Vec<Diagnostic>> {
         warnings: vec![],
         global_classes: vec![],
         global_class_elements: vec![],
+        doc_classes: vec![],
+        doc_class_elements: vec![],
         theme_vars: css::default_vars(),
         page_margin: None,
         used_cite: false,
@@ -254,10 +261,17 @@ impl<'a> Gen<'a> {
             }
         }
         for (r, f) in &global_rules {
+            // Nur `.css`-Dateien sind global; `<style>`-Klassen (auch im Dokument) sind
+            // datei-lokal und dürfen gleichnamige Klassen in Komponenten nicht überschreiben.
+            let global = f.ends_with(".css");
             match &r.selector {
                 Selector::Root => css::collect_vars(&r.decls, &mut self.theme_vars),
-                Selector::Class(c) => self.global_classes.push((c.clone(), r.decls.clone(), f.clone())),
-                Selector::ClassElement(c, e) => self.global_class_elements.push((c.clone(), e.clone(), r.decls.clone(), f.clone())),
+                Selector::Class(c) if global => self.global_classes.push((c.clone(), r.decls.clone(), f.clone())),
+                Selector::Class(c) => self.doc_classes.push((c.clone(), r.decls.clone(), f.clone())),
+                Selector::ClassElement(c, e) if global => {
+                    self.global_class_elements.push((c.clone(), e.clone(), r.decls.clone(), f.clone()));
+                }
+                Selector::ClassElement(c, e) => self.doc_class_elements.push((c.clone(), e.clone(), r.decls.clone(), f.clone())),
                 _ => {}
             }
         }
@@ -567,6 +581,9 @@ impl<'a> Gen<'a> {
             _ => vec![],
         };
         let is_heading = elem.starts_with('h') && elem.len() == 2 && elem != "hr";
+        // Inline-Elemente (`code`, `strong`, `a`, …) stecken mitten im Absatz: in
+        // `std.block` gewickelt würden sie den Satz umbrechen – `std.box` bleibt inline.
+        let is_inline = matches!(elem.as_str(), "code" | "strong" | "b" | "em" | "i" | "a" | "sup" | "sub" | "img");
         self.warn_element_unsupported(file, &styled, rule.line, &elem);
         for sel in selectors {
             if styled.display == Display::None {
@@ -577,26 +594,49 @@ impl<'a> Gen<'a> {
                 self.w(&format!("#show {sel}: set std.text({})\n", args(&styled.text)));
             }
             if elem == "table" || elem == "th" || elem == "td" {
+                // `th` stylt nur die Kopfzeile, `td` nur den Rumpf. Sonst überschreiben sich
+                // die `#set`-Regeln (`td` killt das `fill` von `th`) und `th`-`padding`/`border`
+                // träfe alle Zellen. Typst nimmt bei `inset` nur Längen/Dicts (kein `none`),
+                // bei `stroke`/`fill` dagegen `none`, bei `align` `auto`.
+                let zeilen = |v: &str, leer: &str| match elem.as_str() {
+                    "th" => format!("(x, y) => if y == 0 {{ {v} }} else {{ {leer} }}"),
+                    "td" => format!("(x, y) => if y > 0 {{ {v} }} else {{ {leer} }}"),
+                    _ => v.to_string(),
+                };
                 let mut t = vec![];
                 for (k, v) in &styled.block {
                     match k.as_str() {
-                        "stroke" => t.push(("stroke".to_string(), v.clone())),
-                        "inset" => t.push(("inset".to_string(), v.clone())),
-                        "fill" if elem == "th" => {
-                            t.push(("fill".to_string(), format!("(x, y) => if y == 0 {{ {v} }}")));
-                        }
-                        "fill" => t.push(("fill".to_string(), v.clone())),
+                        "stroke" => t.push(("stroke".to_string(), zeilen(v, "none"))),
+                        "inset" => t.push(("inset".to_string(), zeilen(v, "(top: 0pt, right: 0pt, bottom: 0pt, left: 0pt)"))),
+                        "fill" => t.push(("fill".to_string(), zeilen(v, "none"))),
                         _ => {}
                     }
                 }
                 if let Some(a) = &styled.align {
-                    t.push(("align".into(), a.clone()));
+                    t.push(("align".into(), zeilen(a, "auto")));
                 }
                 if !t.is_empty() {
                     self.w(&format!("#set std.table({})\n", args(&t)));
                 }
+                // `width`, `height` und `margin` brauchen einen Block um die Tabelle –
+                // Typsts `table` kennt sie nicht (und `margin` fiel bisher weg).
+                let mut tbl = vec![];
                 if let Some(w) = &styled.width {
-                    self.w(&format!("#show std.table: it => std.block(width: {w}, it)\n"));
+                    tbl.push(("width".to_string(), w.clone()));
+                }
+                if let Some(h) = &styled.height {
+                    tbl.push(("height".to_string(), h.clone()));
+                }
+                if let Some([top, _, bottom, _]) = &styled.margin {
+                    if styled.margin_set[0] {
+                        tbl.push(("above".into(), top.clone()));
+                    }
+                    if styled.margin_set[2] {
+                        tbl.push(("below".into(), bottom.clone()));
+                    }
+                }
+                if !tbl.is_empty() {
+                    self.w(&format!("#show std.table: it => std.block({}, it)\n", args(&tbl)));
                 }
                 continue;
             }
@@ -629,14 +669,33 @@ impl<'a> Gen<'a> {
                 if let Some(a) = &styled.align {
                     self.w(&format!("#show std.par: set std.align({a})\n"));
                 }
+                // Werfer (`text-transform`, `text-decoration`, …) galten bei `p` bisher nicht.
+                let mut p_body = "it".to_string();
+                for wr in &styled.wrappers {
+                    p_body = wrap_expr(wr, &p_body);
+                }
                 if styled.center_block {
                     // Ohne feste Breite gibt es nichts zu zentrieren – volle Breite.
                     if styled.width.is_none() {
                         p_block.push(("width".into(), "100%".into()));
                     }
-                    self.w(&format!("#show std.par: it => std.align(std.center, std.block({}, it))\n", args(&p_block)));
+                    if !p_block.is_empty() {
+                        p_body = format!("std.block({}, {p_body})", args(&p_block));
+                    }
+                    p_body = format!("std.align(std.center, {p_body})");
                 } else if !p_block.is_empty() {
-                    self.w(&format!("#show std.par: it => std.block({}, it)\n", args(&p_block)));
+                    p_body = format!("std.block({}, {p_body})", args(&p_block));
+                }
+                if p_body != "it" || styled.break_before.is_some() || styled.break_after.is_some() {
+                    let mut stmts = vec![];
+                    if let Some(b) = &styled.break_before {
+                        stmts.push(pagebreak(b));
+                    }
+                    stmts.push(p_body);
+                    if let Some(b) = &styled.break_after {
+                        stmts.push(pagebreak(b));
+                    }
+                    self.w(&format!("#show std.par: it => {{ {} }}\n", stmts.join("; ")));
                 }
                 continue;
             }
@@ -647,6 +706,11 @@ impl<'a> Gen<'a> {
                 self.w(&format!("#show {sel}: set std.align({a})\n"));
             }
             let mut block_args = styled.block.clone();
+            if is_inline {
+                // `std.box` kennt kein `breakable`; vertikale Ränder wirken in CSS bei
+                // Inline-Elementen ebenfalls nicht.
+                block_args.retain(|(k, _)| k != "breakable");
+            }
             if let Some(w) = &styled.width {
                 block_args.push(("width".into(), w.clone()));
             }
@@ -667,7 +731,7 @@ impl<'a> Gen<'a> {
                     if !sides.is_empty() {
                         self.w(&format!("#show {sel}: set std.block({})\n", sides.join(", ")));
                     }
-                } else {
+                } else if !is_inline {
                     if above {
                         block_args.push(("above".into(), t.clone()));
                     }
@@ -681,7 +745,8 @@ impl<'a> Gen<'a> {
                 body = wrap_expr(wr, &body);
             }
             if !block_args.is_empty() {
-                body = format!("std.block({}, {body})", args(&block_args));
+                let f = if is_inline { "std.box" } else { "std.block" };
+                body = format!("{f}({}, {body})", args(&block_args));
             }
             if styled.center_block {
                 // `margin: 0 auto` gibt es in Typst nicht – der Block wird zentriert.
@@ -732,6 +797,32 @@ impl<'a> Gen<'a> {
                 );
             }
         }
+    }
+
+    /// Klassen aus anderen Dateien, die im aktuellen Kontext gelten: `.css`-Dateien
+    /// überall, `<style>`-Klassen des Dokuments nur im Dokument und in `<Include>`
+    /// (also außerhalb von Komponenten). Die Klassen der eigenen Datei kommen aus
+    /// `ctx.file.rules` und sind hier bewusst nicht enthalten – sonst wirken sie doppelt.
+    fn scoped_classes(&self, ctx: &Ctx) -> Vec<(String, Vec<css::Decl>, String)> {
+        let mut out = self.global_classes.clone();
+        if self.doc_class_scope(ctx) {
+            out.extend(self.doc_classes.iter().cloned());
+        }
+        out
+    }
+
+    /// Wie `scoped_classes`, für Nachfahren-Regeln (`.klasse element`).
+    fn scoped_class_elements(&self, ctx: &Ctx) -> Vec<(String, String, Vec<css::Decl>, String)> {
+        let mut out = self.global_class_elements.clone();
+        if self.doc_class_scope(ctx) {
+            out.extend(self.doc_class_elements.iter().cloned());
+        }
+        out
+    }
+
+    /// Gelten die Dokument-Klassen (`+document.prs`) im aktuellen Kontext?
+    fn doc_class_scope(&self, ctx: &Ctx) -> bool {
+        ctx.comp.is_none() && ctx.file.path != self.unit.entry.path
     }
 
     fn vars_for(&self, file: &PrsFile) -> css::Vars {
@@ -1070,18 +1161,23 @@ impl<'a> Gen<'a> {
             Block::Table { aligns, header, rows, line } => {
                 self.mark(ctx.file, *line);
                 let cols = header.len().max(rows.iter().map(Vec::len).max().unwrap_or(0)).max(1);
-                let al: Vec<&str> = (0..cols)
+                // Nur Spalten mit ausdrücklicher Angabe (`:--`, `--:`, `:-:`) bekommen eine
+                // Ausrichtung. Ohne Angabe gilt CSS (`td { text-align: … }`) – ein festes
+                // `left` würde die CSS-Vorgabe aushebeln.
+                let al: Vec<Option<&str>> = (0..cols)
                     .map(|i| match aligns.get(i) {
-                        Some(Align::Center) => "center",
-                        Some(Align::Right) => "right",
-                        _ => "left",
+                        Some(Align::Center) => Some("center"),
+                        Some(Align::Right) => Some("right"),
+                        Some(Align::Left) => Some("left"),
+                        _ => None,
                     })
                     .collect();
-                self.w(&format!("#std.table(columns: {cols}, align: ({},), std.table.header(", al.join(", ")));
+                self.w(&format!("#std.table(columns: {cols}, std.table.header("));
                 for (i, c) in header.iter().enumerate() {
                     if i > 0 {
                         self.w(", ");
                     }
+                    self.cell_align(al[i]);
                     self.w("[#std.strong[");
                     self.inlines(ctx, c, true);
                     self.w("]]");
@@ -1089,7 +1185,9 @@ impl<'a> Gen<'a> {
                 self.w(")");
                 for row in rows {
                     for i in 0..cols {
-                        self.w(", [");
+                        self.w(", ");
+                        self.cell_align(al[i]);
+                        self.w("[");
                         if let Some(c) = row.get(i) {
                             self.inlines(ctx, c, true);
                         }
@@ -1103,6 +1201,14 @@ impl<'a> Gen<'a> {
                 self.w("#std.line(length: 100%);");
             }
             Block::Item(item) => self.item(ctx, item, true),
+        }
+    }
+
+    /// Ausrichtung einer Tabellenzelle aus der Markdown-Trennzeile. Ohne ausdrückliche
+    /// Angabe bleibt die Zelle unangetastet, damit CSS (`td { text-align: … }`) greift.
+    fn cell_align(&mut self, align: Option<&str>) {
+        if let Some(a) = align {
+            self.w(&format!("std.table.cell(align: {a})"));
         }
     }
 
@@ -1473,9 +1579,11 @@ impl<'a> Gen<'a> {
     fn element_style(&mut self, ctx: &Ctx, el: &Element) -> Option<Styled> {
         let mut decls = vec![];
         if let Some(classes) = el.attr_str("class") {
+            let fremde = self.scoped_classes(ctx);
+            let fremde_elemente = self.scoped_class_elements(ctx);
             for cls in classes.split_whitespace() {
                 let mut found = false;
-                for (c, d, _) in &self.global_classes {
+                for (c, d, _) in &fremde {
                     if c == cls {
                         decls.extend(d.iter().cloned());
                         found = true;
@@ -1490,11 +1598,11 @@ impl<'a> Gen<'a> {
                         found = true;
                     }
                 }
-                if self.global_class_elements.iter().any(|(c, ..)| c == cls) {
+                if fremde_elemente.iter().any(|(c, ..)| c == cls) {
                     found = true;
                 }
                 if !found {
-                    let mut known: Vec<&str> = self.global_classes.iter().map(|(c, ..)| c.as_str()).collect();
+                    let mut known: Vec<&str> = fremde.iter().map(|(c, ..)| c.as_str()).collect();
                     known.extend(ctx.file.rules.iter().filter_map(|r| match &r.selector {
                         Selector::Class(c) => Some(c.as_str()),
                         _ => None,
@@ -1546,7 +1654,7 @@ impl<'a> Gen<'a> {
 
         // Alle im Scope definierten Klassen in Kaskaden-Reihenfolge (global → lokal) sammeln
         let mut class_rules: Vec<(String, Styled)> = vec![];
-        for (name, decls, path) in self.global_classes.clone() {
+        for (name, decls, path) in self.scoped_classes(ctx) {
             let file = self.file_for(&path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(&path)));
             if let Some(st) = self.compute(&file, &decls) {
                 class_rules.push((name, st));
@@ -1696,8 +1804,9 @@ impl<'a> Gen<'a> {
             sets.push_str("#set std.align(start);");
         }
         let classes: Vec<String> = el.attr_str("class").map(|c| c.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+        let fremde_elemente = self.scoped_class_elements(ctx);
         let has_desc = classes.iter().any(|c| {
-            self.global_class_elements.iter().any(|(gc, ..)| gc == c)
+            fremde_elemente.iter().any(|(gc, ..)| gc == c)
                 || ctx.file.rules.iter().any(|r| matches!(&r.selector, Selector::ClassElement(rc, _) if rc == c))
         });
         if !sets.is_empty() || has_desc {
@@ -1705,7 +1814,7 @@ impl<'a> Gen<'a> {
             self.w(&sets);
             for cls in &classes {
                 let global: Vec<(String, String, Vec<css::Decl>, String)> =
-                    self.global_class_elements.iter().filter(|(c, ..)| c == cls).cloned().collect();
+                    fremde_elemente.iter().filter(|(c, ..)| c == cls).cloned().collect();
                 for (c, e, decls, path) in global {
                     let rule = Rule { selector: Selector::ClassElement(c, e), decls, line: 0 };
                     let file = self.file_for(&path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(&path)));
