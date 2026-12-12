@@ -9,8 +9,9 @@ props:
 <typst>
 #set std.page(paper: "a4", flipped: true, margin: 0pt, header: none, footer: none, numbering: none)
 #let __mark(x) = {
+  // `bottom` = Unterkante der Marke am Bogenrand (ohne `dy`), oben am `top`-Rand.
   std.place(std.top + std.left, dx: x, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(150)))
-  std.place(std.bottom + std.left, dx: x, dy: -4mm, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(150)))
+  std.place(std.bottom + std.left, dx: x, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(150)))
 }
 #let __side(names) = std.block(width: 297mm, height: 210mm, spacing: 0pt, {
   std.grid(columns: (99mm, 99mm, 99mm), rows: 210mm, ..names.map(n => std.block(width: 100%, height: 210mm, clip: true, spacing: 0pt, __pp_slot(__slots, n))))
