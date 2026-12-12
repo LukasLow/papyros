@@ -718,11 +718,13 @@ impl<'a> Gen<'a> {
     /// kann, melden statt sie still zu schlucken.
     fn warn_element_unsupported(&mut self, file: &PrsFile, styled: &Styled, line: usize, elem: &str) {
         if let Some([_, r, _, l]) = &styled.margin {
+            // Seitenränder von 0 (z. B. `margin: 7mm 0 3mm 0`) ändern nichts – keine Warnung.
+            let null = |v: &str| matches!(v.trim(), "0" | "0pt" | "(0pt)" | "0mm" | "0cm" | "0em" | "0in");
             let mut parts = vec![];
-            if styled.margin_set[1] {
+            if styled.margin_set[1] && !null(r) {
                 parts.push(format!("margin-right: {r}"));
             }
-            if styled.margin_set[3] {
+            if styled.margin_set[3] && !null(l) {
                 parts.push(format!("margin-left: {l}"));
             }
             if !parts.is_empty() {

@@ -45,7 +45,6 @@ fn comprehension_rendert_die_berechneten_werte() {
 }
 
 #[test]
-#[ignore = "wartet auf fix/todo-fixes bzw. fix/std-comp"]
 fn comprehension_mit_tuple_unpacking_rendert_index_und_wert() {
     // `[i + x for i, x in enumerate(xs)]` erzeugt derzeit `.map((i, x) => …)`
     // statt `.map(((i, x)) => …)` – Typst meldet dann „missing argument: x“.
@@ -60,7 +59,6 @@ fn comprehension_mit_tuple_unpacking_rendert_index_und_wert() {
 }
 
 #[test]
-#[ignore = "wartet auf fix/todo-fixes bzw. fix/std-comp"]
 fn page_number_komponente_rendert_seitenzahlen() {
     // `<page-number format="1 / 1"/>` setzt `#set std.page(numbering: …)` in einem
     // leeren Komponenten-Block; das `#set` verpufft und es erscheint keine Zahl.
@@ -81,7 +79,6 @@ fn page_number_komponente_rendert_seitenzahlen() {
 }
 
 #[test]
-#[ignore = "wartet auf fix/todo-fixes bzw. fix/std-comp"]
 fn page_number_format_und_start_werden_angewendet() {
     // `format` und `start` der Komponente müssen die Nummerierung wirklich setzen:
     // römische Ziffern ab 5 auf der ersten Seite.

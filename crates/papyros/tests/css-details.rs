@@ -137,6 +137,14 @@ fn element_rule_meldet_nicht_unterstuetzte_eigenschaften() {
     assert!(w.iter().any(|m| m.contains("position")), "Warnung zu position: {w:?}");
 }
 
+#[test]
+fn seitenraender_von_null_warnen_nicht() {
+    // `margin: 7mm 0 3mm 0` setzt links/rechts nur 0 – das ist nichts Unterstütztes zu melden.
+    let p = Project::from_source("<style>\nh1 { margin: 7mm 0 3mm 0; }\n</style>\n\n# Titel\n");
+    let w = warnings(&p);
+    assert!(!w.iter().any(|m| m.contains("margin")), "keine Rand-Warnung erwartet: {w:?}");
+}
+
 // ── `@page :left`/`:right` mit Basis-`@page` ──────────────────────
 
 #[test]
