@@ -62,6 +62,10 @@ pub struct SvgOutput {
 
 pub const ENTRY: &str = "+document.prs";
 const MAX_FILE: u64 = 200 * 1024 * 1024;
+/// Gesamtgröße aller entpackten Dateien (Zip-Bomben-Schutz).
+const MAX_TOTAL: u64 = 256 * 1024 * 1024;
+/// Für einzelne `.prs`-Dateien: so tief wird der Nachbarordner höchstens gelesen.
+const MAX_DIR_DEPTH: usize = 3;
 
 /// Kurzform: eine `.prs`-Quelle (und optional JSON-Daten) → PDF.
 pub fn render(source: &str, data_json: Option<&str>) -> Result<Vec<u8>, Vec<Diagnostic>> {
@@ -77,6 +81,11 @@ pub fn parse_json(text: &str) -> Result<Json, Diagnostic> {
 /// Normalisiert Projektpfade: `/`-getrennt, ohne führendes `/` oder `./`.
 fn norm_path(p: &str) -> String {
     compiler::join("/", &p.replace('\\', "/"))
+}
+
+/// macOS-Zip-Gelumpe: `__MACOSX/`-Ordner, `._*`-AppleDouble und `.DS_Store`.
+fn is_macos_noise(path: &str) -> bool {
+    path.split('/').any(|s| s == "__MACOSX" || s.starts_with("._") || s == ".DS_Store")
 }
 
 impl Project {
@@ -100,17 +109,41 @@ impl Project {
         use akku::archive::zip::ZipReader;
         let mut reader =
             ZipReader::new(std::io::Cursor::new(bytes)).map_err(|e| Diagnostic::error(format!("keine gültige .papyros-Datei: {e}")))?;
-        let entries: Vec<_> = reader.entries().iter().filter(|e| !e.is_dir()).cloned().collect();
+        // macOS-Gelumpe (`__MACOSX/`, `._*` AppleDouble, `.DS_Store`) raus – sonst
+        // verdrängen Ressourcen-Gabeln die echten Dateien.
+        let entries: Vec<_> =
+            reader.entries().iter().filter(|e| !e.is_dir() && !is_macos_noise(&norm_path(e.name()))).cloned().collect();
         let mut files = BTreeMap::new();
+        let mut total = 0u64;
         for e in entries {
             let data = reader.read_entry(&e, MAX_FILE).map_err(|err| Diagnostic::error(format!("{}: {err}", e.name())))?;
+            total += data.len() as u64;
+            if total > MAX_TOTAL {
+                return Err(Diagnostic::error(format!(
+                    "Gepacktes Projekt ist entpackt größer als {} MiB",
+                    MAX_TOTAL / (1024 * 1024)
+                ))
+                .hint("entferne große Dateien aus der `.papyros`-Datei (z. B. Bilder vorher verkleinern)"));
+            }
             files.insert(norm_path(e.name()), data);
         }
-        // Gepackter Ordner `name.papyros/…` → Präfix entfernen
-        if !files.keys().any(|k| k == ENTRY)
-            && let Some(prefix) = files.keys().find_map(|k| k.strip_suffix(ENTRY).filter(|p| p.ends_with('/')).map(str::to_string))
-        {
+        // Gepackter Ordner `name.papyros/…` → Präfix entfernen. Bei mehreren
+        // Einstiegen (z. B. `projekt/` und `__MACOSX/projekt/`) gewinnt der kürzeste.
+        let kandidaten = |files: &BTreeMap<String, Vec<u8>>| -> Option<String> {
+            if files.contains_key(ENTRY) {
+                return None;
+            }
+            files
+                .keys()
+                .filter_map(|k| k.strip_suffix(ENTRY).filter(|p| p.ends_with('/')).map(str::to_string))
+                .min_by_key(|p| (p.matches('/').count(), p.len(), p.clone()))
+        };
+        if let Some(prefix) = kandidaten(&files) {
             files = files.into_iter().filter_map(|(k, v)| k.strip_prefix(&prefix).map(|s| (s.to_string(), v))).collect();
+        } else if !files.contains_key(ENTRY) {
+            // Einzelne Dateien ohne gemeinsamen Ordner: Unterordner weglassen, damit
+            // der Einstieg im Wurzelverzeichnis gefunden wird.
+            files.retain(|k, _| !k.contains('/'));
         }
         let entry = find_entry(&files)?;
         Ok(Self { files, entry, name: "dokument".into() })
@@ -139,7 +172,9 @@ impl Project {
             let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or(ENTRY).to_string();
             let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
             let mut files = read_dir_files_limited(dir).unwrap_or_default();
-            files.retain(|(k, _)| !k.ends_with(".prs") || k == &file_name);
+            // Nur die anderen Wurzel-`.prs` weglassen: Komponenten in Unterordnern
+            // (`comp/karte.prs`) sollen erreichbar bleiben.
+            files.retain(|(k, _)| !(k.ends_with(".prs") && !k.contains('/')) || k == &file_name);
             files.push((file_name.clone(), text));
             let files: BTreeMap<String, Vec<u8>> = files.into_iter().map(|(k, v)| (norm_path(&k), v)).collect();
             Self { files, entry: file_name, name: name.clone() }
@@ -379,7 +414,8 @@ fn read_dir_files(root: &std::path::Path) -> Result<Vec<(String, Vec<u8>)>, Diag
 fn read_dir_files_limited(root: &std::path::Path) -> Option<Vec<(String, Vec<u8>)>> {
     let mut count = 0usize;
     let mut total = 0u64;
-    for entry in akku::fs::WalkBuilder::new(root).max_depth(3).include_hidden(false).skip_errors(true).build().flatten() {
+    let walk = || akku::fs::WalkBuilder::new(root).max_depth(MAX_DIR_DEPTH).include_hidden(false).skip_errors(true);
+    for entry in walk().build().flatten() {
         if entry.is_file() {
             count += 1;
             total += entry.metadata().map(|m| m.len()).unwrap_or(0);
@@ -388,7 +424,22 @@ fn read_dir_files_limited(root: &std::path::Path) -> Option<Vec<(String, Vec<u8>
             }
         }
     }
-    read_dir_files(root).ok()
+    // `read_dir_files` liest ohne Tiefenlimit – hier deshalb der begrenzte Durchlauf.
+    let mut out = vec![];
+    for entry in walk().sort_by_name(true).build().flatten() {
+        if !entry.is_file() {
+            continue;
+        }
+        let rel = entry.path.strip_prefix(root).unwrap_or(&entry.path);
+        let rel_s = rel.to_string_lossy().replace('\\', "/");
+        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if size > MAX_FILE {
+            continue;
+        }
+        let data = std::fs::read(&entry.path).ok()?;
+        out.push((rel_s, data));
+    }
+    Some(out)
 }
 
 fn translate_message(msg: &str) -> String {
