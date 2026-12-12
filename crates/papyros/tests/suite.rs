@@ -11,6 +11,8 @@ mod codegen_include_bib;
 mod codegen_layout;
 #[path = "codegen-misc.rs"]
 mod codegen_misc;
+#[path = "codegen_modules.rs"]
+mod codegen_modules;
 #[path = "codegen-props.rs"]
 mod codegen_props;
 #[path = "compiled_document.rs"]
