@@ -253,14 +253,16 @@ impl<'a> Parser<'a> {
             }
             let c = self.b[self.pos];
 
-            // Code-Block mit ``` – unverändert übernehmen.
+            // Code-Block mit ``` – unverändert übernehmen. Die Zaunlänge zählt:
+            // ein Zaun aus vier Backticks umschließt auch Code mit ``` darin.
             if (c == b'`' || c == b'~') && self.at_line_start(self.pos) {
-                let fence = if c == b'`' { "```" } else { "~~~" };
-                if self.starts(self.pos, fence) {
+                let run = self.b[self.pos..].iter().take_while(|&&x| x == c).count();
+                if run >= 3 {
+                    let fence = std::iter::repeat_n(c as char, run).collect::<String>();
                     let after_open = self.find(self.pos, "\n").map_or(self.b.len(), |i| i + 1);
                     let mut end = self.b.len();
                     let mut search = after_open;
-                    while let Some(nl_rel) = self.s[search..].find(fence) {
+                    while let Some(nl_rel) = self.s[search..].find(&fence) {
                         let at = search + nl_rel;
                         if self.at_line_start(at) {
                             end = self.find(at, "\n").map_or(self.b.len(), |i| i + 1);
@@ -866,7 +868,10 @@ impl<'a> Parser<'a> {
         if dedent {
             md = dedent_text(&md);
         }
-        markdown::parse(&md, &line_map, &mut items, &mut self.footnotes)
+        let mut errors = vec![];
+        let blocks = markdown::parse(self.file, &md, &line_map, &mut items, &mut self.footnotes, &mut errors);
+        self.errors.append(&mut errors);
+        blocks
     }
 }
 

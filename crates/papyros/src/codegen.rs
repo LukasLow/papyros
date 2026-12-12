@@ -316,6 +316,11 @@ impl<'a> Gen<'a> {
         if let Some(n) = &entry.front.numbering {
             self.w(&format!("#set std.heading(numbering: {})\n", quote(n)));
         }
+        if let Some(f) = &entry.front.page_numbering {
+            // Seitenzahlen laufen über den Prelude-State: `#set std.page(numbering: …)`
+            // hier im Dokument erreicht nicht zuverlässig jede Seite.
+            self.w(&format!("#__pp_page_fmt.update({})\n", quote(f)));
+        }
 
         // Globale Styles
         let (skip_first_header, skip_first_footer) = self.page_rules(&global_rules);
@@ -484,6 +489,20 @@ impl<'a> Gen<'a> {
                         }
                         if s.page_hide_footer {
                             skip_first_footer = true;
+                        }
+                        // Ränder und Hintergrund nur für die erste Seite kennt Typst
+                        // nicht – das darf nicht still verschwinden.
+                        if s.page_margin.is_some() {
+                            self.warnings.push(
+                                Diagnostic::warning("`@page :first { margin: … }` wird nicht unterstützt – Typst kennt keine eigenen Ränder für die erste Seite")
+                                    .at(&file.path, r.line),
+                            );
+                        }
+                        if !s.page.is_empty() || s.page_background_image.is_some() {
+                            self.warnings.push(
+                                Diagnostic::warning("`@page :first { background: … }`/`size` wird nicht unterstützt – Typst kennt nur einen Seitenhintergrund und ein Format für alle Seiten")
+                                    .at(&file.path, r.line),
+                            );
                         }
                     }
                     Some(other) => self.err(&file, r.line, format!("`@page :{other}` wird noch nicht unterstützt")),
@@ -1030,6 +1049,12 @@ impl<'a> Gen<'a> {
     }
 
     fn block(&mut self, ctx: &Ctx, b: &Block) {
+        self.block_styled(ctx, b, None)
+    }
+
+    /// Wie [`Self::block`], aber mit bereits ausgewertetem Element-Stil (Grid/Flex-Zellen
+    /// haben ihn schon für `display: none`/colspan bestimmt).
+    fn block_styled(&mut self, ctx: &Ctx, b: &Block, styled: Option<&Styled>) {
         match b {
             Block::Heading { level, body, label, line } => {
                 self.mark(ctx.file, *line);
@@ -1093,12 +1118,16 @@ impl<'a> Gen<'a> {
                     })
                     .collect();
                 self.w(&format!("#std.table(columns: {cols}, align: ({},), std.table.header(", al.join(", ")));
-                for (i, c) in header.iter().enumerate() {
+                // Kopfzeile auf die Spaltenzahl auffüllen – sonst fehlt der letzten
+                // Spalte die Überschrift und die Zellen verrutschen.
+                for i in 0..cols {
                     if i > 0 {
                         self.w(", ");
                     }
                     self.w("[#std.strong[");
-                    self.inlines(ctx, c, true);
+                    if let Some(c) = header.get(i) {
+                        self.inlines(ctx, c, true);
+                    }
                     self.w("]]");
                 }
                 self.w(")");
@@ -1117,7 +1146,7 @@ impl<'a> Gen<'a> {
                 self.mark(ctx.file, *line);
                 self.w("#std.line(length: 100%);");
             }
-            Block::Item(item) => self.item(ctx, item, true),
+            Block::Item(item) => self.item_styled(ctx, item, true, styled),
         }
     }
 
@@ -1157,13 +1186,13 @@ impl<'a> Gen<'a> {
                 self.inlines(ctx, body, true);
                 self.w("];");
             }
-            Inline::Image { src, alt, width } => {
-                let path = self.resolve_path(ctx.file, 0, src);
+            Inline::Image { src, alt, width, line } => {
+                let path = self.resolve_path(ctx.file, *line, src);
                 let mut a = format!("{path}, alt: {}", quote(alt));
                 if let Some(w) = width {
                     match css::length(w) {
                         Ok(l) => a.push_str(&format!(", width: {l}")),
-                        Err(e) => self.err(ctx.file, 0, e),
+                        Err(e) => self.err(ctx.file, *line, e),
                     }
                 }
                 self.w(&format!("#std.box(std.image({a}));"));
@@ -1183,14 +1212,14 @@ impl<'a> Gen<'a> {
                 self.inlines(ctx, body, true);
                 self.w("];");
             }
-            Inline::FootnoteRef(id) => match ctx.file.body.footnotes.get(id) {
+            Inline::FootnoteRef { id, line } => match ctx.file.body.footnotes.get(id) {
                 Some(body) => {
                     let body = body.clone();
                     self.w("#std.footnote[");
                     self.inlines(ctx, &body, true);
                     self.w("];");
                 }
-                None => self.err(ctx.file, 0, format!("Fußnote [^{id}] hat keine Definition `[^{id}]: …`")),
+                None => self.err(ctx.file, *line, format!("Fußnote [^{id}] hat keine Definition `[^{id}]: …`")),
             },
             Inline::LineBreak => self.w("#std.linebreak();"),
             Inline::SoftBreak => {
@@ -1205,10 +1234,14 @@ impl<'a> Gen<'a> {
     }
 
     fn item(&mut self, ctx: &Ctx, item: &Item, block: bool) {
+        self.item_styled(ctx, item, block, None)
+    }
+
+    fn item_styled(&mut self, ctx: &Ctx, item: &Item, block: bool, styled: Option<&Styled>) {
         match item {
             Item::Element(el) => {
                 self.mark(ctx.file, el.line);
-                self.element_markup(ctx, el);
+                self.element_markup_styled(ctx, el, styled);
             }
             Item::Expr { expr, line } => {
                 self.mark(ctx.file, *line);
@@ -1226,7 +1259,7 @@ impl<'a> Gen<'a> {
             }
             Item::Svg { source, attrs, line } => {
                 self.mark(ctx.file, *line);
-                self.svg(ctx, source, attrs, *line, block);
+                self.svg_styled(ctx, source, attrs, *line, block, styled);
             }
             Item::Raw { code, line } => {
                 self.mark(ctx.file, *line);
@@ -1273,6 +1306,18 @@ impl<'a> Gen<'a> {
 
     /// Element als Markup (`#…;`) ausgeben.
     fn element_markup(&mut self, ctx: &Ctx, el: &Element) {
+        self.element_markup_styled(ctx, el, None)
+    }
+
+    /// Stil eines Elements: schon ausgewertet (aus einer Grid/Flex-Zelle) oder jetzt.
+    fn style_of(&mut self, ctx: &Ctx, el: &Element, pre: Option<&Styled>) -> Option<Styled> {
+        match pre {
+            Some(s) => Some(s.clone()),
+            None => self.element_style(ctx, el),
+        }
+    }
+
+    fn element_markup_styled(&mut self, ctx: &Ctx, el: &Element, pre: Option<&Styled>) {
         let lower = el.name.to_ascii_lowercase();
         match lower.as_str() {
             "cmp" => {
@@ -1283,7 +1328,7 @@ impl<'a> Gen<'a> {
                     self.w(";");
                     return;
                 }
-                let Some(styled) = self.element_style(ctx, el) else { return };
+                let Some(styled) = self.style_of(ctx, el, pre) else { return };
                 if styled.display == Display::None {
                     return;
                 }
@@ -1297,14 +1342,15 @@ impl<'a> Gen<'a> {
             "include" => self.include(ctx, el),
             "header" | "footer" => {
                 let key = if lower == "header" { "header" } else { "footer" };
-                let Some(styled) = self.element_style(ctx, el) else { return };
+                let Some(styled) = self.style_of(ctx, el, pre) else { return };
                 let skip_first = el.attr("skip-first").is_some() || if lower == "header" { ctx.skip_first_header } else { ctx.skip_first_footer };
                 self.w(&format!("#set std.page({key}: "));
                 if skip_first {
                     self.w("context if std.counter(std.page).get().first() > 1 ");
                 }
                 self.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| g.children(ctx, &el.children, inner_block));
-                self.w(")");
+                // `;`/Zeilenumbruch: ohne Abschluss meldet Typst „expected semicolon or line break“.
+                self.w(");\n");
             }
             _ => {
                 let key = norm_key(&el.name);
@@ -1312,35 +1358,48 @@ impl<'a> Gen<'a> {
                     self.unknown_element(ctx, el);
                     return;
                 };
-                let styled_wrapper = el.attr("class").is_some() || el.attr("style").is_some();
-                if styled_wrapper {
-                    let Some(styled) = self.element_style(ctx, el) else { return };
-                    self.w("#");
-                    self.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, _| {
-                        g.w("#");
-                        g.component_call(ctx, el, comp);
-                        g.w(";");
-                    });
-                    self.w(";");
+                let styled = if pre.is_some() {
+                    pre.map(|s| s.clone())
+                } else if el.attr("class").is_some() || el.attr("style").is_some() {
+                    match self.element_style(ctx, el) {
+                        Some(s) => Some(s),
+                        None => return,
+                    }
                 } else {
-                    self.w("#");
-                    self.component_call(ctx, el, comp);
-                    self.w(";");
+                    None
+                };
+                match styled {
+                    // `display: none` gilt genauso für eigene Komponenten wie für <cmp>.
+                    Some(s) if s.display == Display::None => {}
+                    Some(styled) => {
+                        self.w("#");
+                        self.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, _| {
+                            g.w("#");
+                            g.component_call(ctx, el, comp);
+                            g.w(";");
+                        });
+                        self.w(";");
+                    }
+                    None => {
+                        self.w("#");
+                        self.component_call(ctx, el, comp);
+                        self.w(";");
+                    }
                 }
             }
         }
     }
 
     /// `<svg>` inline oder aus Datei; `currentColor` folgt der Textfarbe.
-    fn svg(&mut self, ctx: &Ctx, source: &str, attrs: &[crate::ast::Attr], line: usize, block: bool) {
+    fn svg_styled(&mut self, ctx: &Ctx, source: &str, attrs: &[crate::ast::Attr], line: usize, block: bool, pre: Option<&Styled>) {
         let el = Element { name: "svg".into(), attrs: attrs.to_vec(), children: vec![], self_closing: true, block, line };
         // src={ausdruck}: Datei erst zur Laufzeit lesen
         let dynamic_src = match el.attr("src").map(|a| &a.value) {
             Some(AttrValue::Expr(e)) => Some(self.expr(ctx.file, line, e)),
             _ => None,
         };
-        let mut svg = if let Some(e) = &dynamic_src {
-            format!("\u{0}{e}")
+        let mut svg = if dynamic_src.is_some() {
+            String::new()
         } else if source.is_empty() {
             let Some(src) = el.attr_str("src") else {
                 self.err(ctx.file, line, "<svg/> braucht Inhalt oder src=\"datei.svg\"");
@@ -1357,22 +1416,27 @@ impl<'a> Gen<'a> {
         } else {
             source.to_string()
         };
-        let source_code = if let Some(e) = svg.strip_prefix('\u{0}') {
-            format!("std.read(__pp_resolve({}, ({e})))", quote(&ctx.file.dir))
+        let source_code = if dynamic_src.is_some() {
+            // `__pp_svg_src` wird unten gesetzt – inklusive Null-Prüfung.
+            format!("std.read(__pp_resolve({}, __pp_svg_src))", quote(&ctx.file.dir))
         } else {
-            // XML-Deklaration entfernen, xmlns ergänzen
-            if let Some(start) = svg.find("<svg") {
+            // XML-Deklaration entfernen, Wurzel-Tag auf `<svg` normalisieren (`<SVG>` ist
+            // im XML nicht dasselbe) und Attribute entfernen, die papyros übernimmt.
+            if let Some(start) = find_ci(&svg, "<svg") {
                 svg = svg[start..].to_string();
-            }
-            svg = strip_root_attrs(&svg, &["width", "height", "class", "style", "src"]);
-            if !svg.contains("xmlns=") {
-                svg = svg.replacen("<svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"", 1);
+                svg.replace_range(..4, "<svg");
+                svg = strip_root_attrs(&svg, &["width", "height", "class", "style", "src"]);
+                if !svg.contains("xmlns=") {
+                    svg.insert_str(4, " xmlns=\"http://www.w3.org/2000/svg\"");
+                }
             }
             quote(&svg)
         };
         let size = |name: &str, g: &mut Self| -> Option<String> {
+            // Dynamische Größen sind Zahlen oder Text (`{20}`, `{"5mm"}`) → über
+            // `__pp_len_val` in eine Typst-Länge übersetzen.
             if let Some(AttrValue::Expr(e)) = el.attr(name).map(|a| &a.value) {
-                return Some(format!("({})", g.expr(ctx.file, line, e)));
+                return Some(format!("__pp_len_val(({}))", g.expr(ctx.file, line, e)));
             }
             let v = el.attr_str(name)?;
             let v = if v.chars().all(|c| c.is_ascii_digit() || c == '.') { format!("{v}px") } else { v.to_string() };
@@ -1396,11 +1460,19 @@ impl<'a> Gen<'a> {
         if w.is_none() && h.is_none() {
             img_args.push("height: 1em".into());
         }
-        let img = format!(
-            "context std.box(baseline: 12%, std.image(std.bytes({}.replace(\"currentColor\", __pp_fill()).replace(\"currentcolor\", __pp_fill())), format: \"svg\", {}))",
+        let image = format!(
+            "std.image(std.bytes({}.replace(\"currentColor\", __pp_fill()).replace(\"currentcolor\", __pp_fill())), format: \"svg\", {})",
             source_code,
             img_args.join(", ")
         );
+        // `baseline: 12%` hängt ein Bild an die Textgrundlinie – ein Block-SVG steht
+        // allein und bräuchte das nicht.
+        let mut img = if block { format!("context {image}") } else { format!("context std.box(baseline: 12%, {image})") };
+        if let Some(e) = &dynamic_src {
+            // `src={ausdruck}` kann `none` liefern: dann entfällt das Bild, statt dass
+            // `std.read(none)` die Kompilierung abbricht.
+            img = format!("context {{ let __pp_svg_src = ({e}); if __pp_svg_src == none {{ none }} else {{ {img} }} }}");
+        }
         // Klassen/Style wie bei <cmp> (Farbe, Abstände, Position …); Größe steuern width/height
         let mut styled_el = el.clone();
         styled_el.attrs.retain(|a| !matches!(a.name.as_str(), "width" | "height" | "src" | "viewBox" | "xmlns" | "fill" | "stroke"));
@@ -1409,7 +1481,19 @@ impl<'a> Gen<'a> {
             self.w(&format!("#{img};"));
             return;
         }
-        let Some(mut styled) = self.element_style(ctx, &styled_el) else { return };
+        // `class={ausdruck}`: Klassen wie bei <cmp> zur Laufzeit mischen
+        if let Some(AttrValue::Expr(class_expr)) = styled_el.attr("class").map(|a| &a.value) {
+            let class_expr = class_expr.clone();
+            self.w("#");
+            self.boxed_dynamic_class(ctx, &styled_el, &class_expr, &|g: &mut Gen, _ctx: &Ctx, _| g.w(&format!("#{img};")));
+            self.w(";");
+            return;
+        }
+        let Some(mut styled) = self.style_of(ctx, &styled_el, pre) else { return };
+        // `display: none` gilt auch für <svg>.
+        if styled.display == Display::None {
+            return;
+        }
         if styled.display == Display::Default && !block {
             styled.display = Display::Inline;
         }
@@ -1526,7 +1610,11 @@ impl<'a> Gen<'a> {
         }
         if let Some(a) = el.attr("style") {
             match &a.value {
-                AttrValue::Str(s) => decls.extend(css::parse_decls(s, a.line)),
+                AttrValue::Str(s) => {
+                    let mut errs = vec![];
+                    decls.extend(css::parse_decls_checked(s, a.line, &ctx.file.path, &mut errs));
+                    self.errors.append(&mut errs);
+                }
                 _ => self.err(ctx.file, a.line, "style=\"…\" erwartet CSS als Text"),
             }
         }
@@ -1537,7 +1625,12 @@ impl<'a> Gen<'a> {
     fn boxed_dynamic_class(&mut self, ctx: &Ctx, el: &Element, class_expr: &str, content: &dyn Fn(&mut Gen, &Ctx, bool)) {
         let expr_code = self.expr(ctx.file, el.line, class_expr);
         let inline_decls = match el.attr("style").map(|a| &a.value) {
-            Some(AttrValue::Str(s)) => css::parse_decls(s, el.line),
+            Some(AttrValue::Str(s)) => {
+                let mut errs = vec![];
+                let decls = css::parse_decls_checked(s, el.line, &ctx.file.path, &mut errs);
+                self.errors.append(&mut errs);
+                decls
+            }
             Some(_) => {
                 self.err(ctx.file, el.line, "style=\"…\" erwartet CSS als Text");
                 vec![]
@@ -1661,8 +1754,32 @@ impl<'a> Gen<'a> {
         self.w("{\n");
         match s.display {
             Display::Grid | Display::Flex => {
+                // `{@let}` direkt im Container gilt für alle Zellen und kann im
+                // Zellen-Array nicht stehen – deshalb davor hoisten.
+                let mut children: Vec<Block> = Vec::with_capacity(el.children.len());
+                for child in &el.children {
+                    let hoisted = match child {
+                        Block::Item(item) => match item.as_ref() {
+                            Item::Let { name, expr, line } => {
+                                self.mark(ctx.file, *line);
+                                if !typst_ident_ok(name) {
+                                    self.err(ctx.file, *line, format!("ungültiger Name `{name}`"));
+                                } else {
+                                    let e = self.expr(ctx.file, *line, expr);
+                                    self.w(&format!("let {name} = ({e});\n"));
+                                }
+                                true
+                            }
+                            _ => false,
+                        },
+                        _ => false,
+                    };
+                    if !hoisted {
+                        children.push(child.clone());
+                    }
+                }
                 self.w("let cells = (");
-                self.cells(&inner_ctx, &el.children);
+                self.cells(&inner_ctx, &children);
                 self.w(")\n");
                 let gap_c = s.col_gap.clone().unwrap_or_else(|| "0pt".into());
                 let gap_r = s.row_gap.clone().unwrap_or_else(|| "0pt".into());
@@ -1892,6 +2009,11 @@ impl<'a> Gen<'a> {
                 Block::Item(item) => match item.as_ref() {
                     Item::Each { list, item: var, index, body, line } => {
                         self.mark(ctx.file, *line);
+                        // Wie in `item()`: Namen müssen gültige Typst-Bezeichner sein.
+                        if !typst_ident_ok(var) || index.as_ref().is_some_and(|i| !typst_ident_ok(i)) {
+                            self.err(ctx.file, *line, "ungültiger Variablenname in {#each}");
+                            continue;
+                        }
                         let l = self.expr(ctx.file, *line, list);
                         match index {
                             Some(i) => self.w(&format!("..for ({i}, {var}) in __pp_iter({l}).enumerate() {{ ")),
@@ -1923,9 +2045,23 @@ impl<'a> Gen<'a> {
                         self.err(ctx.file, *line, "{@let} direkt in einem grid/flex-Container ist nicht erlaubt – setze es davor");
                     }
                     Item::Element(el) => {
-                        let span = if el.name.eq_ignore_ascii_case("cmp") { self.element_style(ctx, el) } else { None };
-                        let colspan = span.as_ref().and_then(|s| s.colspan.clone());
-                        let rowspan = span.as_ref().and_then(|s| s.rowspan.clone());
+                        // Stil genau einmal auswerten: er entscheidet über `display: none`,
+                        // colspan/rowspan und wird an die Ausgabe weitergegeben.
+                        let styled = if el.attr("class").is_some() || el.attr("style").is_some() {
+                            match self.element_style(ctx, el) {
+                                Some(s) => Some(s),
+                                None => continue,
+                            }
+                        } else {
+                            None
+                        };
+                        // `display: none` belegt keine Zelle (sonst entsteht eine Lücke).
+                        if styled.as_ref().is_some_and(|s| s.display == Display::None) {
+                            continue;
+                        }
+                        let span = if el.name.eq_ignore_ascii_case("cmp") { styled.as_ref() } else { None };
+                        let colspan = span.and_then(|s| s.colspan.clone());
+                        let rowspan = span.and_then(|s| s.rowspan.clone());
                         if colspan.is_some() || rowspan.is_some() {
                             let mut a = vec![];
                             if let Some(c) = colspan {
@@ -1938,7 +2074,25 @@ impl<'a> Gen<'a> {
                         } else {
                             self.w("[");
                         }
-                        self.block(ctx, child);
+                        self.block_styled(ctx, child, styled.as_ref());
+                        self.w("], ");
+                    }
+                    // Ein <svg> mit `display: none` belegt ebenfalls keine Zelle.
+                    Item::Svg { attrs, line, .. } => {
+                        let el = Element { name: "svg".into(), attrs: attrs.clone(), children: vec![], self_closing: true, block: false, line: *line };
+                        let styled = if el.attr("class").is_some() || el.attr("style").is_some() {
+                            match self.element_style(ctx, &el) {
+                                Some(s) => Some(s),
+                                None => continue,
+                            }
+                        } else {
+                            None
+                        };
+                        if styled.as_ref().is_some_and(|s| s.display == Display::None) {
+                            continue;
+                        }
+                        self.w("[");
+                        self.block_styled(ctx, child, styled.as_ref());
                         self.w("], ");
                     }
                     _ => {
@@ -1962,6 +2116,10 @@ impl<'a> Gen<'a> {
             if let Block::Item(item) = b
                 && let Item::Let { name, expr, line } = item.as_ref()
             {
+                if !typst_ident_ok(name) {
+                    self.err(ctx.file, *line, format!("ungültiger Name `{name}`"));
+                    continue;
+                }
                 let e = self.expr(ctx.file, *line, expr);
                 self.w(&format!("let {name} = ({e}); "));
             }
@@ -1973,12 +2131,22 @@ impl<'a> Gen<'a> {
     }
 }
 
+/// Position von `pat` (ASCII) in `s` – Groß-/Kleinschreibung egal.
+fn find_ci(s: &str, pat: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    let p = pat.as_bytes();
+    if p.is_empty() || b.len() < p.len() {
+        return None;
+    }
+    (0..=b.len() - p.len()).find(|&i| b[i..i + p.len()].eq_ignore_ascii_case(p))
+}
+
 /// Attribute aus dem `<svg …>`-Wurzeltag entfernen (Größe steuert papyros).
 fn strip_root_attrs(svg: &str, remove: &[&str]) -> String {
-    let Some(start) = svg.find("<svg") else { return svg.to_string() };
+    let Some(start) = find_ci(svg, "<svg") else { return svg.to_string() };
     let bytes = svg.as_bytes();
     let mut i = start + 4;
-    let mut kept = String::from("<svg");
+    let mut kept = svg[start..start + 4].to_string();
     loop {
         while i < bytes.len() && bytes[i].is_ascii_whitespace() {
             i += 1;

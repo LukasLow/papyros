@@ -105,7 +105,7 @@ props:
 ```
 
 Drei optionale Teile:
-1. **Kopf** (`---` … `---`, YAML): `use:`, `lang:`, `data:`, `output:`, Props mit Typ und Default, Metadaten (`title`, `author`, `numbering`, `citation-style`).
+1. **Kopf** (`---` … `---`, YAML): `use:`, `lang:`, `data:`, `output:`, Props mit Typ und Default, Metadaten (`title`, `author`, `numbering`, `citation-style`). `numbering: true` nummeriert die Überschriften (`1.1`) und setzt zusätzlich Seitenzahlen (`1`) auf allen Seiten; `numbering: "1.1"` steuert nur die Überschriften-Nummerierung.
 2. **`<style>`** (darf oben oder unten stehen).
 3. **Inhalt**: Markdown mit `<cmp>`, Komponenten und Ausdrücken.
 
