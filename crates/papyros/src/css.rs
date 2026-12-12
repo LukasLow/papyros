@@ -793,12 +793,39 @@ fn track_cols(v: &str) -> Result<String, String> {
 
 // ── Gesammelte Wirkung einer Deklarationsliste ─────────────────────
 
+/// Die vier Seiten eines `padding`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Sides {
+    pub top: Option<String>,
+    pub right: Option<String>,
+    pub bottom: Option<String>,
+    pub left: Option<String>,
+}
+
+impl Sides {
+    /// Seiten als `(oben, rechts, unten, links)`; nicht gesetzte Seiten sind `0pt`
+    /// (Typst-Vorgabe für einen fehlenden `inset`-Eintrag).
+    pub fn or_zero(&self) -> (String, String, String, String) {
+        let zero = || "0pt".to_string();
+        (
+            self.top.clone().unwrap_or_else(zero),
+            self.right.clone().unwrap_or_else(zero),
+            self.bottom.clone().unwrap_or_else(zero),
+            self.left.clone().unwrap_or_else(zero),
+        )
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Styled {
     pub text: Vec<(String, String)>,
     pub par: Vec<(String, String)>,
     pub align: Option<String>,
     pub block: Vec<(String, String)>,
+    /// `padding` strukturiert – das Codegen braucht die vier Seiten einzeln
+    /// (Hintergrundbild hinter dem Innenabstand) und darf sie nicht aus dem
+    /// fertigen Typst-String zurückparsen.
+    pub padding: Sides,
     pub margin: Option<[String; 4]>,
     /// Welche Ränder (`top`, `right`, `bottom`, `left`) wirklich gesetzt wurden – ein
     /// fehlender Rand darf die Gegenseite nicht auf `0` ziehen.
@@ -1264,6 +1291,12 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
     }
     if padding.iter().any(Option::is_some) {
         s.block.push(("inset".into(), side_dict(&padding)));
+        s.padding = Sides {
+            top: padding[0].clone(),
+            right: padding[1].clone(),
+            bottom: padding[2].clone(),
+            left: padding[3].clone(),
+        };
     }
     if border.iter().any(Option::is_some) {
         if border.iter().all(|b| b == &border[0]) {
