@@ -2888,9 +2888,8 @@ impl<'a> Gen<'a> {
             }
             for (name, st) in &dy.rules {
                 if st.background_image.is_some() {
-                    let b = box_dict(st, is_block);
                     self.w(&format!("if {} in __cls {{\n", quote(name)));
-                    self.background(st, &b);
+                    self.background(st);
                     self.w("}\n");
                 }
             }
@@ -2910,7 +2909,7 @@ impl<'a> Gen<'a> {
         } else {
             let mut box_args = box_dict(s, is_block);
             if s.background_image.is_some() {
-                self.background(s, &box_args);
+                self.background(s);
             }
             // Wie in CSS: gestylte Blöcke füllen die Breite (außer frei platziert, zentriert oder in einer flex-Zeile);
             // ungestylte Wrapper bleiben auto, damit auto-Spalten im Grid Nachbar-fr-Spalten nicht verdrängen.
@@ -3045,10 +3044,9 @@ impl<'a> Gen<'a> {
     }
 
     /// `background: url(…)` hinter den Inhalt legen (`background-size: cover|contain`).
-    fn background(&mut self, st: &Styled, box_args: &[(String, String)]) {
+    fn background(&mut self, st: &Styled) {
         let Some((src, fit)) = &st.background_image else { return };
-        let inset = box_args.iter().find(|(k, _)| k == "inset").map(|(_, v)| v.clone());
-        let (it, ir, ib, il) = inset_sides(inset.as_deref());
+        let (it, ir, ib, il) = st.padding.or_zero();
         let height = if st.height.is_some() { format!("100% + {it} + {ib}") } else { "auto".into() };
         let fit = if fit == "contain" { "contain" } else { "cover" };
         self.w(&format!(
@@ -3323,15 +3321,6 @@ fn strip_root_attrs(svg: &str, remove: &[&str]) -> String {
         }
     }
     format!("{kept}{}", &svg[i..])
-}
-
-fn inset_sides(inset: Option<&str>) -> (String, String, String, String) {
-    let zero = || "0pt".to_string();
-    let Some(i) = inset else { return (zero(), zero(), zero(), zero()) };
-    let get = |k: &str| {
-        i.split(',').find_map(|p| p.trim().trim_matches(['(', ')']).strip_prefix(&format!("{k}:")).map(|v| v.trim().to_string()))
-    };
-    (get("top").unwrap_or_else(zero), get("right").unwrap_or_else(zero), get("bottom").unwrap_or_else(zero), get("left").unwrap_or_else(zero))
 }
 
 fn wrap_expr(w: &Wrapper, inner: &str) -> String {
