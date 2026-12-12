@@ -54,12 +54,16 @@ pub struct Output {
     pub pdf: Vec<u8>,
     pub pages: usize,
     pub warnings: Vec<Diagnostic>,
+    /// Erzeugter Typst-Code – für `--emit-typst`, ohne ein zweites Codegen.
+    pub source: String,
 }
 
 /// Ergebnis einer SVG-Kompilierung (ein SVG-String pro Seite).
 pub struct SvgOutput {
     pub pages: Vec<String>,
     pub warnings: Vec<Diagnostic>,
+    /// Erzeugter Typst-Code – für `--emit-typst`, ohne ein zweites Codegen.
+    pub source: String,
 }
 
 pub const ENTRY: &str = "+document.prs";
@@ -311,18 +315,19 @@ impl<'a> Prepared<'a> {
     }
 
     pub fn render_svg(&self, opts: &Options) -> Result<SvgOutput, Vec<Diagnostic>> {
-        let (document, warnings) = self.compile_doc(opts)?;
+        let (document, warnings, source) = self.compile_doc(opts)?;
         let svg_opts = typst_svg::SvgOptions::default();
         let pages = document.pages().iter().map(|p| typst_svg::svg(p, &svg_opts)).collect();
-        Ok(SvgOutput { pages, warnings })
+        Ok(SvgOutput { pages, warnings, source })
     }
 
     pub fn extract_text(&self, opts: &Options) -> Result<Vec<String>, Vec<Diagnostic>> {
-        let (document, _) = self.compile_doc(opts)?;
+        let (document, _, _) = self.compile_doc(opts)?;
         Ok(document.pages().iter().map(|p| frame_text(&p.frame)).collect())
     }
 
-    fn compile_doc(&self, opts: &Options) -> Result<(PagedDocument, Vec<Diagnostic>), Vec<Diagnostic>> {
+    /// Liefert Dokument, Warnungen und den erzeugten Typst-Code aus **einem** Lauf.
+    fn compile_doc(&self, opts: &Options) -> Result<(PagedDocument, Vec<Diagnostic>, String), Vec<Diagnostic>> {
         let data = self.data_for(opts)?;
         let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today })?;
         let world = world::MemoryWorld::new(generated.code.clone(), &self.files, &self.fonts, opts.today);
@@ -333,11 +338,11 @@ impl<'a> Prepared<'a> {
             Ok(doc) => doc,
             Err(errors) => return Err(errors.iter().map(|d| map_diag(&world, &generated.marks, d, Severity::Error)).collect()),
         };
-        Ok((document, warnings))
+        Ok((document, warnings, generated.code))
     }
 
     fn compile(&self, opts: &Options, pdf: bool) -> Result<Output, Vec<Diagnostic>> {
-        let (document, warnings) = self.compile_doc(opts)?;
+        let (document, warnings, source) = self.compile_doc(opts)?;
         let pages = document.pages().len();
         let bytes = if pdf {
             typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
@@ -345,7 +350,7 @@ impl<'a> Prepared<'a> {
         } else {
             vec![]
         };
-        Ok(Output { pdf: bytes, pages, warnings })
+        Ok(Output { pdf: bytes, pages, warnings, source })
     }
 }
 
@@ -362,13 +367,19 @@ impl Project {
                 front::Head::Absent | front::Head::Unclosed => None,
             })
             .and_then(|f| f.output);
+        let standard = |index: Option<usize>| match index {
+            Some(i) => format!("{}-{:03}", self.name, i + 1),
+            None => self.name.clone(),
+        };
         let mut name = match template {
             Some(t) => fill_template(&t, data),
-            None => match index {
-                Some(i) => format!("{}-{:03}", self.name, i + 1),
-                None => self.name.clone(),
-            },
+            None => standard(index),
         };
+        // Ein leeres `output:` (oder ein Platzhalter ohne Wert) darf keine Datei
+        // namens `.pdf` erzeugen – dann gilt der Projektname.
+        if name.trim().is_empty() {
+            name = standard(index);
+        }
         name = name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '_' }).collect();
         if !name.ends_with(".pdf") {
             name.push_str(".pdf");

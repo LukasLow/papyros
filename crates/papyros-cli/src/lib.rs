@@ -110,15 +110,27 @@ impl DataSource {
     }
 }
 
-/// Liest `--data`: `.json` = ein Datensatz, `.jsonl`/`.ndjson` = ein Datensatz pro Zeile.
+/// Pfad-Kennung für Daten von stdin (`--data -`).
+pub const STDIN: &str = "-";
+
+/// Liest `--data`: `.json` = ein Datensatz (oder ein Array = mehrere),
+/// `.jsonl`/`.ndjson` = ein Datensatz pro Zeile, `-` = stdin.
 pub fn load_data(path: Option<&str>) -> Result<DataSource, Vec<Diagnostic>> {
     let Some(path) = path else { return Ok(DataSource::Default) };
-    let text = std::fs::read_to_string(path).map_err(|e| vec![Diagnostic::error(format!("{path}: {e}"))])?;
-    let records = parse_data(path, &text)?;
+    let text = if path == STDIN {
+        let mut text = String::new();
+        use std::io::Read;
+        std::io::stdin().read_to_string(&mut text).map_err(|e| vec![Diagnostic::error(format!("stdin: {e}"))])?;
+        text
+    } else {
+        std::fs::read_to_string(path).map_err(|e| vec![Diagnostic::error(format!("{path}: {e}"))])?
+    };
+    let records = if path == STDIN { parse_data_stdin(&text)? } else { parse_data(path, &text)? };
     if records.is_empty() {
+        let quelle = if path == STDIN { "stdin" } else { path };
         return Err(vec![
-            Diagnostic::error(format!("{path}: keine Datensätze")).hint(
-                "die Datei enthält keine Datenzeile – ohne `--data` rendert papyros die Beispieldaten aus `data:` im Projektkopf",
+            Diagnostic::error(format!("{quelle}: keine Datensätze")).hint(
+                "der Inhalt enthält keine Datenzeile – ohne `--data` rendert papyros die Beispieldaten aus `data:` im Projektkopf",
             ),
         ]);
     }
@@ -134,8 +146,48 @@ pub fn parse_data(path: &str, text: &str) -> Result<Vec<Json>, Vec<Diagnostic>> 
             .map(|(i, l)| papyros::parse_json(l).map_err(|e| vec![e.at(path, i + 1)]))
             .collect()
     } else {
-        Ok(vec![papyros::parse_json(text).map_err(|e| vec![e.in_file(path)])?])
+        let json = papyros::parse_json(text).map_err(|e| vec![e.in_file(path)])?;
+        records_from(json).map_err(|e| vec![e.in_file(path)])
     }
+}
+
+/// Datensätze aus stdin: das Format kommt aus dem Inhalt, nicht aus dem Dateinamen.
+///
+/// Erst wird der ganze Text als JSON gelesen (auch mehrzeilig und als Array);
+/// scheitert das, gilt „eine Zeile pro Objekt“ (JSONL) – so kommt es aus einer Pipe.
+pub fn parse_data_stdin(text: &str) -> Result<Vec<Json>, Vec<Diagnostic>> {
+    if let Ok(json) = papyros::parse_json(text) {
+        return records_from(json).map_err(|e| vec![e]);
+    }
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+        .map(|(i, l)| papyros::parse_json(l).map_err(|e| vec![e.at(STDIN, i + 1)]))
+        .collect()
+}
+
+/// Ein JSON-Array ist ein Serienbrief (ein Datensatz pro Objekt), sonst ein Datensatz.
+fn records_from(mut json: Json) -> Result<Vec<Json>, Diagnostic> {
+    if !matches!(json, Json::Array(_)) {
+        return Ok(vec![json]);
+    }
+    // `Json` hat einen `Drop` (tiefe Bäume), deshalb wird der Inhalt nur entnommen.
+    let items = match &mut json {
+        Json::Array(items) => std::mem::take(items),
+        _ => unreachable!("oben als Array geprüft"),
+    };
+    let mut records = Vec::with_capacity(items.len());
+    for (i, item) in items.into_iter().enumerate() {
+        if !matches!(item, Json::Object(_)) {
+            return Err(Diagnostic::error(format!(
+                "Datensatz {} im JSON-Array ist kein Objekt, sondern {}",
+                i + 1,
+                item.type_name()
+            )));
+        }
+        records.push(item);
+    }
+    Ok(records)
 }
 
 pub fn open(m: &Matches) -> Result<(PathBuf, Project), Vec<Diagnostic>> {
@@ -222,7 +274,8 @@ fn schreibe(file: Option<&Path>, bytes: &[u8]) -> Result<PathBuf, Vec<Diagnostic
 
 /// Baut alle PDFs oder SVGs; liefert (Dateien, Seiten).
 ///
-/// `out` ist das rohe `-o` / `--out` (siehe [`out_target`]).
+/// `out` ist das rohe `-o` / `--out` (siehe [`out_target`]), `strict` macht
+/// Warnungen zum Fehler (Exit-Code ≠ 0, für CI).
 pub fn build_project(
     path: &Path,
     project: &Project,
@@ -230,6 +283,7 @@ pub fn build_project(
     emit_typst: bool,
     format: &str,
     out: Option<&str>,
+    strict: bool,
 ) -> Result<Vec<(PathBuf, usize)>, Vec<Diagnostic>> {
     let as_svg = match format.to_lowercase().as_str() {
         "pdf" => false,
@@ -258,67 +312,157 @@ pub fn build_project(
         }
         OutTarget::Stdout => {}
     }
-    let mut written = vec![];
-    let mut all_errors = vec![];
     let prepared = project.prepare()?;
     let default_data = prepared.default_data();
-    for (d, idx) in runs {
-        let name_data = d.or(default_data);
-        let opts = Options { data: d, today: today() };
-        if emit_typst && let Ok(src) = prepared.typst_source(&opts) {
-            let name = project.output_name(name_data, idx).replace(".pdf", ".typ");
-            let file = match &target {
-                // Neben einer explizit genannten Datei: `.typ` statt die Datei selbst.
-                OutTarget::File(file) => Some(file.with_extension("typ")),
-                other => ziel_datei(other, &name, None),
-            };
-            let _ = schreibe(file.as_deref(), src.as_bytes());
-        }
-        if as_svg {
+    // Dateinamen vorab: ein statisches oder leeres `output:`-Template liefert für
+    // jeden Datensatz denselben Namen – dann würde jeder Lauf den vorigen
+    // überschreiben, also wird durchnumeriert.
+    let roh: Vec<String> = runs.iter().map(|(d, idx)| project.output_name(d.or(default_data), *idx)).collect();
+    let namen = eindeutige_namen(roh.clone());
+    if namen != roh {
+        eprintln!(
+            "\x1b[1;33mHinweis\x1b[0m: `output:` ergibt für mehrere Datensätze denselben Dateinamen – wird durchnumeriert"
+        );
+    }
+    let mut written = vec![];
+    let mut warnings = vec![];
+    let mut all_errors = vec![];
+    for (i, (d, idx)) in runs.iter().enumerate() {
+        let name = &namen[i];
+        let opts = Options { data: *d, today: today() };
+        let quelle = if as_svg {
             match prepared.render_svg(&opts) {
                 Ok(o) => {
-                    print_diags(&o.warnings);
-                    let base = project.output_name(name_data, idx);
-                    let stem = base.strip_suffix(".pdf").unwrap_or(&base);
+                    warnings.extend(o.warnings);
+                    let stem = name.strip_suffix(".pdf").unwrap_or(name);
                     if o.pages.len() == 1 {
                         let file = ziel_datei(&target, &format!("{stem}.svg"), None);
                         written.push((schreibe(file.as_deref(), o.pages[0].as_bytes())?, 1));
                     } else {
-                        for (i, svg) in o.pages.iter().enumerate() {
-                            let file = ziel_datei(&target, &format!("{stem}-{}.svg", i + 1), Some(i));
+                        for (seite, svg) in o.pages.iter().enumerate() {
+                            let file = ziel_datei(&target, &format!("{stem}-{}.svg", seite + 1), Some(seite));
                             written.push((schreibe(file.as_deref(), svg.as_bytes())?, 1));
                         }
                     }
+                    Some(o.source)
                 }
                 Err(mut e) => {
-                    if let Some(i) = idx {
-                        for d in &mut e {
-                            d.message = format!("Datensatz {}: {}", i + 1, d.message);
-                        }
-                    }
+                    mit_datensatz(&mut e, *idx);
                     all_errors.append(&mut e);
+                    None
                 }
             }
         } else {
             match prepared.render(&opts) {
                 Ok(o) => {
-                    print_diags(&o.warnings);
-                    let name = project.output_name(name_data, idx);
-                    let file = ziel_datei(&target, &name, None);
+                    warnings.extend(o.warnings);
+                    let file = ziel_datei(&target, name, None);
                     written.push((schreibe(file.as_deref(), &o.pdf)?, o.pages));
+                    Some(o.source)
                 }
                 Err(mut e) => {
-                    if let Some(i) = idx {
-                        for d in &mut e {
-                            d.message = format!("Datensatz {}: {}", i + 1, d.message);
-                        }
-                    }
+                    mit_datensatz(&mut e, *idx);
                     all_errors.append(&mut e);
+                    None
                 }
+            }
+        };
+        // Der Typst-Code stammt aus demselben Lauf – kein zweites Codegen.
+        if emit_typst && let Some(src) = quelle {
+            let file = match &target {
+                // Neben einer explizit genannten Datei: `.typ` statt die Datei selbst.
+                OutTarget::File(file) => Some(file.with_extension("typ")),
+                other => ziel_datei(other, &typ_name(name), None),
+            };
+            schreibe(file.as_deref(), src.as_bytes())?;
+        }
+    }
+    print_diags(&warnings);
+    if !all_errors.is_empty() {
+        return Err(all_errors);
+    }
+    if strict {
+        strict_fail(&warnings)?;
+    }
+    Ok(written)
+}
+
+/// Prüft alle Läufe eines Projekts: `prepare()` genau einmal, Fehler aller
+/// Datensätze gesammelt statt Abbruch beim ersten.
+///
+/// Liefert `(Fehler, Warnungen)`; `errors` ist leer, wenn alles kompiliert.
+pub fn check_all(project: &Project, data: &DataSource) -> (Vec<Diagnostic>, Vec<Diagnostic>) {
+    let prepared = match project.prepare() {
+        Ok(p) => p,
+        Err(e) => return (e, vec![]),
+    };
+    let mut errors = vec![];
+    let mut warnings = vec![];
+    for (d, idx) in data.runs() {
+        match prepared.check(&Options { data: d, today: today() }) {
+            Ok(w) => warnings.extend(w),
+            Err(mut e) => {
+                mit_datensatz(&mut e, idx);
+                errors.append(&mut e);
             }
         }
     }
-    if all_errors.is_empty() { Ok(written) } else { Err(all_errors) }
+    (errors, warnings)
+}
+
+/// `--strict`: Warnungen beenden den Lauf mit Exit-Code ≠ 0 (für CI).
+///
+/// Die Warnungen bleiben Warnungen; die Zusammenfassung sagt, warum der Lauf
+/// trotzdem scheitert.
+pub fn strict_fail(warnings: &[Diagnostic]) -> Result<(), Vec<Diagnostic>> {
+    match warnings.len() {
+        0 => Ok(()),
+        n => Err(vec![
+            Diagnostic::error(format!("`--strict`: Warnungen zählen als Fehler ({n} gefunden)"))
+                .hint("ohne `--strict` endet der Lauf mit Exit-Code 0"),
+        ]),
+    }
+}
+
+/// Hängt die Datensatz-Nummer (1-basiert) an Fehler – bei JSONL ist sonst unklar, wer scheitert.
+fn mit_datensatz(errors: &mut [Diagnostic], idx: Option<usize>) {
+    let Some(i) = idx else { return };
+    for d in errors {
+        d.message = format!("Datensatz {}: {}", i + 1, d.message);
+    }
+}
+
+/// Dateinamen für alle Läufe – kollisionsfrei.
+///
+/// Sobald zwei Namen gleich sind (statisches `output:`-Template oder gleiche
+/// Platzhalterwerte), werden alle durchnumeriert (`bericht-001.pdf`), damit kein
+/// Datensatz einen anderen überschreibt.
+pub fn eindeutige_namen(namen: Vec<String>) -> Vec<String> {
+    let kollision = {
+        let mut sortiert = namen.clone();
+        sortiert.sort();
+        sortiert.windows(2).any(|w| w[0] == w[1])
+    };
+    if namen.len() < 2 || !kollision {
+        return namen;
+    }
+    namen.iter().enumerate().map(|(i, n)| mit_index(n, i)).collect()
+}
+
+/// `bericht.pdf` + Index → `bericht-001.pdf`.
+fn mit_index(name: &str, idx: usize) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => format!("{stem}-{:03}.{ext}", idx + 1),
+        _ => format!("{name}-{:03}", idx + 1),
+    }
+}
+
+/// `.typ`-Name zu einem PDF-Namen: nur die Endung wird getauscht.
+fn typ_name(pdf_name: &str) -> String {
+    match pdf_name.strip_suffix(".pdf") {
+        Some(stem) => format!("{stem}.typ"),
+        None => format!("{pdf_name}.typ"),
+    }
 }
 
 /// Projektordner zu einer `.papyros`-Datei packen.
@@ -354,6 +498,49 @@ pub fn pack(dir: &Path) -> Result<(), Vec<Diagnostic>> {
     std::fs::write(&target, zip).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", target.display()))])?;
     println!("\x1b[1;32m✓\x1b[0m {} ({} Dateien)", target.display(), project.files().len());
     Ok(())
+}
+
+/// `.papyros`-Datei in einen Ordner entpacken – Gegenstück zu [`pack`].
+///
+/// Ziel ist ohne Angabe der Dateiname ohne Archiv-Endung (`brief.papyros` →
+/// `brief/`), damit `pack` und `unpack` einander aufheben. Ein vorhandener, nicht
+/// leerer Zielordner wird nicht überschrieben: dort liegen womöglich die
+/// Originaldateien.
+pub fn unpack(datei: &Path, ziel: Option<&Path>) -> Result<(), Vec<Diagnostic>> {
+    let meta = std::fs::metadata(datei).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", datei.display()))])?;
+    if meta.is_dir() {
+        return Err(vec![
+            Diagnostic::error(format!("{}: ist ein Ordner – `papyros unpack` entpackt eine `.papyros`-Datei", datei.display()))
+                .hint("`papyros pack` macht aus einem Ordner eine `.papyros`-Datei"),
+        ]);
+    }
+    let bytes = std::fs::read(datei).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", datei.display()))])?;
+    let project = Project::from_zip(&bytes).map_err(|e| vec![e])?;
+    let ziel = ziel.map(Path::to_path_buf).unwrap_or_else(|| unpack_ziel(datei));
+    if std::fs::read_dir(&ziel).is_ok_and(|e| e.flatten().next().is_some()) {
+        return Err(vec![
+            Diagnostic::error(format!("{}: Ziel ist nicht leer", ziel.display()))
+                .hint("gib einen neuen Zielordner an oder räume ihn vorher leer"),
+        ]);
+    }
+    for (pfad, inhalt) in project.files() {
+        let datei = ziel.join(pfad);
+        if let Some(parent) = datei.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", parent.display()))])?;
+        }
+        std::fs::write(&datei, inhalt).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", datei.display()))])?;
+    }
+    println!("\x1b[1;32m✓\x1b[0m {} ({} Dateien)", ziel.display(), project.files().len());
+    Ok(())
+}
+
+/// Zielordner für [`unpack`]: Dateiname ohne `.zip`/`.papyros`, daneben.
+pub fn unpack_ziel(datei: &Path) -> PathBuf {
+    let name = datei.file_name().and_then(|n| n.to_str()).unwrap_or("projekt");
+    let name = name.strip_suffix(".zip").unwrap_or(name);
+    let name = name.strip_suffix(".papyros").unwrap_or(name);
+    let name = if name.trim_matches('.').is_empty() { "projekt" } else { name };
+    datei.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).join(name)
 }
 
 /// Standardbibliothek mit Komponenten und Props ausgeben.
@@ -521,6 +708,100 @@ mod tests {
         let fehler = out_target(Path::new("/tmp/papyros-testprojekt"), Some(&datei), 2, "pdf")
             .expect_err("Datei als Ziel für zwei Dokumente");
         assert!(fehler[0].message.to_lowercase().contains("ordner"), "Meldung muss einen Ordner verlangen: {}", fehler[0]);
+    }
+
+    // ------------------------------------------------- Daten aus Datei & stdin
+
+    #[test]
+    fn json_array_ist_ein_serienbrief() {
+        let records = parse_data("serie.json", "[{\"nr\": 1}, {\"nr\": 2}]").expect("Array = mehrere Datensätze");
+        assert_eq!(records.len(), 2, "ein Element pro Datensatz");
+    }
+
+    #[test]
+    fn json_array_mit_nicht_objekten_ist_ein_fehler() {
+        let fehler = parse_data("serie.json", "[1, 2]").expect_err("aus Zahlen wird kein Serienbrief");
+        assert!(fehler[0].message.contains("Objekt"), "klare Meldung: {}", fehler[0]);
+        assert!(fehler[0].message.contains("Datensatz 1"), "nennt den ersten Datensatz: {}", fehler[0]);
+    }
+
+    #[test]
+    fn jsonl_zaehlt_weiter_nach_zeilen() {
+        let records = parse_data("serie.jsonl", "{\"nr\": 1}\n[{\"nr\": 2}]\n").expect("JSONL bleibt zeilenweise");
+        assert_eq!(records.len(), 2, "in JSONL ist auch eine Array-Zeile ein Datensatz");
+    }
+
+    #[test]
+    fn stdin_erkennt_jsonl_am_mehrzeiligen_inhalt() {
+        let records = parse_data_stdin("{\"nr\": 1}\n{\"nr\": 2}\n").expect("zwei Zeilen = zwei Datensätze");
+        assert_eq!(records.len(), 2);
+    }
+
+    #[test]
+    fn stdin_erkennt_ein_mehrzeiliges_json_objekt() {
+        let records = parse_data_stdin("{\n  \"nr\": 1\n}\n").expect("ein Objekt über mehrere Zeilen ist ein Datensatz");
+        assert_eq!(records.len(), 1, "kein JSONL, nur weil Zeilen umbrechen");
+    }
+
+    #[test]
+    fn stdin_versteht_json_arrays() {
+        let records = parse_data_stdin("[{\"nr\": 1}, {\"nr\": 2}]").expect("Array aus stdin");
+        assert_eq!(records.len(), 2);
+    }
+
+    #[test]
+    fn leeres_stdin_sind_keine_datensaetze() {
+        // Kein Parse-Fehler, sondern „nichts geliefert“ – `load_data` macht daraus einen harten Fehler.
+        assert!(parse_data_stdin("").expect("leer ist kein Syntaxfehler").is_empty());
+        assert!(parse_data_stdin("\n \n").expect("Leerzeilen zählen nicht").is_empty());
+    }
+
+    // -------------------------------------------------------- Namen & --strict
+
+    #[test]
+    fn eindeutige_namen_laesst_verschiedene_namen_in_ruhe() {
+        let namen = vec!["brief-001.pdf".to_string(), "brief-002.pdf".to_string()];
+        assert_eq!(eindeutige_namen(namen.clone()), namen);
+    }
+
+    #[test]
+    fn eindeutige_namen_numeriert_bei_kollision() {
+        let namen = eindeutige_namen(vec!["bericht.pdf".to_string(), "bericht.pdf".to_string()]);
+        assert_eq!(namen, vec!["bericht-001.pdf".to_string(), "bericht-002.pdf".to_string()]);
+    }
+
+    #[test]
+    fn eindeutige_namen_numeriert_ein_einzelnes_dokument_nicht() {
+        assert_eq!(eindeutige_namen(vec!["bericht.pdf".to_string()]), vec!["bericht.pdf".to_string()]);
+    }
+
+    #[test]
+    fn typ_name_tauscht_nur_die_endung() {
+        assert_eq!(typ_name("bericht.pdf"), "bericht.typ");
+        assert_eq!(typ_name("bericht.pdf-2026.pdf"), "bericht.pdf-2026.typ", "`.pdf` im Namen bleibt stehen");
+        assert_eq!(typ_name("bericht"), "bericht.typ");
+    }
+
+    #[test]
+    fn strict_ohne_warnungen_ist_ok() {
+        assert!(strict_fail(&[]).is_ok(), "ohne Warnungen bleibt --strict grün");
+    }
+
+    #[test]
+    fn strict_macht_aus_warnungen_einen_fehler() {
+        let fehler = strict_fail(&[Diagnostic::warning("nur eine Warnung")]).expect_err("--strict muss scheitern");
+        assert!(fehler[0].is_error(), "harter Fehler für den Exit-Code");
+        assert!(fehler[0].message.contains("--strict"), "erklärt den Exit-Code: {}", fehler[0]);
+    }
+
+    // ------------------------------------------------------------------ unpack
+
+    #[test]
+    fn unpack_ziel_kommt_ohne_archiv_endung() {
+        assert_eq!(unpack_ziel(Path::new("/tmp/brief.papyros")), PathBuf::from("/tmp/brief"));
+        assert_eq!(unpack_ziel(Path::new("/tmp/brief.papyros.zip")), PathBuf::from("/tmp/brief"));
+        // Ohne Ordner im Pfad landet es neben der Datei (wie `pack`, mit `./`).
+        assert_eq!(unpack_ziel(Path::new("brief.zip")), PathBuf::from("./brief"), "neben der Datei, ohne Archiv-Endung");
     }
 
     #[test]
