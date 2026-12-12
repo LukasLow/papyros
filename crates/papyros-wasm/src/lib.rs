@@ -30,8 +30,13 @@ pub fn decode_data(data: JsBytes) -> Result<Option<Json>, String> {
     papyros::parse_json(&d).map(Some).map_err(|e| e.to_string())
 }
 
-fn parse_data(data: JsBytes) -> Result<Option<Json>, JsError> {
-    decode_data(data).map_err(|e| JsError::new(&e))
+/// JS-Wert für `data`: JSON-Text (String) oder Bytes (`Uint8Array`); `null`/`undefined` → keine Daten.
+fn parse_data(data: &JsValue) -> Result<Option<Json>, JsError> {
+    if data.is_null() || data.is_undefined() {
+        return Ok(None);
+    }
+    let bytes = to_bytes(data).ok_or_else(|| JsError::new("data: erwartet JSON-Text (String) oder Uint8Array"))?;
+    decode_data(Some(bytes)).map_err(|e| JsError::new(&e))
 }
 
 /// `"2026-12-06"` (auch mit Uhrzeit-Suffix) → (2026, 12, 6); leer → kein Datum.
@@ -99,7 +104,7 @@ fn collect_files(files: &JsValue) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-fn run(project: Project, data: JsBytes, today: Option<String>) -> Result<Vec<u8>, JsError> {
+fn run(project: Project, data: &JsValue, today: Option<String>) -> Result<Vec<u8>, JsError> {
     let data = parse_data(data)?;
     let today = parse_today(today).map_err(|e| JsError::new(&e))?;
     let opts = Options { data: data.as_ref(), today };
@@ -108,29 +113,29 @@ fn run(project: Project, data: JsBytes, today: Option<String>) -> Result<Vec<u8>
 
 /// Projekt aus Dateien (Objekt oder Map: Pfad → String | Uint8Array) + JSON-Daten → PDF.
 #[wasm_bindgen]
-pub fn render(files: JsValue, data: JsBytes, today: Option<String>) -> Result<Vec<u8>, JsError> {
+pub fn render(files: JsValue, data: JsValue, today: Option<String>) -> Result<Vec<u8>, JsError> {
     let project = Project::from_files(collect_files(&files)).map_err(|e| js_err(vec![e]))?;
-    run(project, data, today)
+    run(project, &data, today)
 }
 
 /// Eine einzelne `.prs`-Quelle → PDF.
 #[wasm_bindgen(js_name = renderSource)]
-pub fn render_source(source: &str, data: JsBytes, today: Option<String>) -> Result<Vec<u8>, JsError> {
-    run(Project::from_source(source), data, today)
+pub fn render_source(source: &str, data: JsValue, today: Option<String>) -> Result<Vec<u8>, JsError> {
+    run(Project::from_source(source), &data, today)
 }
 
 /// Gepacktes Projekt (`.papyros`-Datei) → PDF.
 #[wasm_bindgen(js_name = renderZip)]
-pub fn render_zip(bytes: &[u8], data: JsBytes, today: Option<String>) -> Result<Vec<u8>, JsError> {
+pub fn render_zip(bytes: &[u8], data: JsValue, today: Option<String>) -> Result<Vec<u8>, JsError> {
     let project = Project::from_zip(bytes).map_err(|e| js_err(vec![e]))?;
-    run(project, data, today)
+    run(project, &data, today)
 }
 
 /// Erzeugten Typst-Code liefern (zum Debuggen).
 #[wasm_bindgen(js_name = typstSource)]
-pub fn typst_source(files: JsValue, data: JsBytes) -> Result<String, JsError> {
+pub fn typst_source(files: JsValue, data: JsValue) -> Result<String, JsError> {
     let project = Project::from_files(collect_files(&files)).map_err(|e| js_err(vec![e]))?;
-    let data = parse_data(data)?;
+    let data = parse_data(&data)?;
     project.typst_source(&Options { data: data.as_ref(), today: None }).map_err(js_err)
 }
 
