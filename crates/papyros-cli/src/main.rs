@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! papyros build <projekt>            → <projekt>/.out/<name>.pdf
+//! papyros build <projekt> -o ziel    → ziel.pdf bzw. ziel/ (bei JSONL) oder `-` für stdout
 //! papyros build <projekt> --data x.json|x.jsonl
 //! papyros check <projekt>
 //! papyros watch <projekt>            Live-Vorschau auf http://localhost:4242
@@ -28,11 +29,18 @@ fn main() -> ExitCode {
         .subcommand_required(true)
         .subcommand(
             Command::new("build")
-                .about("Projekt kompilieren; PDFs landen in .out/")
-                .arg(Arg::positional("projekt").required(true).help("Ordner (name.papyros/), .papyros-Datei oder .prs-Datei"))
+                .about("Projekt kompilieren; PDFs landen in .out/ oder im `-o`-Ziel")
+                .arg(Arg::positional("projekt").required(true).help("Ordner (name.papyros/), .papyros-Datei (auch .zip) oder .prs-Datei"))
                 .arg(Arg::option("data").short('d').long("data").value_name("DATEI").help("Daten als .json (ein PDF) oder .jsonl (ein PDF pro Zeile)"))
                 .arg(Arg::option("format").short('f').long("format").default_value("pdf").help("Ausgabeformat: pdf (Standard) oder svg"))
-                .arg(Arg::flag("typst").long("emit-typst").help("erzeugten Typst-Code zusätzlich in .out/ ablegen")),
+                .arg(
+                    Arg::option("out")
+                        .short('o')
+                        .long("out")
+                        .value_name("ZIEL")
+                        .help("Ausgabeziel statt .out/: Datei (ein Dokument), Ordner (JSONL) oder `-` für stdout"),
+                )
+                .arg(Arg::flag("typst").long("emit-typst").help("erzeugten Typst-Code zusätzlich neben der Ausgabe ablegen")),
         )
         .subcommand(
             Command::new("check")
@@ -54,7 +62,7 @@ fn main() -> ExitCode {
                 .arg(Arg::positional("vorlage").required(true).help("brief, rechnung, hausarbeit, report, flyer, leer"))
                 .arg(Arg::positional("ziel").required(true).help("z. B. mein-brief.papyros")),
         )
-        .subcommand(Command::new("pack").about("Ordner zu einer .papyros-Datei packen").arg(Arg::positional("ordner").required(true)))
+        .subcommand(Command::new("pack").about("Projektordner zu einer .papyros-Datei packen").arg(Arg::positional("ordner").required(true)))
         .subcommand(Command::new("std").about("Komponenten der Standardbibliothek anzeigen"));
 
     let matches = cmd.parse();
@@ -84,14 +92,23 @@ fn build(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     let (path, project) = open(m)?;
     let data = load_data(m.get_str("data"))?;
     let format = m.get_str("format").unwrap_or("pdf");
+    let out = m.get_str("out");
     let start = Instant::now();
-    let written = build_project(&path, &project, &data, m.get_flag("typst"), format)?;
+    let written = build_project(&path, &project, &data, m.get_flag("typst"), format, out)?;
     let ms = start.elapsed().as_millis();
+    // Bei `-o -` ist stdout das PDF: die Zusammenfassung darf es nicht kaputt machen.
+    let say = |zeile: String| {
+        if out == Some("-") {
+            eprintln!("{zeile}");
+        } else {
+            println!("{zeile}");
+        }
+    };
     for (file, pages) in &written {
-        println!("\x1b[1;32m✓\x1b[0m {} ({pages} {})", file.display(), if *pages == 1 { "Seite" } else { "Seiten" });
+        say(format!("\x1b[1;32m✓\x1b[0m {} ({pages} {})", file.display(), if *pages == 1 { "Seite" } else { "Seiten" }));
     }
     let label = format.to_uppercase();
-    println!("  {} {label} in {ms} ms", written.len());
+    say(format!("  {} {label} in {ms} ms", written.len()));
     Ok(())
 }
 

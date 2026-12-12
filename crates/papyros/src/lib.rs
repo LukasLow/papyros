@@ -152,11 +152,7 @@ impl Project {
     /// Projekt von der Platte laden: Ordner, `.papyros`-Datei oder einzelne `.prs`.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open(path: &std::path::Path) -> Result<Self, Diagnostic> {
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(|n| n.strip_suffix(".papyros").or_else(|| n.strip_suffix(".prs")).unwrap_or(n).to_string())
-            .unwrap_or_else(|| "dokument".into());
+        let name = project_name(path);
         let meta = std::fs::metadata(path).map_err(|e| Diagnostic::error(format!("{}: {e}", path.display())))?;
         let mut project = if meta.is_dir() {
             let files = read_dir_files(path)?;
@@ -164,7 +160,7 @@ impl Project {
                 return Err(Diagnostic::error(format!("{}: Ordner ist leer", path.display())));
             }
             Self::from_files(files)?
-        } else if path.extension().is_some_and(|e| e == "papyros") {
+        } else if path.extension().is_some_and(|e| e == "papyros" || e == "zip") {
             let bytes = std::fs::read(path).map_err(|e| Diagnostic::error(format!("{}: {e}", path.display())))?;
             Self::from_zip(&bytes)?
         } else {
@@ -385,6 +381,22 @@ fn find_entry(files: &BTreeMap<String, Vec<u8>>) -> Result<String, Diagnostic> {
         ))
         .hint("benenne die Einstiegsdatei in `+document.prs` um")),
     }
+}
+
+/// Projektname aus dem Pfad: `papyros build .` heißt wie sein Ordner, nicht
+/// `dokument`. `.papyros`/`.prs` fallen als Endung weg (das Dateiformat ist keine
+/// Namenshälfte).
+#[cfg(not(target_arch = "wasm32"))]
+fn project_name(path: &std::path::Path) -> String {
+    let full = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    full.file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| {
+            // `brief.papyros.zip` (gepackter Ordner) heißt ebenfalls `brief`.
+            let n = n.strip_suffix(".zip").unwrap_or(n);
+            n.strip_suffix(".papyros").or_else(|| n.strip_suffix(".prs")).unwrap_or(n).to_string()
+        })
+        .unwrap_or_else(|| "dokument".into())
 }
 
 #[cfg(not(target_arch = "wasm32"))]

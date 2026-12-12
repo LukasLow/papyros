@@ -55,7 +55,10 @@ props:
   function update() {
     const t = performance.now();
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      // Lokales Datum: toISOString() liefert UTC und wäre kurz nach Mitternacht einen Tag daneben.
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
       const pdf = renderSource(src.value, null, today);
       if (url) URL.revokeObjectURL(url);
       url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));

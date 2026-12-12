@@ -15,3 +15,7 @@ path = "src/main.rs"
 [dependencies]
 papyros.workspace = true
 akku = { version = "0.0.2" }
+
+# Nur für die Ortszeit in `today()` (localtime_r) – steht ohnehin schon im Baum.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
