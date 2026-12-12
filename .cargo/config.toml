@@ -1,0 +1,6 @@
+[alias]
+# Schnelle Iteration (Soft-Test): Unit-Tests + Integrations-Binary von papyros, ohne langsame #[ignore]-Tests.
+# Filter anhängen: `cargo soft -- css_details` (Modulname = Testdatei mit `_`).
+soft = "test -p papyros --lib --test suite"
+# Vollständig (Slow-Test): alle Crates, inkl. der als langsam markierten Tests – vor Commit/Merge.
+slow = "test --workspace -- --include-ignored"

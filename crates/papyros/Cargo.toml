@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "papyros"
 description = "Dokumente wie Svelte-Komponenten bauen: Markdown + Komponenten + CSS, Daten rein, PDF raus."
 version.workspace = true
@@ -13,3 +14,7 @@ typst-pdf.workspace = true
 typst-svg.workspace = true
 typst-layout.workspace = true
 typst-kit.workspace = true
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"

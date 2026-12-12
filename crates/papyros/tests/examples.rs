@@ -5,6 +5,7 @@ use std::path::Path;
 use papyros::{Options, Project};
 
 #[test]
+#[ignore = "langsam (~3 s, baut alle Beispielprojekte) – läuft mit `cargo slow`"]
 fn alle_beispiele_bauen() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let opts = Options { data: None, today: Some((2026, 12, 6)) };

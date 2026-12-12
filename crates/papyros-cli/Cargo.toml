@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "papyros-cli"
 version.workspace = true
 edition.workspace = true
@@ -19,3 +20,7 @@ akku = { version = "0.0.2" }
 # Nur für die Ortszeit in `today()` (localtime_r) – steht ohnehin schon im Baum.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"

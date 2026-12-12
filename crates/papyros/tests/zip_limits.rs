@@ -85,6 +85,7 @@ fn zip_ignoriert_macosx_und_appledouble() {
 }
 
 #[test]
+#[ignore = "langsam (~40 s) – läuft mit `cargo slow`"]
 fn zip_gesamtlimit_verhindert_bombe() {
     // Viele harmlos komprimierte Eintraege: zusammen weit mehr als das Gesamtlimit.
     let mut eintraege = dateien(&[]);
@@ -100,6 +101,7 @@ fn zip_gesamtlimit_verhindert_bombe() {
 }
 
 #[test]
+#[ignore = "langsam (~20 s) – läuft mit `cargo slow`"]
 fn zip_gesamtlimit_gilt_nach_entpacken() {
     // Eintraege, die im Zip winzig sind, aber zusammen das Limit reissen.
     let mut eintraege = dateien(&[]);

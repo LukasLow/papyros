@@ -1,0 +1,49 @@
+//! Alle Integrationstests dieser Crate in **einem** Binary (schnelleres Linken).
+//! Neue Testdatei ⇒ hier eintragen (autotests ist aus). Schnell: `cargo soft`, vollständig: `cargo slow`.
+
+#[path = "codegen-include-bib.rs"]
+mod codegen_include_bib;
+#[path = "codegen-layout.rs"]
+mod codegen_layout;
+#[path = "codegen-props.rs"]
+mod codegen_props;
+#[path = "compiler-components.rs"]
+mod compiler_components;
+#[path = "css-details.rs"]
+mod css_details;
+#[path = "css-security.rs"]
+mod css_security;
+#[path = "e2e-typst.rs"]
+mod e2e_typst;
+#[path = "examples.rs"]
+mod examples;
+#[path = "expr_prelude.rs"]
+mod expr_prelude;
+#[path = "fold_marks.rs"]
+mod fold_marks;
+#[path = "frontmatter.rs"]
+mod frontmatter;
+#[path = "lib-prepare-world.rs"]
+mod lib_prepare_world;
+#[path = "markdown-gfm.rs"]
+mod markdown_gfm;
+#[path = "parse-attrs.rs"]
+mod parse_attrs;
+#[path = "parse-tags-scanner.rs"]
+mod parse_tags_scanner;
+#[path = "render.rs"]
+mod render;
+#[path = "snapshots.rs"]
+mod snapshots;
+#[path = "std-comp.rs"]
+mod std_comp;
+#[path = "std-invoice-theme.rs"]
+mod std_invoice_theme;
+#[path = "todo-fixes.rs"]
+mod todo_fixes;
+#[path = "value-parsers.rs"]
+mod value_parsers;
+#[path = "vscode_grammar.rs"]
+mod vscode_grammar;
+#[path = "zip_limits.rs"]
+mod zip_limits;

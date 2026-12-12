@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "papyros-wasm"
 description = "papyros als WebAssembly: Dateien + JSON rein, PDF raus."
 version.workspace = true
@@ -13,3 +14,7 @@ papyros.workspace = true
 # Muss exakt zur wasm-bindgen-CLI passen (conix: wasm-bindgen-cli 0.2.130)
 wasm-bindgen = "=0.2.130"
 js-sys = "0.3"
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
