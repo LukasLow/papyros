@@ -73,11 +73,31 @@ impl Ty {
 pub const TYPE_NAMES: &[&str] =
     &["string", "text", "number", "int", "bool", "length", "color", "date", "content", "image", "path", "file", "any", "list", "object"];
 
-/// Kopf vom Rest trennen. Liefert (YAML, Zeile des YAML-Starts, Body, erste Body-Zeile).
-pub fn split(text: &str) -> (Option<(&str, usize)>, &str, usize) {
+/// Ergebnis von [`split`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Head<'a> {
+    /// Kein Kopf – der ganze Text ist Inhalt ab Zeile 1.
+    Absent,
+    /// Kopf gefunden: YAML, erste YAML-Zeile, Inhalt, erste Inhaltszeile.
+    Present { yaml: &'a str, line: usize, body: &'a str, body_line: usize },
+    /// Mit `---` begonnen, aber ohne abschließende `---`-Zeile.
+    Unclosed,
+}
+
+impl Head<'_> {
+    /// Diagnose für einen nicht geschlossenen Kopf (beginnt in Zeile 1).
+    pub fn unclosed_error(file: &str) -> Diagnostic {
+        Diagnostic::error("Kopf nicht geschlossen: die abschließende Zeile `---` fehlt")
+            .at(file, 1)
+            .hint("schließe den Kopf mit einer Zeile `---` ab – sonst wird der ganze Text als Inhalt gelesen")
+    }
+}
+
+/// Kopf vom Rest trennen.
+pub fn split(text: &str) -> Head<'_> {
     let t = text.strip_prefix('\u{feff}').unwrap_or(text);
     if !(t.starts_with("---\n") || t.starts_with("---\r\n")) {
-        return (None, t, 1);
+        return Head::Absent;
     }
     let after = t.find('\n').map_or(t.len(), |i| i + 1);
     let mut pos = after;
@@ -86,12 +106,12 @@ pub fn split(text: &str) -> (Option<(&str, usize)>, &str, usize) {
         let end = t[pos..].find('\n').map_or(t.len(), |i| pos + i + 1);
         let l = t[pos..end].trim_end();
         if l == "---" {
-            return (Some((&t[after..pos], 2)), &t[end..], line + 1);
+            return Head::Present { yaml: &t[after..pos], line: 2, body: &t[end..], body_line: line + 1 };
         }
         pos = end;
         line += 1;
     }
-    (None, t, 1)
+    Head::Unclosed
 }
 
 fn line_of(yaml: &str, base: usize, key: &str) -> usize {
@@ -114,7 +134,10 @@ pub fn parse(yaml: &str, base: usize, file: &str) -> Result<Front, Vec<Diagnosti
     };
     let mut errors = vec![];
     for (k, v) in map.iter() {
-        let Some(key) = k.as_str() else { continue };
+        let Some(key) = k.as_str() else {
+            errors.push(key_error(k).at(file, line_of(yaml, base, &k.to_string())));
+            continue;
+        };
         let line = line_of(yaml, base, key);
         let as_string = || scalar_string(v);
         match key {
@@ -158,7 +181,12 @@ pub fn parse(yaml: &str, base: usize, file: &str) -> Result<Front, Vec<Diagnosti
             },
             _ => {}
         }
-        front.meta.push((key.to_string(), yaml_to_json(v)));
+        let mut bad = vec![];
+        let json = yaml_to_json_checked(v, &mut bad);
+        for msg in bad {
+            errors.push(Diagnostic::error(msg).at(file, line));
+        }
+        front.meta.push((key.to_string(), json));
     }
     if errors.is_empty() { Ok(front) } else { Err(errors) }
 }
@@ -175,18 +203,28 @@ fn scalar_string(v: &Yaml) -> Option<String> {
 }
 
 pub fn yaml_to_json(v: &Yaml) -> Json {
+    let mut bad = vec![];
+    yaml_to_json_checked(v, &mut bad)
+}
+
+/// Wie [`yaml_to_json`], sammelt aber nicht-Text-Schlüssel in `bad` – die würden sonst
+/// stillschweigend aus den Daten (`meta.…`) verschwinden.
+fn yaml_to_json_checked(v: &Yaml, bad: &mut Vec<String>) -> Json {
     match v {
         Yaml::Null => Json::Null,
         Yaml::Bool(b) => Json::Bool(*b),
         Yaml::Int(i) => Json::from(*i),
         Yaml::Float(f) => akku::json::Number::from_f64(*f).map_or(Json::Null, Json::Number),
         Yaml::String(s) => Json::String(s.clone()),
-        Yaml::Sequence(items) => Json::Array(items.iter().map(yaml_to_json).collect()),
+        Yaml::Sequence(items) => Json::Array(items.iter().map(|i| yaml_to_json_checked(i, bad)).collect()),
         Yaml::Mapping(m) => {
             let mut obj = akku::json::Object::new();
             for (k, v) in m.iter() {
-                if let Some(k) = scalar_string(k) {
-                    obj.insert(k, yaml_to_json(v));
+                match k.as_str() {
+                    Some(k) => {
+                        obj.insert(k.to_string(), yaml_to_json_checked(v, bad));
+                    }
+                    None => bad.push(key_error(k).message),
                 }
             }
             Json::Object(obj)
@@ -194,11 +232,32 @@ pub fn yaml_to_json(v: &Yaml) -> Json {
     }
 }
 
+/// Deutsche Bezeichnung eines YAML-Typs für Fehlermeldungen.
+fn yaml_type(v: &Yaml) -> &'static str {
+    match v {
+        Yaml::Null => "null",
+        Yaml::Bool(_) => "Wahrheitswert",
+        Yaml::Int(_) | Yaml::Float(_) => "Zahl",
+        Yaml::String(_) => "Text",
+        Yaml::Sequence(_) => "Liste",
+        Yaml::Mapping(_) => "Objekt",
+    }
+}
+
+/// Schlüssel im Kopf und in `props:` müssen Text sein – `1:` oder `~:` ist sonst ein stiller Tippfehler.
+fn key_error(k: &Yaml) -> Diagnostic {
+    Diagnostic::error(format!("Schlüssel `{k}` ist kein Text ({})", yaml_type(k)))
+        .hint("Schlüssel in Anführungszeichen setzen, z. B. `\"2024\": wert`")
+}
+
 fn parse_props(map: &akku::yaml::Mapping, yaml: &str, base: usize, file: &str) -> Result<Vec<Prop>, Vec<Diagnostic>> {
     let mut props = vec![];
     let mut errors = vec![];
     for (k, v) in map.iter() {
-        let Some(name) = k.as_str() else { continue };
+        let Some(name) = k.as_str() else {
+            errors.push(key_error(k).at(file, line_of(yaml, base, &k.to_string())));
+            continue;
+        };
         let line = line_of(yaml, base, name);
         match parse_ty(v) {
             Ok((ty, default, optional)) => {
@@ -214,44 +273,32 @@ fn parse_props(map: &akku::yaml::Mapping, yaml: &str, base: usize, file: &str) -
     if errors.is_empty() { Ok(props) } else { Err(errors) }
 }
 
-/// `string = "x"` / `number?` / Mapping / Liste → (Typ, Default, optional)
+/// `string = "x"` / `number?` / `"[string]?"` / `{ name: string }` / Liste → (Typ, Default, optional)
 fn parse_ty(v: &Yaml) -> Result<(Ty, Option<String>, bool), String> {
     match v {
         Yaml::String(s) => {
-            let (ty_s, default) = match s.split_once('=') {
-                Some((t, d)) => (t.trim(), Some(d.trim().to_string())),
-                None => (s.trim(), None),
-            };
+            let (ty_s, default) = split_default(s);
             let (ty_s, optional) = match ty_s.strip_suffix('?') {
                 Some(t) => (t.trim(), true),
                 None => (ty_s, false),
             };
-            let ty = match ty_s {
-                "string" | "text" => Ty::String,
-                "number" | "float" => Ty::Number,
-                "int" | "integer" => Ty::Int,
-                "bool" | "boolean" => Ty::Bool,
-                "length" => Ty::Length,
-                "color" => Ty::Color,
-                "date" => Ty::Date,
-                "content" => Ty::Content,
-                "image" | "path" | "file" => Ty::Path,
-                "any" => Ty::Any,
-                "list" => Ty::List(Box::new(Ty::Any)),
-                "object" => Ty::Object(vec![]),
-                other => {
-                    let hint = crate::diag::suggest(other, TYPE_NAMES.iter().copied())
-                        .map(|s| format!(" – meintest du `{s}`?"))
-                        .unwrap_or_default();
-                    return Err(format!("unbekannter Typ `{other}`{hint}"));
-                }
+            // Zusammengesetzte Typen in Textform (`"[string]?"`, `"{ name: string }? = { … }"`):
+            // YAML erlaubt nach `[…]`/`{…}` kein `?` und kein `=`, deshalb parst sie der YAML-Parser.
+            let (ty, inner_default, inner_optional) = if ty_s.starts_with(['[', '{']) {
+                let spec = akku::yaml::parse(ty_s).map_err(|e| format!("Typ `{ty_s}` ist kein gültiges YAML: {e}"))?;
+                parse_ty(&spec)?
+            } else {
+                (simple_ty(ty_s)?, None, false)
             };
-            Ok((ty, default.filter(|d| !d.is_empty()), optional))
+            let default = default.map(str::to_string).or(inner_default).filter(|d| !d.is_empty());
+            Ok((ty, default, optional || inner_optional))
         }
         Yaml::Mapping(m) => {
             let mut fields = vec![];
             for (k, v) in m.iter() {
-                let Some(name) = k.as_str() else { continue };
+                let Some(name) = k.as_str() else {
+                    return Err(format!("Feldname `{k}` ist kein Text ({})", yaml_type(k)));
+                };
                 let (ty, default, optional) = parse_ty(v)?;
                 let required = default.is_none() && !optional;
                 fields.push(Prop { name: name.to_string(), ty, default, required, line: 0 });
@@ -260,8 +307,12 @@ fn parse_ty(v: &Yaml) -> Result<(Ty, Option<String>, bool), String> {
         }
         Yaml::Sequence(items) => match items.as_slice() {
             [inner] => {
-                let (ty, _, _) = parse_ty(inner)?;
-                Ok((Ty::List(Box::new(ty)), None, false))
+                let (ty, default, optional) = parse_ty(inner)?;
+                if default.is_some() {
+                    return Err("Standardwert für eine Liste als Text angeben, z. B. `\"[string] = [1, 2]\"`".into());
+                }
+                // `[string?]` markiert die Liste als optional – einzelne `null`-Einträge sind immer erlaubt.
+                Ok((Ty::List(Box::new(ty)), None, optional))
             }
             [] => Ok((Ty::List(Box::new(Ty::Any)), None, false)),
             _ => Err("Listen-Typ mit genau einem Element angeben, z. B. `[string]`".into()),
@@ -269,6 +320,54 @@ fn parse_ty(v: &Yaml) -> Result<(Ty, Option<String>, bool), String> {
         Yaml::Null => Ok((Ty::Any, None, false)),
         _ => Err("Typ als Text angeben, z. B. `string`".into()),
     }
+}
+
+/// Einfache Typnamen aus der Textform.
+fn simple_ty(name: &str) -> Result<Ty, String> {
+    Ok(match name {
+        "string" | "text" => Ty::String,
+        "number" | "float" => Ty::Number,
+        "int" | "integer" => Ty::Int,
+        "bool" | "boolean" => Ty::Bool,
+        "length" => Ty::Length,
+        "color" => Ty::Color,
+        "date" => Ty::Date,
+        "content" => Ty::Content,
+        "image" | "path" | "file" => Ty::Path,
+        "any" => Ty::Any,
+        "list" => Ty::List(Box::new(Ty::Any)),
+        "object" => Ty::Object(vec![]),
+        other => {
+            let hint = crate::diag::suggest(other, TYPE_NAMES.iter().copied())
+                .map(|s| format!(" – meintest du `{s}`?"))
+                .unwrap_or_default();
+            return Err(format!("unbekannter Typ `{other}`{hint}"));
+        }
+    })
+}
+
+/// Typ-Text in Typ und Standardwert trennen: `"[string] = [1, 2]"` → (`[string]`, Some(`[1, 2]`)).
+/// Ein `=` in `[…]`, `{…}` oder Anführungszeichen gehört zum Typ bzw. zu einem Feld-Standardwert.
+fn split_default(s: &str) -> (&str, Option<&str>) {
+    let b = s.as_bytes();
+    let (mut depth, mut quote, mut i) = (0usize, None::<u8>, 0usize);
+    while i < b.len() {
+        let c = b[i];
+        match quote {
+            Some(_) if c == b'\\' => i += 1,
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None => match c {
+                b'"' | b'\'' => quote = Some(c),
+                b'[' | b'{' => depth += 1,
+                b']' | b'}' => depth = depth.saturating_sub(1),
+                b'=' if depth == 0 => return (s[..i].trim(), Some(s[i + 1..].trim())),
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    (s.trim(), None)
 }
 
 // ── Daten prüfen und nach Typst übersetzen ────────────────────────
@@ -381,7 +480,7 @@ mod tests {
     #[test]
     fn split_und_parse_props() {
         let src = "---\ntitle: Test\nlang: en\nuse:\n  - std/paper/a4\nprops:\n  name: string\n  count: int = 3\n  note: string?\n  items: [{ text: string, qty: number = 1 }]\n---\nHallo\n";
-        let (Some((yaml, line)), body, body_line) = split(src) else { panic!("Frontmatter erwartet") };
+        let Head::Present { yaml, line, body, body_line } = split(src) else { panic!("Frontmatter erwartet") };
         assert_eq!(line, 2);
         assert_eq!(body.trim(), "Hallo");
         assert_eq!(body_line, 12);
