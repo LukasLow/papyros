@@ -1004,6 +1004,11 @@ impl<'a> Gen<'a> {
                 self.inlines(ctx, b, true);
                 self.w("];");
             }
+            Inline::Strike(b) => {
+                self.w("#std.strike[");
+                self.inlines(ctx, b, true);
+                self.w("];");
+            }
             Inline::Code(c) => self.w(&format!("#std.raw({});", quote(c))),
             Inline::Math(m) => self.w(&format!("${m}$")),
             Inline::Link { url, body } => {

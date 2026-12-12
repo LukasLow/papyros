@@ -29,6 +29,8 @@ pub enum Inline {
     Text(String),
     Strong(Vec<Inline>),
     Emph(Vec<Inline>),
+    /// `~~durchgestrichen~~` (GFM)
+    Strike(Vec<Inline>),
     Code(String),
     Math(String),
     Link { url: String, body: Vec<Inline> },

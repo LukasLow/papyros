@@ -112,6 +112,33 @@ fn split_label(t: &str) -> (&str, Option<String>) {
     (t, None)
 }
 
+/// Schließende Rauten einer Überschrift entfernen (CommonMark: nur wenn durch
+/// Leerzeichen getrennt – `# C#` bleibt `C#`).
+fn strip_closing_hashes(rest: &str) -> &str {
+    let t = rest.trim_end();
+    let without = t.trim_end_matches('#');
+    if without.len() == t.len() {
+        t
+    } else if without.is_empty() {
+        ""
+    } else if without.ends_with([' ', '\t']) {
+        without.trim_end()
+    } else {
+        t
+    }
+}
+
+/// Fußnotendefinition `[^id]: …`
+fn footnote_def(t: &str) -> Option<(String, &str)> {
+    let rest = t.strip_prefix("[^")?;
+    let close = rest.find("]:")?;
+    let id = &rest[..close];
+    if id.is_empty() || id.contains(['[', ']']) {
+        return None;
+    }
+    Some((id.to_string(), rest[close + 2..].trim()))
+}
+
 fn is_table_sep(t: &str) -> bool {
     let t = t.trim();
     t.starts_with('|') && t.contains('-') && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
@@ -121,22 +148,42 @@ fn split_row(t: &str) -> Vec<String> {
     let t = t.trim();
     let t = t.strip_prefix('|').unwrap_or(t);
     let t = t.strip_suffix('|').unwrap_or(t);
+    let c: Vec<char> = t.chars().collect();
+    let n = c.len();
     let mut cells = vec![];
     let mut cur = String::new();
-    let mut in_code = false;
-    let mut chars = t.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' if chars.peek() == Some(&'|') => {
+    let mut i = 0;
+    // Nur Pipes außerhalb von Code-Spans und Formeln trennen Zellen.
+    while i < n {
+        match c[i] {
+            '\\' if c.get(i + 1) == Some(&'|') => {
                 cur.push('|');
-                chars.next();
+                i += 2;
+            }
+            '\\' if i + 1 < n => {
+                cur.push('\\');
+                cur.push(c[i + 1]);
+                i += 2;
             }
             '`' => {
-                in_code = !in_code;
-                cur.push(c);
+                let run = c[i..].iter().take_while(|&&x| x == '`').count();
+                let end = find_run(&c, i + run, '`', run).map(|e| e + run).unwrap_or(n);
+                cur.extend(&c[i..end]);
+                i = end;
             }
-            '|' if !in_code => cells.push(std::mem::take(&mut cur).trim().to_string()),
-            _ => cur.push(c),
+            '$' => {
+                let end = (i + 1..n).find(|&j| c[j] == '$' && c[j - 1] != '\\').map(|e| e + 1).unwrap_or(n);
+                cur.extend(&c[i..end]);
+                i = end;
+            }
+            '|' => {
+                cells.push(std::mem::take(&mut cur).trim().to_string());
+                i += 1;
+            }
+            _ => {
+                cur.push(c[i]);
+                i += 1;
+            }
         }
     }
     cells.push(cur.trim().to_string());
@@ -159,6 +206,7 @@ impl Md<'_> {
             || t.starts_with('>')
             || is_rule(t)
             || list_marker(t).is_some_and(|(ordered, n, _)| !ordered || n == 1)
+            || footnote_def(t).is_some()
             || (t.starts_with('|') && lines.get(i + 1).is_some_and(|n| is_table_sep(&n.text)))
     }
 
@@ -228,7 +276,7 @@ impl Md<'_> {
                 continue;
             }
             if let Some((level, rest)) = heading(t) {
-                let rest = rest.trim_end_matches('#').trim_end();
+                let rest = strip_closing_hashes(rest).trim_end();
                 let (text, label) = split_label(rest);
                 let body = self.inlines(text);
                 out.push(Block::Heading { level, body, label, line: src });
@@ -284,11 +332,8 @@ impl Md<'_> {
                 out.push(Block::Table { aligns, header, rows, line: src });
                 continue;
             }
-            if t.starts_with("[^")
-                && let Some(close) = t.find("]:")
-            {
-                let id = t[2..close].to_string();
-                let mut text = t[close + 2..].trim().to_string();
+            if let Some((id, first)) = footnote_def(t) {
+                let mut text = first.to_string();
                 i += 1;
                 while i < lines.len() && indent(&lines[i].text) >= 2 && !lines[i].text.trim().is_empty() {
                     text.push('\n');
@@ -429,16 +474,27 @@ impl Md<'_> {
                     }
                 }
                 '$' => {
-                    let close = (i + 1 < n && !c[i + 1].is_whitespace())
-                        .then(|| (i + 1..n).find(|&j| c[j] == '$' && c[j - 1] != '\\' && !c[j - 1].is_whitespace()))
+                    // `$$…$$` mitten im Absatz ist ebenfalls eine Formel.
+                    let delim = if starts_with(c, i + 1, "$") { 2 } else { 1 };
+                    let close = (i + delim < n && !c[i + delim].is_whitespace())
+                        .then(|| {
+                            (i + delim..n)
+                                .find(|&j| {
+                                    c[j] == '$'
+                                        && c[j - 1] != '\\'
+                                        && !c[j - 1].is_whitespace()
+                                        && (delim == 1 || c.get(j + 1) == Some(&'$'))
+                                })
+                                .map(|j| j + delim)
+                        })
                         .flatten();
                     if let Some(end) = close {
                         flush!();
-                        out.push(Inline::Math(c[i + 1..end].iter().collect()));
-                        i = end + 1;
+                        out.push(Inline::Math(c[i + delim..end - delim].iter().collect()));
+                        i = end;
                     } else {
-                        buf.push('$');
-                        i += 1;
+                        buf.extend(&c[i..i + delim]);
+                        i += delim;
                     }
                 }
                 '*' | '_' => {
@@ -446,6 +502,15 @@ impl Md<'_> {
                     let prev_alnum = i > 0 && c[i - 1].is_alphanumeric();
                     let next_ok = i + run < n && !c[i + run].is_whitespace();
                     let can_open = next_ok && !(ch == '_' && prev_alnum);
+                    if can_open && run >= 3
+                        && let Some(end) = find_closer(c, i + 3, ch, 3)
+                    {
+                        flush!();
+                        let inner = self.inline_range(&c[i + 3..end]);
+                        out.push(Inline::Strong(vec![Inline::Emph(inner)]));
+                        i = end + 3;
+                        continue;
+                    }
                     if can_open && run >= 2
                         && let Some(end) = find_closer(c, i + 2, ch, 2)
                     {
@@ -466,6 +531,21 @@ impl Md<'_> {
                     }
                     buf.extend(&c[i..i + run]);
                     i += run;
+                }
+                '~' if starts_with(c, i, "~~") => {
+                    // GFM-Durchstreichen `~~…~~`; ein einzelnes Tilde bleibt Text.
+                    let close = (i + 3 < n && !c[i + 2].is_whitespace())
+                        .then(|| find_closer(c, i + 3, '~', 2))
+                        .flatten();
+                    if let Some(end) = close {
+                        flush!();
+                        let inner = self.inline_range(&c[i + 2..end]);
+                        out.push(Inline::Strike(inner));
+                        i = end + 2;
+                    } else {
+                        buf.push('~');
+                        i += 1;
+                    }
                 }
                 '!' if i + 1 < n && c[i + 1] == '[' => {
                     if let Some((alt, url, end)) = link_parts(c, i + 1) {
@@ -641,8 +721,10 @@ fn find_closer(c: &[char], from: usize, ch: char, len: usize) -> Option<usize> {
                 let prev_ws = i == 0 || c[i - 1].is_whitespace();
                 let next_alnum = i + run < c.len() && c[i + run].is_alphanumeric();
                 let ok_close = !prev_ws && !(ch == '_' && next_alnum) && i > from;
-                if ok_close && (run == len || (len == 2 && run == 3) || (len == 1 && run == 3)) {
-                    return Some(if len == 1 && run == 3 { i + 2 } else { i });
+                // `***…***` schließt auf drei Zeichen: bei `len == 2` beginnt der
+                // Abschluss ein Zeichen später, bei `len == 1` zwei Zeichen später.
+                if ok_close && (run == len || (len < 3 && run == 3)) {
+                    return Some(if run == 3 { i + 3 - len } else { i });
                 }
                 if len == 1 && run == 2 {
                     // `**…**` innerhalb von `*…*` überspringen
