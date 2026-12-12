@@ -397,6 +397,32 @@ pub fn color(v: &str) -> Result<String, String> {
     Err(format!("unbekannte Farbe `{v}` (erlaubt: #hex, rgb(), rgba(), cmyk(), Farbnamen)"))
 }
 
+/// CSS-`line-height` in Typst-`leading` umrechnen: CSS nennt die ganze Zeilenhöhe,
+/// Typst nur den Zusatzabstand über der Zeilenbox (Standard 0.75em).
+fn line_height(v: &str) -> Result<String, String> {
+    let v = v.trim();
+    if v == "normal" {
+        return Ok("0.65em".into());
+    }
+    if let Some(res) = dyn_expr(v) {
+        // Dynamische Werte sind – wie in CSS – ein Faktor der Schriftgröße.
+        let e = res?;
+        return Ok(format!("((({e}) * 1em) - 0.75em)"));
+    }
+    let (num, percent) = match v.strip_suffix('%') {
+        Some(n) => (n.trim(), true),
+        None => (v, false),
+    };
+    if let Ok(n) = num.parse::<f64>() {
+        let factor = if percent { n / 100.0 } else { n };
+        if !factor.is_finite() || factor < 0.0 {
+            return Err(format!("line-height `{v}` muss eine endliche, nicht-negative Zahl sein"));
+        }
+        return Ok(format!("{:.3}em", (factor - 0.75).max(0.05)));
+    }
+    Ok(format!("{} - 0.75em", length(v)?))
+}
+
 fn sides(v: &str) -> Result<[String; 4], String> {
     let parts: Vec<String> = split_ws_outside_parens(v).iter().map(|s| length(s)).collect::<Result<_, _>>()?;
     Ok(match parts.as_slice() {
@@ -484,12 +510,22 @@ fn font_family(v: &str) -> String {
     }
 }
 
+/// Obergrenze für `repeat(N, …)`: ohne Limit würde ein einziger CSS-Wert
+/// Millionen Spalten materialisieren (OOM/DoS).
+const MAX_REPEAT: usize = 256;
+
 fn track_cols(v: &str) -> Result<String, String> {
     let mut cols = vec![];
     for tok in split_ws_outside_parens(v) {
         if let Some(args) = tok.strip_prefix("repeat(").and_then(|a| a.strip_suffix(')')) {
             let (n, what) = args.split_once(',').ok_or("repeat(anzahl, breite) erwartet")?;
             let n: usize = n.trim().parse().map_err(|_| "repeat: Anzahl erwartet".to_string())?;
+            if n == 0 {
+                return Err("repeat: Anzahl muss mindestens 1 sein".into());
+            }
+            if n > MAX_REPEAT {
+                return Err(format!("repeat: höchstens {MAX_REPEAT} Wiederholungen erlaubt, gefunden `{n}`"));
+            }
             let w = length(what.trim())?;
             cols.extend(std::iter::repeat_n(w, n));
         } else if tok == "auto" {
@@ -661,16 +697,7 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                 "color" => s.text.push(("fill".into(), color(v)?)),
                 "letter-spacing" => s.text.push(("tracking".into(), if v == "normal" { "0pt".into() } else { length(v)? })),
                 "word-spacing" => s.text.push(("spacing".into(), if v == "normal" { "100%".into() } else { format!("100% + {}", length(v)?) })),
-                "line-height" => {
-                    let leading = if let Ok(n) = v.parse::<f64>() {
-                        format!("{:.3}em", (n - 0.75).max(0.05))
-                    } else if v == "normal" {
-                        "0.65em".into()
-                    } else {
-                        format!("{} - 0.75em", length(v)?)
-                    };
-                    s.par.push(("leading".into(), leading));
-                }
+                "line-height" => s.par.push(("leading".into(), line_height(v)?)),
                 "text-align" => match v {
                     "justify" => {
                         s.par.push(("justify".into(), "true".into()));
@@ -751,7 +778,7 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                 "border-bottom" => border[2] = Some(stroke(v)?),
                 "border-left" => border[3] = Some(stroke(v)?),
                 "border-radius" => {
-                    let parts: Vec<String> = v.split_whitespace().map(length).collect::<Result<_, _>>()?;
+                    let parts: Vec<String> = split_ws_outside_parens(v).iter().map(|s| length(s)).collect::<Result<_, _>>()?;
                     let r = match parts.as_slice() {
                         [a] => a.clone(),
                         [a, b] => format!("(top-left: {a}, top-right: {b}, bottom-right: {a}, bottom-left: {b})"),
@@ -767,12 +794,13 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                 "padding-bottom" => padding[2] = Some(length(v)?),
                 "padding-left" => padding[3] = Some(length(v)?),
                 "margin" => {
-                    let parts: Vec<&str> = v.split_whitespace().collect();
-                    let auto_x = matches!(parts.as_slice(), [_, "auto"] | [_, "auto", _] | [_, "auto", _, "auto"] | ["auto"]);
-                    if auto_x {
+                    // `{…}`-Ausdrücke dürfen Leerzeichen enthalten, deshalb nicht an Whitespace trennen.
+                    let parts = split_ws_outside_parens(v);
+                    // `auto` zentriert den Block horizontal; Typst-Ränder kennen kein `auto`.
+                    if parts.iter().any(|p| p == "auto") {
                         s.center_block = true;
-                        let replaced = v.replace("auto", "0");
-                        margin = sides(&replaced)?.map(Some);
+                        let replaced: Vec<&str> = parts.iter().map(|p| if p == "auto" { "0" } else { p.as_str() }).collect();
+                        margin = sides(&replaced.join(" "))?.map(Some);
                     } else {
                         margin = sides(v)?.map(Some);
                     }
@@ -795,7 +823,7 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                 }
                 "grid-template-columns" => s.grid_columns = Some(track_cols(v)?),
                 "gap" => {
-                    let parts: Vec<&str> = v.split_whitespace().collect();
+                    let parts = split_ws_outside_parens(v);
                     match parts.as_slice() {
                         [a] => {
                             s.row_gap = Some(length(a)?);
@@ -805,7 +833,7 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                             s.row_gap = Some(length(a)?);
                             s.col_gap = Some(length(b)?);
                         }
-                        _ => return Err("gap: 1 oder 2 Werte".into()),
+                        _ => return Err(format!("gap: 1 oder 2 Werte erwartet, gefunden `{v}`")),
                     }
                 }
                 "row-gap" => s.row_gap = Some(length(v)?),
@@ -955,14 +983,15 @@ fn span(v: &str) -> Result<String, String> {
 }
 
 fn paper_name(p: &str) -> Result<String, String> {
-    let lower = p.to_lowercase();
-    let known = ["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "b4", "b5", "letter", "legal"];
-    if known.contains(&lower.as_str()) {
-        return Ok(if lower.starts_with('a') || lower.starts_with('b') { lower } else { format!("us-{lower}") });
-    }
-    match lower.as_str() {
-        "din-lang" | "dl" => Ok("din-d-5".into()),
-        _ => Err(format!("Papierformat `{p}` unbekannt (z. B. A4, A5, A3, letter, DL)")),
+    match p.to_lowercase().as_str() {
+        // B4/B5 gibt es in Typst nur als ISO-Format (`b4` wäre nicht auflösbar).
+        "b4" => Ok("iso-b4".into()),
+        "b5" => Ok("iso-b5".into()),
+        lower @ ("a0" | "a1" | "a2" | "a3" | "a4" | "a5" | "a6" | "a7") => Ok(lower.into()),
+        // US-Formate brauchen das `us-`-Präfix; DL wird schon als eigenes Maß behandelt.
+        "letter" => Ok("us-letter".into()),
+        "legal" => Ok("us-legal".into()),
+        _ => Err(format!("Papierformat `{p}` unbekannt (z. B. A4, A5, A3, B4, B5, letter, legal, DL)")),
     }
 }
 
