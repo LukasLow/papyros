@@ -111,12 +111,13 @@ fn rebuild(path: &Path, data: Option<&str>) {
         let project = Project::open(path).map_err(|e| vec![e])?;
         let data = crate::load_data(data)?;
         let prepared = project.prepare()?;
-        let opts = Options { data: data.first(), today: crate::today() };
+        // Vorschau = erster Lauf: Beispieldaten oder der erste Datensatz.
+        let opts = Options { data: data.runs().first().and_then(|(d, _)| *d), today: crate::today() };
         let pdf_out = prepared.render(&opts)?;
         let svg_out = prepared.render_svg(&opts)?;
         let out_dir = crate::out_dir(path);
         let _ = std::fs::create_dir_all(&out_dir);
-        let name_data = data.first().or(prepared.default_data());
+        let name_data = opts.data.or(prepared.default_data());
         let file = out_dir.join(project.output_name(name_data, None));
         let _ = std::fs::write(&file, &pdf_out.pdf);
         Ok((pdf_out.pdf, svg_out.pages))
