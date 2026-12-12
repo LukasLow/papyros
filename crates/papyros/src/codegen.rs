@@ -166,8 +166,13 @@ fn cite_style(name: &str) -> String {
 
 impl<'a> Gen<'a> {
     fn mark(&mut self, file: &PrsFile, line: usize) {
+        self.mark_path(&file.path, line);
+    }
+
+    /// Marke für Code, der nicht direkt aus einer `.prs`-Zeile stammt.
+    fn mark_path(&mut self, path: &str, line: usize) {
         if line > 0 {
-            self.marks.push((self.out.len(), file.path.clone(), line));
+            self.marks.push((self.out.len(), path.to_string(), line));
         }
     }
 
@@ -289,10 +294,13 @@ impl<'a> Gen<'a> {
             self.component_def(comp);
         }
 
-        // Daten
+        // Daten: Marke setzen, damit Fehler hier nicht auf die zuletzt geladene
+        // Komponente zeigen.
+        self.mark(&entry, 1);
         self.data_bindings(&entry, data);
 
         // Globale Einstellungen
+        self.mark(&entry, 1);
         let lang = entry.front.lang.clone().unwrap_or_else(|| "de".into());
         self.w(&format!("#set std.text(lang: {})\n", quote(&lang)));
         let mut doc_args = vec![];
@@ -374,12 +382,14 @@ impl<'a> Gen<'a> {
             if let Some(o) = obj {
                 for (k, v) in o.iter() {
                     if typst_ident_ok(k) {
+                        self.mark(entry, 1);
                         self.w(&format!("#let {k} = {}\n", front::json_to_typst(v)));
                     }
                 }
             }
         } else {
             for p in props {
+                self.mark(entry, p.line);
                 let value = obj.and_then(|o| o.get(&p.name));
                 let code = match value {
                     // `null` erfüllt ein Pflichtfeld nicht – stilles `none` würde den Fehler verdecken.
@@ -439,6 +449,9 @@ impl<'a> Gen<'a> {
         for (r, path) in rules {
             let Selector::Page(pseudo) = &r.selector else { continue };
             let file = self.file_for(path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(path)));
+            // `#set std.page` wird erst nach der Schleife geschrieben: die Marke
+            // zeigt deshalb auf die zuletzt ausgewertete Regel.
+            self.mark(&file, r.line);
             let files = self.files;
             let dir = file.dir.clone();
             let resolve = |u: &str| -> Result<String, String> {

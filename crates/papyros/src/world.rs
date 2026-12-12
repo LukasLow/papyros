@@ -52,7 +52,7 @@ pub enum FontCache {
 }
 
 impl FontCache {
-    pub fn new(files: &BTreeMap<String, Vec<u8>>, font_files: &[String]) -> Self {
+    pub fn new(files: &BTreeMap<String, Bytes>, font_files: &[String]) -> Self {
         if font_files.is_empty() {
             return Self::Embedded;
         }
@@ -60,7 +60,8 @@ impl FontCache {
         let mut fonts = vec![];
         for path in font_files {
             if let Some(data) = files.get(path) {
-                for font in Font::iter(Bytes::new(data.clone())) {
+                // `Bytes` klonen = Arc-Referenz zählen, keine Kopie der Schriftdaten.
+                for font in Font::iter(data.clone()) {
                     book.push(font.info().clone());
                     fonts.push(font);
                 }
@@ -90,7 +91,8 @@ impl FontCache {
 
 pub struct MemoryWorld<'a> {
     main: Source,
-    files: &'a BTreeMap<String, Vec<u8>>,
+    /// Projektdateien als `Bytes` (Arc): `file()` klont nur die Referenz.
+    files: &'a BTreeMap<String, Bytes>,
     fonts: &'a FontCache,
     today: Option<(i32, u8, u8)>,
 }
@@ -101,7 +103,7 @@ pub fn file_id(path: &str) -> Option<FileId> {
 }
 
 impl<'a> MemoryWorld<'a> {
-    pub fn new(source: String, files: &'a BTreeMap<String, Vec<u8>>, fonts: &'a FontCache, today: Option<(i32, u8, u8)>) -> Self {
+    pub fn new(source: String, files: &'a BTreeMap<String, Bytes>, fonts: &'a FontCache, today: Option<(i32, u8, u8)>) -> Self {
         let main = Source::new(file_id(MAIN).expect("gültiger Pfad"), source);
         Self { main, files, fonts, today }
     }
@@ -110,7 +112,7 @@ impl<'a> MemoryWorld<'a> {
         &self.main
     }
 
-    fn lookup(&self, id: FileId) -> FileResult<&'a Vec<u8>> {
+    fn lookup(&self, id: FileId) -> FileResult<&'a Bytes> {
         let rooted = id.get();
         if !matches!(rooted.root(), VirtualRoot::Project) {
             return Err(FileError::AccessDenied);
@@ -146,7 +148,9 @@ impl World for MemoryWorld<'_> {
         if id == self.main.id() {
             return Ok(Bytes::from_string(self.main.clone()));
         }
-        Ok(Bytes::new(self.lookup(id)?.clone()))
+        // Nur die Arc-Referenz klonen – bei Serienbriefen wird dieselbe Datei
+        // (Bilder, Schriften, …) pro Datensatz erneut angefragt.
+        Ok(self.lookup(id)?.clone())
     }
 
     fn font(&self, index: usize) -> Option<Font> {
@@ -156,5 +160,28 @@ impl World for MemoryWorld<'_> {
     fn today(&self, _offset: Option<Duration>) -> Option<Datetime> {
         let (y, m, d) = self.today?;
         Datetime::from_ymd(y, m, d)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bytes_files(list: &[(&str, &[u8])]) -> BTreeMap<String, Bytes> {
+        list.iter().map(|(k, v)| (k.to_string(), Bytes::new(v.to_vec()))).collect()
+    }
+
+    /// `file()` darf die Projektdateien nicht pro Aufruf kopieren (Serienbriefe
+    /// rendern hunderte Male): zweimal gelieferte Bytes teilen dieselben Daten.
+    #[test]
+    fn datei_bytes_werden_nicht_kopiert() {
+        let files = bytes_files(&[("bild.png", &[1u8, 2, 3, 4])]);
+        let fonts = FontCache::new(&files, &[]);
+        let world = MemoryWorld::new("#let x = 1\n".to_string(), &files, &fonts, None);
+        let id = file_id("bild.png").expect("gültiger Pfad");
+        let a = world.file(id).expect("Datei gefunden");
+        let b = world.file(id).expect("Datei gefunden");
+        assert_eq!(a.as_slice(), &[1u8, 2, 3, 4][..]);
+        assert_eq!(a.as_slice().as_ptr(), b.as_slice().as_ptr(), "Bytes wurden bei jedem Zugriff kopiert");
     }
 }
