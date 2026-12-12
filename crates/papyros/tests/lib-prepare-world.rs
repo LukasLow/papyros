@@ -55,10 +55,10 @@ fn prepared_rendert_mehrfach_mit_denselben_dateien() {
 
 #[test]
 fn laufzeitfehler_aus_prelude_zeigt_auf_die_prs_stelle() {
-    // `upper` auf eine Zahl scheitert erst zur Laufzeit in `prelude.typ`; der
+    // Ein ungültiges Datum scheitert erst zur Laufzeit in `prelude.typ`; der
     // Fehler soll trotzdem auf die auslösende Zeile im Dokument zeigen.
-    let p = files(&[("+document.prs", "---\nprops:\n  n: number\n---\nErste Zeile\n\nWert: {n | upper}\n")]);
-    let d = parse_json(r#"{"n": 5}"#).unwrap();
+    let p = files(&[("+document.prs", "---\nprops:\n  n: string\n---\nErste Zeile\n\nWert: {n | date}\n")]);
+    let d = parse_json(r#"{"n": "kaputt"}"#).unwrap();
     let err = p.render(&Options { data: Some(&d), today: None }).err().expect("Fehler erwartet");
     let first = &err[0];
     assert_eq!(first.file.as_deref(), Some("+document.prs"), "{err:?}");
