@@ -402,6 +402,11 @@ pub fn value_to_typst(v: &Json, ty: &Ty, path: &str, errors: &mut Vec<String>) -
             for f in fields {
                 let sub = format!("{path}.{}", f.name);
                 match obj.get(&f.name) {
+                    // `null` erfüllt ein Pflichtfeld nicht – stilles `none` würde den Fehler verdecken.
+                    Some(Json::Null) if f.required => {
+                        errors.push(format!("Feld `{sub}` ist null (erwartet {})", f.ty.name()));
+                        parts.push(format!("{}: none", quote(&f.name)));
+                    }
                     Some(val) => parts.push(format!("{}: {}", quote(&f.name), value_to_typst(val, &f.ty, &sub, errors))),
                     None if f.required => errors.push(format!("Feld `{sub}` fehlt (erwartet {})", f.ty.name())),
                     None => {

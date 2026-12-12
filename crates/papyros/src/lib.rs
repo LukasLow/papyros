@@ -497,22 +497,44 @@ fn map_diag(world: &world::MemoryWorld, marks: &[(usize, String, usize)], d: &ty
 }
 
 fn frame_text(frame: &typst::layout::Frame) -> String {
+    let mut runs = Vec::new();
+    collect_frame_text(frame, (0.0, 0.0), (1.0, 1.0), &mut runs);
     let mut out = String::new();
-    collect_frame_text(frame, &mut out);
+    let mut prev: Option<(f64, f64, f64)> = None; // x, y, rechtes Ende
+    for (pos, width, text) in runs {
+        // Nur bei einer echten Lücke im Satzspiegel trennen. Leerzeichen sind selbst
+        // Glyphen und stehen deshalb schon im Text eines Laufs.
+        let gap = match prev {
+            None => false,
+            Some((_, py, end)) => (pos.1 - py).abs() > 0.5 || pos.0 - end > 0.1,
+        };
+        if gap && !out.ends_with([' ', '\n']) && !text.starts_with(|c: char| c.is_whitespace()) {
+            out.push(' ');
+        }
+        out.push_str(&text);
+        prev = Some((pos.0, pos.1, pos.0 + width));
+    }
     out
 }
 
-fn collect_frame_text(frame: &typst::layout::Frame, out: &mut String) {
+/// Textläufe einer Seite mit absoluten Koordinaten einsammeln (Gruppen transformiert).
+fn collect_frame_text(
+    frame: &typst::layout::Frame,
+    origin: (f64, f64),
+    scale: (f64, f64),
+    out: &mut Vec<((f64, f64), f64, String)>,
+) {
     use typst::layout::FrameItem;
-    for (_, item) in frame.items() {
+    for (pos, item) in frame.items() {
+        let x = origin.0 + scale.0 * pos.x.to_pt();
+        let y = origin.1 + scale.1 * pos.y.to_pt();
         match item {
-            FrameItem::Text(t) => {
-                if !out.is_empty() && !out.ends_with([' ', '\n']) {
-                    out.push(' ');
-                }
-                out.push_str(&t.text);
+            FrameItem::Text(t) => out.push(((x, y), scale.0 * t.width().to_pt(), t.text.to_string())),
+            FrameItem::Group(g) => {
+                let shifted = (x + g.transform.tx.to_pt(), y + g.transform.ty.to_pt());
+                let scaled = (scale.0 * g.transform.sx.get(), scale.1 * g.transform.sy.get());
+                collect_frame_text(&g.frame, shifted, scaled, out);
             }
-            FrameItem::Group(g) => collect_frame_text(&g.frame, out),
             _ => {}
         }
     }

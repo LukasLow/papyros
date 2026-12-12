@@ -8,7 +8,7 @@
 //! - Strings & f-Strings: `"hallo"`, `f"Summe: {x | eur}"`
 //! - Builtins: `len`, `sum`, `min`, `max`, `abs`, `round`, `int`, `float`, `str`, `bool`,
 //!   `sorted`, `reversed`, `range`, `enumerate`, `any`, `all`, `sqrt`, `sin`, `cos`, `tan`,
-//!   `floor`, `ceil`, `log`, `ln`, `exp`, `pow`, `pi`
+//!   `asin`, `acos`, `atan`, `floor`, `ceil`, `log`, `ln`, `exp`, `pow`, `pi`
 //! - Filter: `x | eur`, `x | currency("USD")`, `x | num(2)`, `x | date("DD.MM.YYYY")`
 //! - Konstanten: `True`/`true`, `False`/`false`, `None`/`none`, `#e63946`, Längen (`2.5cm`, `50%`)
 
@@ -34,6 +34,8 @@ pub fn quote(s: &str) -> String {
 pub const FILTERS: &[&str] =
     &["eur", "currency", "num", "percent", "date", "upper", "lower", "round", "default", "join", "str"];
 
+const VALID_EXPR_UNITS: &[&str] = &["pt", "mm", "cm", "in", "em", "fr", "%", "deg", "rad"];
+
 pub fn translate(src: &str) -> Result<String, String> {
     let src = src.trim();
     if src.is_empty() {
@@ -41,7 +43,7 @@ pub fn translate(src: &str) -> Result<String, String> {
     }
     let toks = tokenize(src)?;
     let mut p = Parser { toks, pos: 0 };
-    let out = p.parse_filtered()?;
+    let out = p.parse_expr()?;
     if !p.at_eof() {
         let tok = p.peek_text();
         return Err(unexpected_hint(tok));
@@ -66,7 +68,7 @@ enum Tok {
     Ident(String),
     Number(String), // Zahl oder Länge (42, 3.14, 2.5cm, 50%)
     Str(String),    // roher Inhalt (unquoted)
-    FStr(String),   // Inhalt eines f"..."-Strings
+    FStr(String),   // roher Inhalt eines f"..."-Strings (un-unescaped, damit {…} nicht doppelt unescaped wird)
     Color(String),  // #e63946
     Op(String),     // ==, !=, <=, >=, **, //, =>, +, -, *, /, %, <, >, |, =, etc.
     LParen,
@@ -111,7 +113,7 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
         if (ch == 'f' || ch == 'F') && i + 1 < c.len() && (c[i + 1] == '"' || c[i + 1] == '\'') {
             let q = c[i + 1];
             i += 2;
-            let s = read_string(&c, &mut i, q)?;
+            let s = read_fstring_raw(&c, &mut i, q)?;
             out.push(Tok::FStr(s));
             continue;
         }
@@ -160,14 +162,23 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                     i = save;
                 }
             }
-            // Optionale Einheit (cm, mm, pt, em, fr, deg, %)
+            // Optionale Einheit (cm, mm, pt, in, em, fr, deg, rad, %)
             if i < c.len() && (c[i].is_ascii_alphabetic() || c[i] == '%') {
+                let u_start = i;
                 if c[i] == '%' {
                     i += 1;
                 } else {
                     while i < c.len() && c[i].is_ascii_alphabetic() {
                         i += 1;
                     }
+                }
+                let unit: String = c[u_start..i].iter().collect();
+                if !VALID_EXPR_UNITS.contains(&unit.as_str()) {
+                    return Err(format!(
+                        "unbekannte Einheit `{unit}` an Zahl `{}` (erlaubt: {})",
+                        c[start..i].iter().collect::<String>(),
+                        VALID_EXPR_UNITS.join(", ")
+                    ));
                 }
             }
             out.push(Tok::Number(c[start..i].iter().collect()));
@@ -210,6 +221,79 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
     Ok(out)
 }
 
+/// Liest den rohen Inhalt eines f-Strings bis zum schließenden Quote `q` (auf Klammertiefe 0).
+/// Escapes in Literal-Teilen werden erst in `translate_fstring` aufgelöst, damit Ausdrücke in `{…}`
+/// nicht doppelt unescaped werden.
+fn read_fstring_raw(c: &[char], i: &mut usize, q: char) -> Result<String, String> {
+    let mut s = String::new();
+    let mut brace_depth = 0i32;
+    while *i < c.len() {
+        let ch = c[*i];
+        if brace_depth == 0 {
+            if ch == q {
+                *i += 1;
+                return Ok(s);
+            }
+            if ch == '\\' && *i + 1 < c.len() {
+                s.push(ch);
+                s.push(c[*i + 1]);
+                *i += 2;
+                continue;
+            }
+            if ch == '{' {
+                if *i + 1 < c.len() && c[*i + 1] == '{' {
+                    s.push('{');
+                    s.push('{');
+                    *i += 2;
+                    continue;
+                }
+                brace_depth = 1;
+                s.push(ch);
+                *i += 1;
+                continue;
+            }
+            if ch == '}' && *i + 1 < c.len() && c[*i + 1] == '}' {
+                s.push('}');
+                s.push('}');
+                *i += 2;
+                continue;
+            }
+            s.push(ch);
+            *i += 1;
+        } else {
+            // Innerhalb `{…}`: verschachtelte Strings und Klammern respektieren
+            if ch == '"' || ch == '\'' {
+                let inner_q = ch;
+                s.push(ch);
+                *i += 1;
+                while *i < c.len() && c[*i] != inner_q {
+                    if c[*i] == '\\' && *i + 1 < c.len() {
+                        s.push(c[*i]);
+                        s.push(c[*i + 1]);
+                        *i += 2;
+                    } else {
+                        s.push(c[*i]);
+                        *i += 1;
+                    }
+                }
+                if *i < c.len() {
+                    s.push(c[*i]);
+                    *i += 1;
+                }
+                continue;
+            }
+            if ch == '{' {
+                brace_depth += 1;
+            } else if ch == '}' {
+                brace_depth -= 1;
+            }
+            s.push(ch);
+            *i += 1;
+        }
+    }
+    Err("f-String wird nicht geschlossen".into())
+}
+
 fn read_string(c: &[char], i: &mut usize, q: char) -> Result<String, String> {
     let mut s = String::new();
     while *i < c.len() && c[*i] != q {
@@ -238,6 +322,34 @@ fn read_string(c: &[char], i: &mut usize, q: char) -> Result<String, String> {
     }
     *i += 1;
     Ok(s)
+}
+
+fn unescape_literal(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '\\' && i + 1 < c.len() {
+            i += 1;
+            match c[i] {
+                'n' => out.push('\n'),
+                'r' => out.push('\r'),
+                't' => out.push('\t'),
+                '\\' => out.push('\\'),
+                '"' => out.push('"'),
+                '\'' => out.push('\''),
+                other => {
+                    out.push('\\');
+                    out.push(other);
+                }
+            }
+            i += 1;
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 struct Parser {
@@ -305,9 +417,9 @@ impl Parser {
         }
     }
 
-    /// Oberste Ebene: Ausdruck mit optionaler Filter-Kette `x | num(2) | upper`.
-    fn parse_filtered(&mut self) -> Result<String, String> {
-        let mut value = self.parse_expr()?;
+    /// Filter-Kette `x | num(2) | upper` über einem `or`-Ausdruck.
+    fn parse_pipe(&mut self) -> Result<String, String> {
+        let mut value = self.parse_or()?;
         while self.eat_op("|") {
             let name = match self.next() {
                 Some(Tok::Ident(n)) => n,
@@ -365,7 +477,7 @@ impl Parser {
             return Ok(format!("({p} => {body})"));
         }
 
-        let left = self.parse_or()?;
+        let left = self.parse_pipe()?;
         // Python-Bedingungsausdruck: `a if bedingung else b`
         if self.eat_ident("if") {
             let cond = self.parse_or()?;
@@ -382,7 +494,7 @@ impl Parser {
         let mut left = self.parse_and()?;
         while self.eat_ident("or") {
             let right = self.parse_and()?;
-            left = format!("({left} or {right})");
+            left = format!("({{ let __l = ({left}); if __pp_truthy(__l) {{ __l }} else {{ ({right}) }} }})");
         }
         Ok(left)
     }
@@ -391,7 +503,7 @@ impl Parser {
         let mut left = self.parse_not()?;
         while self.eat_ident("and") {
             let right = self.parse_not()?;
-            left = format!("({left} and {right})");
+            left = format!("({{ let __l = ({left}); if __pp_truthy(__l) {{ ({right}) }} else {{ __l }} }})");
         }
         Ok(left)
     }
@@ -498,7 +610,7 @@ impl Parser {
                 left = format!("std.calc.floor({left} / {right})");
             } else if self.eat_op("%") {
                 let right = self.parse_unary()?;
-                left = format!("std.calc.rem({left}, {right})");
+                left = format!("__pp_mod({left}, {right})");
             } else {
                 break;
             }
@@ -542,8 +654,6 @@ impl Parser {
                         let args = self.parse_call_args()?;
                         self.expect(&Tok::RParen)?;
                         expr = translate_method(&expr, &field, &args);
-                    } else if field == "length" {
-                        return Err("`.length` gibt es in Python-Syntax nicht – nutze `len(...)`".into());
                     } else {
                         expr = format!("{expr}.{field}");
                     }
@@ -700,7 +810,8 @@ impl Parser {
             let param = if vars.len() == 1 {
                 vars[0].clone()
             } else {
-                format!("({})", vars.join(", "))
+                // Doppelte Klammern für Typst-Tupel-Destructuring: ((i, x)) => ...
+                format!("(({}))", vars.join(", "))
             };
             let base = format!("__pp_iter({iter})");
             return Ok(match cond {
@@ -792,31 +903,101 @@ impl Parser {
         self.expect(&Tok::LParen)?;
         let args = self.parse_call_args()?;
         self.expect(&Tok::RParen)?;
-        let one = |fn_name: &str| -> Result<&str, String> {
-            args.first().map(String::as_str).ok_or_else(|| format!("`{fn_name}()` braucht ein Argument"))
+        let exactly_one = |fn_name: &str| -> Result<&str, String> {
+            match args.as_slice() {
+                [a] => Ok(a.as_str()),
+                [] => Err(format!("`{fn_name}()` braucht ein Argument")),
+                _ => Err(format!("`{fn_name}()` erwartet genau ein Argument")),
+            }
         };
         let out = match name {
-            "len" => format!("__pp_len({})", one("len")?),
-            "sum" => format!("__pp_sum({})", one("sum")?),
-            "min" => format!("__pp_min({})", args.join(", ")),
-            "max" => format!("__pp_max({})", args.join(", ")),
-            "abs" => format!("std.calc.abs({})", one("abs")?),
+            "len" => format!("__pp_len({})", exactly_one("len")?),
+            "sum" => match args.as_slice() {
+                [xs] => format!("__pp_sum({xs})"),
+                [xs, start] => {
+                    let s = start.strip_prefix("start:").map(str::trim).unwrap_or(start);
+                    format!("__pp_sum({xs}, start: {s})")
+                }
+                _ => return Err("`sum(xs)` oder `sum(xs, start)` erwartet".into()),
+            },
+            "min" => {
+                if args.is_empty() {
+                    return Err("`min()` braucht mindestens ein Argument".into());
+                }
+                format!("__pp_min({})", args.join(", "))
+            }
+            "max" => {
+                if args.is_empty() {
+                    return Err("`max()` braucht mindestens ein Argument".into());
+                }
+                format!("__pp_max({})", args.join(", "))
+            }
+            "abs" => format!("std.calc.abs({})", exactly_one("abs")?),
             "round" => match args.as_slice() {
                 [x] => format!("std.calc.round({x})"),
-                [x, d] => format!("std.calc.round({x}, digits: {d})"),
+                [x, d] => {
+                    if let Some(rest) = d.strip_prefix("digits:") {
+                        format!("std.calc.round({x}, digits: {})", rest.trim())
+                    } else {
+                        format!("std.calc.round({x}, digits: {d})")
+                    }
+                }
                 _ => return Err("`round(x)` oder `round(x, stellen)` erwartet".into()),
             },
-            "int" => format!("std.int({})", one("int")?),
-            "float" => format!("__pp_num({})", one("float")?),
-            "str" => format!("__pp_str({})", one("str")?),
-            "bool" => format!("__pp_truthy({})", one("bool")?),
-            "sorted" => format!("__pp_iter({}).sorted()", one("sorted")?),
-            "reversed" => format!("__pp_iter({}).rev()", one("reversed")?),
-            "range" => format!("std.range({})", args.join(", ")),
-            "enumerate" => format!("__pp_iter({}).enumerate()", one("enumerate")?),
-            "any" => format!("__pp_iter({}).any(__pp_truthy)", one("any")?),
-            "all" => format!("__pp_iter({}).all(__pp_truthy)", one("all")?),
-            "sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "floor" | "ceil" | "log" | "ln" | "exp" | "pow" => {
+            "int" => format!("std.int({})", exactly_one("int")?),
+            "float" => format!("__pp_num({})", exactly_one("float")?),
+            "str" => format!("__pp_str({})", exactly_one("str")?),
+            "bool" => format!("__pp_truthy({})", exactly_one("bool")?),
+            "sorted" => match args.as_slice() {
+                [xs] => format!("__pp_iter({xs}).sorted()"),
+                [xs, rest @ ..] => {
+                    for arg in rest {
+                        if !(arg.starts_with("key:") || arg.starts_with("reverse:")) {
+                            return Err(format!(
+                                "`sorted()` akzeptiert nur benannte Zusatzargumente `key=` und `reverse=`, gefunden `{arg}`"
+                            ));
+                        }
+                    }
+                    format!("__pp_sorted({xs}, {})", rest.join(", "))
+                }
+                [] => return Err("`sorted()` braucht ein Argument".into()),
+            },
+            "reversed" => format!("__pp_iter({}).rev()", exactly_one("reversed")?),
+            "range" => match args.as_slice() {
+                [end] => format!("std.range({end})"),
+                [start, end] => format!("std.range({start}, {end})"),
+                [start, end, step] => {
+                    if let Some(rest) = step.strip_prefix("step:") {
+                        format!("std.range({start}, {end}, step: {})", rest.trim())
+                    } else {
+                        format!("std.range({start}, {end}, step: {step})")
+                    }
+                }
+                _ => return Err("`range(ende)`, `range(start, ende)` oder `range(start, ende, schritt)` erwartet".into()),
+            },
+            "enumerate" => match args.as_slice() {
+                [xs] => format!("__pp_iter({xs}).enumerate()"),
+                [xs, start] => {
+                    let s = start.strip_prefix("start:").map(str::trim).unwrap_or(start);
+                    format!("__pp_iter({xs}).enumerate(start: {s})")
+                }
+                _ => return Err("`enumerate(xs)` oder `enumerate(xs, start)` erwartet".into()),
+            },
+            "any" => format!("__pp_iter({}).any(__pp_truthy)", exactly_one("any")?),
+            "all" => format!("__pp_iter({}).all(__pp_truthy)", exactly_one("all")?),
+            "asin" | "acos" | "atan" => format!("std.calc.{name}({}).rad()", exactly_one(name)?),
+            "log" => match args.as_slice() {
+                [x] => format!("std.calc.log({x})"),
+                [x, base] => {
+                    if let Some(rest) = base.strip_prefix("base:") {
+                        format!("std.calc.log({x}, base: {})", rest.trim())
+                    } else {
+                        format!("std.calc.log({x}, base: {base})")
+                    }
+                }
+                _ => return Err("`log(x)` oder `log(x, basis)` erwartet".into()),
+            },
+            "sqrt" | "sin" | "cos" | "tan" | "floor" | "ceil" | "ln" | "exp" | "pow" => {
                 format!("std.calc.{name}({})", args.join(", "))
             }
             _ => unreachable!(),
@@ -830,9 +1011,10 @@ fn translate_method(target: &str, method: &str, args: &[String]) -> String {
         "upper" if args.is_empty() => format!("std.upper({target})"),
         "lower" if args.is_empty() => format!("std.lower({target})"),
         "strip" if args.is_empty() => format!("{target}.trim()"),
+        "strip" if args.len() == 1 => format!("{target}.trim({})", args[0]),
         "startswith" if args.len() == 1 => format!("{target}.starts-with({})", args[0]),
         "endswith" if args.len() == 1 => format!("{target}.ends-with({})", args[0]),
-        "join" if args.len() == 1 => format!("__pp_iter({}).map(__pp_str).join({target})", args[0]),
+        "join" if args.len() == 1 => format!("__pp_join({}, {target})", args[0]),
         "get" if args.len() == 1 => format!("{target}.at(std.str({}), default: none)", args[0]),
         "get" if args.len() == 2 => format!("{target}.at(std.str({}), default: {})", args[0], args[1]),
         "keys" if args.is_empty() => format!("{target}.keys()"),
@@ -842,21 +1024,25 @@ fn translate_method(target: &str, method: &str, args: &[String]) -> String {
     }
 }
 
-/// Python f-String: `f"Hallo {name}, {betrag | eur}!"` → `"Hallo " + __pp_str(name) + ", " + __pp_str(__pp_f_eur(betrag)) + "!"`
+/// Python f-String: `f"Hallo {name}, {betrag | eur}!"` → `__pp_concat("Hallo ", name, ", ", __pp_f_eur(betrag), "!")`
 fn translate_fstring(src: &str) -> Result<String, String> {
     let c: Vec<char> = src.chars().collect();
     let mut parts: Vec<String> = vec![];
     let mut lit = String::new();
     let mut i = 0;
     while i < c.len() {
-        if c[i] == '{' {
+        if c[i] == '\\' && i + 1 < c.len() {
+            lit.push(c[i]);
+            lit.push(c[i + 1]);
+            i += 2;
+        } else if c[i] == '{' {
             if i + 1 < c.len() && c[i + 1] == '{' {
                 lit.push('{');
                 i += 2;
                 continue;
             }
             if !lit.is_empty() {
-                parts.push(quote(&lit));
+                parts.push(quote(&unescape_literal(&lit)));
                 lit.clear();
             }
             i += 1;
@@ -887,7 +1073,7 @@ fn translate_fstring(src: &str) -> Result<String, String> {
             let inner: String = c[start..i].iter().collect();
             i += 1; // }
             let translated = translate(&inner)?;
-            parts.push(format!("__pp_str({translated})"));
+            parts.push(translated);
         } else if c[i] == '}' {
             if i + 1 < c.len() && c[i + 1] == '}' {
                 lit.push('}');
@@ -901,14 +1087,19 @@ fn translate_fstring(src: &str) -> Result<String, String> {
         }
     }
     if !lit.is_empty() {
-        parts.push(quote(&lit));
+        parts.push(quote(&unescape_literal(&lit)));
     }
     if parts.is_empty() {
         Ok("\"\"".into())
     } else if parts.len() == 1 {
-        Ok(parts.remove(0))
+        let p = parts.remove(0);
+        if p.starts_with('"') {
+            Ok(p)
+        } else {
+            Ok(format!("__pp_str({p})"))
+        }
     } else {
-        Ok(format!("({})", parts.join(" + ")))
+        Ok(format!("__pp_concat({})", parts.join(", ")))
     }
 }
 
@@ -923,7 +1114,10 @@ mod tests {
     #[test]
     fn python_grundlagen() {
         assert_eq!(t("kunde.name"), "kunde.name");
-        assert_eq!(t("a and not b"), "(a and (not __pp_truthy(b)))");
+        assert_eq!(
+            t("a and not b"),
+            "({ let __l = (a); if __pp_truthy(__l) { ((not __pp_truthy(b))) } else { __l } })"
+        );
         assert_eq!(t("a != b"), "(a != b)");
         assert_eq!(t("p.menge * p.preis | eur"), "__pp_f_eur((p.menge * p.preis))");
         assert_eq!(t("d | date('DD.MM.YYYY')"), "__pp_f_date(d, \"DD.MM.YYYY\")");
@@ -937,12 +1131,12 @@ mod tests {
         assert_eq!(t("xs[1:3]"), "__pp_slice(xs, 1, 3)");
         assert_eq!(t("x ** 2"), "std.calc.pow(x, 2)");
         assert_eq!(t("sqrt(pi)"), "std.calc.sqrt(std.calc.pi)");
-        assert_eq!(t("f'Hallo {name}!'"), "(\"Hallo \" + __pp_str(name) + \"!\")");
+        assert_eq!(t("f'Hallo {name}!'"), "__pp_concat(\"Hallo \", name, \"!\")");
         assert_eq!(t("farbe == #e63946"), "(farbe == std.rgb(\"#e63946\"))");
+        assert_eq!(t("room.length"), "room.length");
         assert!(translate("x | euro").unwrap_err().contains("eur"));
         assert!(translate("a && b").unwrap_err().contains("and"));
         assert!(translate("x ? 1 : 2").unwrap_err().contains("if"));
-        assert!(translate("xs.length").unwrap_err().contains("len("));
     }
 
     #[test]
@@ -953,13 +1147,20 @@ mod tests {
         assert_eq!(t("xs[1:]"), "__pp_slice(xs, 1, none)");
         assert_eq!(t("x not in liste"), "(x not in liste)");
         assert_eq!(t("a // b"), "std.calc.floor(a / b)");
-        assert_eq!(t("a % b"), "std.calc.rem(a, b)");
-        assert_eq!(t("f'{{literal}} {x | num(1)}'"), "(\"{literal} \" + __pp_str(__pp_f_num(x, 1)))");
-        assert_eq!(t("[i + x for i, x in enumerate(xs)]"), "__pp_iter(__pp_iter(xs).enumerate()).map((i, x) => (i + x))");
+        assert_eq!(t("a % b"), "__pp_mod(a, b)");
+        assert_eq!(t("f'{{literal}} {x | num(1)}'"), "__pp_concat(\"{literal} \", __pp_f_num(x, 1))");
+        assert_eq!(t("[i + x for i, x in enumerate(xs)]"), "__pp_iter(__pp_iter(xs).enumerate()).map(((i, x)) => (i + x))");
         assert_eq!(t("lambda a, b: a + b"), "((a, b) => (a + b))");
         assert_eq!(t("price | currency('USD')"), "__pp_f_currency(price, \"USD\")");
+        assert_eq!(t("round(x, digits=2)"), "std.calc.round(x, digits: 2)");
+        assert_eq!(t("range(0, 10, 2)"), "std.range(0, 10, step: 2)");
+        assert_eq!(t("log(8, 2)"), "std.calc.log(8, base: 2)");
+        assert_eq!(t("asin(x)"), "std.calc.asin(x).rad()");
+        assert_eq!(t("s.strip('x')"), "s.trim(\"x\")");
         assert!(translate("").is_err());
         assert!(translate("\"unterminated").is_err());
+        assert!(translate("12px").is_err());
+        assert!(translate("5foo").is_err());
         assert!(translate("a if b").unwrap_err().contains("else"));
         assert!(translate("a || b").unwrap_err().contains("or"));
         assert!(translate("!a").unwrap_err().contains("not"));
