@@ -11,3 +11,5 @@ mod cli_out_time_pack;
 mod empty_jsonl;
 #[path = "watch-status.rs"]
 mod watch_status;
+#[path = "watch_files.rs"]
+mod watch_files;
