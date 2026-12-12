@@ -31,6 +31,8 @@ mod frontmatter;
 mod lib_prepare_world;
 #[path = "markdown-gfm.rs"]
 mod markdown_gfm;
+#[path = "paths_slots.rs"]
+mod paths_slots;
 #[path = "parse-attrs.rs"]
 mod parse_attrs;
 #[path = "parse-tags-scanner.rs"]

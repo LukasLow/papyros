@@ -37,12 +37,19 @@ pub const FILTERS: &[&str] =
 const VALID_EXPR_UNITS: &[&str] = &["pt", "mm", "cm", "in", "em", "fr", "%", "deg", "rad"];
 
 pub fn translate(src: &str) -> Result<String, String> {
+    translate_lang(src, "")
+}
+
+/// Wie [`translate`], gibt aber die Sprache der Datei an die sprachabhängigen Filter
+/// weiter (`eur`, `currency`, `num`, `percent`, `date`) – eine Komponente mit eigenem
+/// `lang:` formatiert so unabhängig von der Dokumentsprache. Leer = Dokumentsprache.
+pub fn translate_lang(src: &str, lang: &str) -> Result<String, String> {
     let src = src.trim();
     if src.is_empty() {
         return Err("leerer Ausdruck".into());
     }
     let toks = tokenize(src)?;
-    let mut p = Parser { toks, pos: 0 };
+    let mut p = Parser { toks, pos: 0, lang: lang.to_string() };
     let out = p.parse_expr()?;
     if !p.at_eof() {
         let tok = p.peek_text();
@@ -355,6 +362,8 @@ fn unescape_literal(s: &str) -> String {
 struct Parser {
     toks: Vec<Tok>,
     pos: usize,
+    /// Sprache der Datei für sprachabhängige Filter (`lang:` aus dem Kopf).
+    lang: String,
 }
 
 impl Parser {
@@ -439,10 +448,13 @@ impl Parser {
             } else {
                 vec![]
             };
+            // Sprachabhängige Filter bekommen `lang:` mit; die übrigen ignorieren den
+            // benannten Rest (`..a`) einfach.
+            let lang = if self.lang.is_empty() { String::new() } else { format!(", lang: {}", quote(&self.lang)) };
             value = if args.is_empty() {
-                format!("__pp_f_{name}({value})")
+                format!("__pp_f_{name}({value}{lang})")
             } else {
-                format!("__pp_f_{name}({value}, {})", args.join(", "))
+                format!("__pp_f_{name}({value}, {}{lang})", args.join(", "))
             };
         }
         Ok(value)

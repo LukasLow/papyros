@@ -79,6 +79,12 @@ Regeln:
 
 Jede Datei deklariert im Kopf ihre **Props** (welche Daten sie erwartet) → Validierung und gute Fehlermeldungen.
 
+**Dateipfade und Schlüssel sind tolerant:** Groß-/Kleinschreibung von Pfaden ist egal
+(`src="Bilder/Logo.PNG"` findet `bilder/logo.png` – in Attributen, CSS-`url(…)`,
+`<Include>`, `data:` und der Typst-Welt). Feldnamen werden wie Attributnamen verglichen:
+`first_name`, `first-name` und `firstName` treffen dieselbe Prop bzw. dasselbe Feld.
+Ausgegeben wird immer der echte Pfad aus dem Projekt.
+
 ## 3. Anatomie einer `.prs`-Datei
 
 ```prs
@@ -105,7 +111,7 @@ props:
 ```
 
 Drei optionale Teile:
-1. **Kopf** (`---` … `---`, YAML): `use:`, `lang:`, `data:`, `output:`, Props mit Typ und Default, Metadaten (`title`, `author`, `numbering`, `citation-style`).
+1. **Kopf** (`---` … `---`, YAML): `use:`, `lang:`, `data:`, `output:`, Props mit Typ und Default, Metadaten (`title`, `author`, `numbering`, `citation-style`). Der Kopf einer `<Include>`-Datei gilt für den eingebundenen Abschnitt: `lang:` wirkt auf Silbentrennung und Filter, `numbering:` auf die Überschriften darin, `@page` auf das Dokument.
 2. **`<style>`** (darf oben oder unten stehen).
 3. **Inhalt**: Markdown mit `<cmp>`, Komponenten und Ausdrücken.
 
@@ -176,6 +182,10 @@ Papyros erfindet bewusst keine eigene Mathe-Syntax – Typst-Math ist kompakt un
 </din5008-b>
 ```
 In der Komponente: `<slot name="header"/>` und `<slot/>`.
+
+Ein benannter Slot muss ein **direktes Kind** des Komponentenaufrufs sein (eigene Zeile,
+kein `{#if}`/`{#each}` und kein Element drumherum) – sonst landet der Inhalt im normalen
+`<slot/>` und papyros warnt.
 
 ### Notausgang
 ```prs

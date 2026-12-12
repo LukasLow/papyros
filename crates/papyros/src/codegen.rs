@@ -11,7 +11,7 @@ use crate::ast::{Align, AttrValue, Block, Element, Inline, Item};
 use crate::compiler::{Component, PrsFile, Unit, join, norm_key};
 use crate::css::{self, Display, Rule, Selector, Styled, Wrapper};
 use crate::diag::{Diagnostic, suggest};
-use crate::expr::{quote, translate};
+use crate::expr::quote;
 use crate::front::{self, Prop, Ty};
 
 const PRELUDE: &str = include_str!("prelude.typ");
@@ -178,6 +178,19 @@ fn typst_ident_ok(name: &str) -> bool {
         && !front::is_keyword(name)
 }
 
+/// Elemente mit `slot="…"` in einem Teilbaum einsammeln – sie sind keine direkten
+/// Kinder des Komponentenaufrufs und damit keine benannten Slots.
+fn nested_slots(blocks: &[Block], out: &mut Vec<(usize, String, String)>) {
+    let mut look = |item: &Item| {
+        if let Item::Element(el) = item
+            && let Some(slot) = el.attr_str("slot")
+        {
+            out.push((el.line, el.name.clone(), slot.to_string()));
+        }
+    };
+    crate::compiler::walk_blocks(blocks, &mut look);
+}
+
 fn label_ok(label: &str) -> bool {
     !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
 }
@@ -202,6 +215,50 @@ fn align_kw(a: &str) -> String {
         "left" | "right" | "center" | "top" | "bottom" | "horizon" | "start" | "end" | "ttb" | "btt" | "ltr" | "rtl" => format!("std.{a}"),
         other => other.to_string(),
     }
+}
+
+/// Enthält der Typ – auch verschachtelt – einen Dateipfad?
+fn hat_pfad(ty: &Ty) -> bool {
+    match ty {
+        Ty::Path => true,
+        Ty::List(inner) => hat_pfad(inner),
+        Ty::Object(fields) => fields.iter().any(|f| hat_pfad(&f.ty)),
+        _ => false,
+    }
+}
+
+/// Typst-Code, der alle Pfadwerte in `value` relativ zu `dir` auflöst – auch in
+/// Objekten und Objektlisten. Attributwerte gelten relativ zur aufrufenden Datei,
+/// Standardwerte relativ zur Datei der Komponente.
+fn resolve_paths(ty: &Ty, value: &str, dir: &str, depth: usize) -> Option<String> {
+    if !hat_pfad(ty) {
+        return None;
+    }
+    Some(match ty {
+        Ty::Path => format!("__pp_resolve({}, {value})", quote(dir)),
+        Ty::List(inner) => {
+            let item = resolve_paths(inner, &format!("__q{depth}"), dir, depth + 1)?;
+            format!("if {value} == none {{ none }} else {{ __pp_iter({value}).map(__q{depth} => {item}) }}")
+        }
+        Ty::Object(fields) => {
+            let updates: Vec<String> = fields
+                .iter()
+                .filter_map(|f| {
+                    let v = format!("__o{depth}.at({}, default: none)", quote(&f.name));
+                    resolve_paths(&f.ty, &v, dir, depth + 1).map(|code| format!("{}: {code}", quote(&f.name)))
+                })
+                .collect();
+            if updates.is_empty() {
+                value.to_string()
+            } else {
+                format!(
+                    "{{ let __o{depth} = {value}; if __o{depth} == none {{ none }} else {{ __o{depth} + ({}) }} }}",
+                    updates.join(", ")
+                )
+            }
+        }
+        _ => value.to_string(),
+    })
 }
 
 /// Theme-Wert für `__pp_theme`: Farben werden zu Hex (`std.rgb(…)` in
@@ -274,8 +331,14 @@ impl<'a> Gen<'a> {
         code
     }
 
+    /// Sprache einer Datei: eigenes `lang:` oder die des Dokuments.
+    fn lang_of(&self, file: &PrsFile) -> String {
+        file.front.lang.clone().unwrap_or_else(|| self.unit.entry.front.lang.clone().unwrap_or_else(|| "de".into()))
+    }
+
     fn expr(&mut self, file: &PrsFile, line: usize, e: &str) -> String {
-        match translate(e) {
+        let lang = self.lang_of(file);
+        match crate::expr::translate_lang(e, &lang) {
             Ok(t) => t,
             Err(msg) => {
                 self.err(file, line, format!("Ausdruck `{e}`: {msg}"));
@@ -284,22 +347,24 @@ impl<'a> Gen<'a> {
         }
     }
 
-    /// Projektpfad prüfen und als absoluten Pfad liefern.
+    /// Projektpfad prüfen und als absoluten Pfad liefern. Groß-/Kleinschreibung ist
+    /// egal (`Bilder/Logo.PNG` findet `bilder/logo.png`), ausgegeben wird der echte Pfad.
     fn resolve_path(&mut self, file: &PrsFile, line: usize, src: &str) -> String {
         if src.starts_with("http://") || src.starts_with("https://") {
             self.err(file, line, format!("`{src}`: Dateien aus dem Netz werden nicht geladen – lege die Datei ins Projekt"));
             return "\"\"".into();
         }
         let path = join(&file.dir, src);
-        if !self.files.contains_key(&path) {
+        let Some(real) = crate::compiler::find_path(self.files.keys(), &path) else {
             let hint = suggest(&path, self.files.keys().map(String::as_str));
             let mut d = Diagnostic::error(format!("Datei `{path}` nicht gefunden")).at(&file.path, line);
             if let Some(h) = hint {
                 d = d.hint(format!("meintest du `{h}`?"));
             }
             self.errors.push(d);
-        }
-        quote(&format!("/{path}"))
+            return quote(&format!("/{path}"));
+        };
+        quote(&format!("/{real}"))
     }
 
     // ── Programm ──────────────────────────────────────────────────
@@ -635,7 +700,9 @@ impl<'a> Gen<'a> {
         } else {
             for p in props {
                 self.mark(entry, p.line);
-                let value = obj.and_then(|o| o.get(&p.name));
+                // Schlüssel wie Attributnamen vergleichen: `first_name`, `first-name` und
+                // `firstName` treffen dieselbe Prop (`norm_key`).
+                let value = obj.and_then(|o| o.iter().find(|(k, _)| norm_key(k) == norm_key(&p.name)).map(|(_, v)| v));
                 let code = match value {
                     // `null` erfüllt ein Pflichtfeld nicht – stilles `none` würde den Fehler verdecken.
                     Some(Json::Null) if p.required => {
@@ -665,7 +732,7 @@ impl<'a> Gen<'a> {
             }
             if let Some(o) = obj {
                 for (k, _) in o.iter() {
-                    if !props.iter().any(|p| p.name == k) {
+                    if !props.iter().any(|p| norm_key(&p.name) == norm_key(k)) {
                         let hint = suggest(k, props.iter().map(|p| p.name.as_str()));
                         let mut d = Diagnostic::warning(format!("Datenfeld `{k}` ist in props nicht deklariert und wird ignoriert")).in_file(&entry.path);
                         if let Some(h) = hint {
@@ -701,7 +768,10 @@ impl<'a> Gen<'a> {
             let dir = file.dir.clone();
             let resolve = |u: &str| -> Result<String, String> {
                 let p = join(&dir, u);
-                if files.contains_key(&p) { Ok(quote(&format!("/{p}"))) } else { Err(format!("Datei `{p}` nicht gefunden")) }
+                match crate::compiler::find_path(files.keys(), &p) {
+                    Some(real) => Ok(quote(&format!("/{real}"))),
+                    None => Err(format!("Datei `{p}` nicht gefunden")),
+                }
             };
             let vars = self.vars_for(&file);
             match css::compute_page(&r.decls, path, &vars, &resolve) {
@@ -1107,7 +1177,10 @@ impl<'a> Gen<'a> {
         let vars = self.vars_for(file);
         let resolve = |u: &str| -> Result<String, String> {
             let p = join(&dir, u);
-            if files.contains_key(&p) { Ok(quote(&format!("/{p}"))) } else { Err(format!("Datei `{p}` nicht gefunden")) }
+            match crate::compiler::find_path(files.keys(), &p) {
+                Some(real) => Ok(quote(&format!("/{real}"))),
+                None => Err(format!("Datei `{p}` nicht gefunden")),
+            }
         };
         match css::compute(decls, &file.path, &vars, &resolve) {
             Ok(s) => Some(s),
@@ -1130,8 +1203,9 @@ impl<'a> Gen<'a> {
                 continue;
             }
             let mut default = self.prop_default(file, p.line, p);
-            if matches!(p.ty, Ty::Path) && p.default.is_some() {
-                default = format!("__pp_resolve({}, {default})", quote(&file.dir));
+            // Standardwerte gelten relativ zur Datei der Komponente – auch in Objekten/Listen.
+            if let Some(code) = resolve_paths(&p.ty, &default, &file.dir, 0) {
+                default = code;
             }
             params.push(format!("{}: {default}", p.name));
         }
@@ -1262,7 +1336,10 @@ impl<'a> Gen<'a> {
                     }
                 }
                 let req = if required.is_empty() { String::new() } else { format!("{},", required.join(", ")) };
-                let obj = format!("__pp_obj({value}, ({}), ({req}), {})", defaults.join(", "), quote(name));
+                // Leere Standardwerte sind `(:)` (Dict), nicht `()` (leeres Array) –
+                // `__pp_obj` muss `defaults + werte` rechnen können.
+                let d = if defaults.is_empty() { "(:)".to_string() } else { format!("({})", defaults.join(", ")) };
+                let obj = format!("__pp_obj({value}, {d}, ({req}), {})", quote(name));
                 Some(if updates.is_empty() {
                     obj
                 } else {
@@ -1324,6 +1401,9 @@ impl<'a> Gen<'a> {
         // Slots (Schlüssel normalisiert, damit slot="Inside-Left" und slot="inside-left" gleich sind)
         let mut named: Vec<(String, &Block)> = vec![];
         let mut rest: Vec<Block> = vec![];
+        // `slot="…"`, das kein direktes Kind ist (`{#if}`, `{#each}`, Absatz, Element
+        // drumherum): Es landet im `__body` und ist dort wirkungslos.
+        let mut verlegt: Vec<(usize, String, String)> = vec![];
         for child in &el.children {
             if let Block::Item(item) = child
                 && let Item::Element(ch) = item.as_ref()
@@ -1337,9 +1417,20 @@ impl<'a> Gen<'a> {
                 } else {
                     named.push((key, child));
                 }
+                // Auch innerhalb eines Slot-Inhalts darf kein weiteres `slot=` stecken.
+                nested_slots(&ch.children, &mut verlegt);
                 continue;
             }
+            nested_slots(std::slice::from_ref(child), &mut verlegt);
             rest.push(child.clone());
+        }
+        for (line, name, slot) in verlegt {
+            self.warnings.push(
+                Diagnostic::warning(format!("`slot=\"{slot}\"` an <{name}> wird nicht als Slot von <{}> erkannt", el.name))
+                    .at(&ctx.file.path, line)
+                    .hint("ein benannter Slot muss ein direktes Kind der Komponente sein – ohne `{#if}`/`{#each}`/Element drumherum")
+                    .hint("der Inhalt landet sonst im normalen Inhalt (`__body`)"),
+            );
         }
         if matches!(norm_key(&el.name).as_str(), "bibliography" | "literaturverzeichnis") {
             self.used_bibliography = true;
@@ -1393,11 +1484,14 @@ impl<'a> Gen<'a> {
                 // Dynamische Werte typspezifisch konvertieren, damit `color={hex}`,
                 // `date={iso}` und `width={len}` auch mit Text-Daten funktionieren.
                 match &p.ty {
-                    Ty::Path => format!("__pp_resolve({}, ({t}))", quote(&file.dir)),
                     Ty::Color => format!("__pp_color_val(({t}))"),
                     Ty::Length => format!("__pp_len_val(({t}))"),
                     Ty::Date => format!("__pp_date(({t}))"),
-                    _ => format!("({t})"),
+                    ty => match resolve_paths(ty, &format!("({t})"), &file.dir, 0) {
+                        // Pfade in Objekten/Listen gelten ebenfalls relativ zur aufrufenden Datei.
+                        Some(code) => code,
+                        None => format!("({t})"),
+                    },
                 }
             }
             AttrValue::Str(s) => {
@@ -1859,7 +1953,8 @@ impl<'a> Gen<'a> {
                 return;
             };
             let path = join(&ctx.file.dir, src);
-            match self.files.get(&path).map(|b| String::from_utf8_lossy(b).to_string()) {
+            let gefunden = crate::compiler::find_path(self.files.keys(), &path).and_then(|real| self.files.get(real));
+            match gefunden.map(|b| String::from_utf8_lossy(b).to_string()) {
                 Some(s) => s,
                 None => {
                     self.resolve_path(ctx.file, line, src);
@@ -1999,8 +2094,44 @@ impl<'a> Gen<'a> {
                 continue;
             }
             self.w("#[\n");
+            // Kopf der Include-Datei gilt für den eingebundenen Abschnitt: `lang:` für
+            // Silbentrennung und Filter, `numbering:` für die Überschriften darin.
+            if let Some(l) = &file.front.lang {
+                self.w(&format!("#set std.text(lang: {});\n", quote(l)));
+            }
+            if let Some(n) = &file.front.numbering {
+                self.w(&format!("#set std.heading(numbering: {});\n", quote(n)));
+            }
             for r in &file.rules {
-                self.element_rule(&file, r, None);
+                if !matches!(r.selector, Selector::Page(_)) {
+                    self.element_rule(&file, r, None);
+                }
+            }
+            // `@page` aus einer Include-Datei: Set-Regeln erreichen von einem `#[…]`-
+            // Block aus keine Seite – deshalb auf die umgebende Ebene heben (wie
+            // Kopf-/Fußzeilen). Sie gelten dann für das ganze Dokument.
+            let page_rules: Vec<(Rule, String)> = file
+                .rules
+                .iter()
+                .filter(|r| matches!(r.selector, Selector::Page(_)))
+                .map(|r| (r.clone(), file.path.clone()))
+                .collect();
+            if !page_rules.is_empty() {
+                let (code, marks) = self.capture(|g| {
+                    g.page_rules(&page_rules);
+                });
+                if !code.is_empty() {
+                    match self.hoists.last_mut() {
+                        Some(buf) => buf.push(Hoisted { code, marks }),
+                        None => {
+                            let base = self.out.len();
+                            self.out.push_str(&code);
+                            for (off, pfad, line) in marks {
+                                self.marks.push((base + off, pfad, line));
+                            }
+                        }
+                    }
+                }
             }
             // `#[…]` kapselt Seiten-Einstellungen: Kopf-/Fußzeilen darin werden gehoistet.
             let ictx = Ctx { file: &file, comp: None, pre_line: false, in_flex: false, in_container: true, ..*ctx };
