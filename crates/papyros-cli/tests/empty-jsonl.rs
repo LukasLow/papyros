@@ -19,6 +19,10 @@ fn arbeitsordner(name: &str) -> PathBuf {
 fn kopiere(von: &Path, nach: &Path) {
     std::fs::create_dir_all(nach).expect("Ordner anlegen");
     for eintrag in std::fs::read_dir(von).expect("Projekt lesen").flatten() {
+        // Alte Build-Ausgaben des Beispiels nicht mitkopieren, sonst zählen sie mit.
+        if eintrag.file_name() == ".out" {
+            continue;
+        }
         let ziel = nach.join(eintrag.file_name());
         if eintrag.path().is_dir() {
             kopiere(&eintrag.path(), &ziel);

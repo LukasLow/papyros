@@ -1,0 +1,9 @@
+# Container-Umgebung für agentkit conix – identisch zu conix.toml halten.
+[conix]
+packages = ["rustup", "gcc", "pkg-config", "poppler-utils", "wasm-bindgen-cli", "binaryen", "nodejs"]
+setup = '''
+rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+rustup default stable
+'''
+path = ["/root/.cargo/bin"]
+ports = ["4242:4242"]
