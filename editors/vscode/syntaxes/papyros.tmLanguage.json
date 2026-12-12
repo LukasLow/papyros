@@ -479,6 +479,104 @@
     "expr": {
       "patterns": [
         {
+          "name": "meta.string.interpolated.papyros",
+          "begin": "(?i)\\b(f)(\")",
+          "end": "\"",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.string.papyros"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.papyros"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.papyros"
+            }
+          },
+          "contentName": "string.quoted.double.papyros",
+          "patterns": [
+            {
+              "name": "constant.character.escape.papyros",
+              "match": "\\\\."
+            },
+            {
+              "name": "constant.character.escape.papyros",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.papyros",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.begin.papyros"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.end.papyros"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#expr"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "meta.string.interpolated.papyros",
+          "begin": "(?i)\\b(f)(')",
+          "end": "'",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.string.papyros"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.papyros"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.papyros"
+            }
+          },
+          "contentName": "string.quoted.single.papyros",
+          "patterns": [
+            {
+              "name": "constant.character.escape.papyros",
+              "match": "\\\\."
+            },
+            {
+              "name": "constant.character.escape.papyros",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.papyros",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.begin.papyros"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.end.papyros"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#expr"
+                }
+              ]
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.papyros",
           "begin": "\"",
           "end": "\"",
@@ -528,7 +626,11 @@
         },
         {
           "name": "constant.language.papyros",
-          "match": "\\b(?:true|false|null|none|undefined|nil)\\b"
+          "match": "\\b(?:True|False|None|true|false|none|null)\\b"
+        },
+        {
+          "name": "keyword.control.flow.papyros",
+          "match": "\\b(?:if|else|for|lambda)\\b"
         },
         {
           "name": "keyword.operator.word.papyros",
@@ -536,7 +638,7 @@
         },
         {
           "name": "support.variable.papyros",
-          "match": "(?<![.\\p{L}\\p{N}_-])(?:meta|data|today|page|pages|calc)(?![\\p{L}\\p{N}_-])"
+          "match": "(?<![.\\p{L}\\p{N}_-])(?:meta|data|today|page|pages|calc|pi|slots)(?![\\p{L}\\p{N}_-])"
         },
         {
           "name": "entity.name.function.papyros",
@@ -548,7 +650,7 @@
         },
         {
           "name": "keyword.operator.papyros",
-          "match": "=>|===?|!==?|<=|>=|&&|\\|\\||[-+*/<>=!?:]"
+          "match": "==|!=|<=|>=|\\*\\*|//|[-+*/%<>=!|:]"
         },
         {
           "begin": "\\{",
