@@ -291,6 +291,8 @@ impl Loader<'_> {
                 // `use:`-Kette auffallen (nicht nur solche im selben Kopf).
                 self.names.insert(key, path.to_string());
                 self.resolve_uses(&file);
+                // `<Include>` darf auch innerhalb einer Komponente stehen.
+                self.collect_includes(&file);
                 self.components.push(Component { name, file });
             }
             "css" => {
