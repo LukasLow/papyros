@@ -1,10 +1,13 @@
 ---
 # Positionstabelle für Rechnungen & Angebote mit automatischer Netto-/MwSt-/Brutto-Berechnung.
-# items: [{ text, qty/menge, unit/einheit?, price/preis }]
+# items: [{ text|description|beschreibung|name|title, qty/menge, unit/einheit?, price/preis }]
+# Alle Beträge werden cent-genau kaufmännisch gerundet (§ 14 UStG): das Netto ist die Summe
+# der gerundeten Positionen, die MwSt wird auf das gerundete Netto berechnet.
 props:
   items: list
   vat: number = 19
   small_business: bool = false
+  currency: string = "EUR"
   lang: string?
 ---
 <typst>
@@ -13,9 +16,17 @@ props:
 #let __qty(p) = __pp_num(if "qty" in p { p.qty } else if "menge" in p { p.menge } else { 1 })
 #let __price(p) = __pp_num(if "price" in p { p.price } else if "preis" in p { p.preis } else { 0 })
 #let __unit(p) = if "unit" in p and p.unit != none { p.unit } else if "einheit" in p and p.einheit != none { p.einheit } else { "" }
-#let __net = __rows.fold(0.0, (s, p) => s + __qty(p) * __price(p))
-#let __tax = if small_business { 0.0 } else { __net * vat / 100.0 }
+#let __desc(p) = if "text" in p and p.text != none { p.text } else if "description" in p and p.description != none { p.description } else if "beschreibung" in p and p.beschreibung != none { p.beschreibung } else if "name" in p and p.name != none { p.name } else if "title" in p and p.title != none { p.title } else { "" }
+// Kaufmännisch runden: genau ein halber Cent geht von der Null weg (half away from zero)
+#let __round_half(x) = if x < 0 { -std.calc.floor(-x + 0.5) } else { std.calc.floor(x + 0.5) }
+#let __cent(x) = __round_half(__pp_num(x) * 100) / 100
+#let __totals = __rows.map(p => __cent(__qty(p) * __price(p)))
+#let __net = __cent(__totals.fold(0.0, (s, t) => s + t))
+#let __tax = if small_business { 0.0 } else { __cent(__net * vat / 100.0) }
 #let __gross = __net + __tax
+// MwSt-Satz ohne überflüssige Nachkommastellen: 19 → "19", 8.1 → "8,1"
+#let __vat_digits(n) = if std.calc.abs(n - std.calc.round(n)) < 0.0001 { 0 } else if std.calc.abs(n * 10 - std.calc.round(n * 10)) < 0.0001 { 1 } else { 2 }
+#let __vat_txt = __pp_f_num(vat, __vat_digits(__pp_num(vat)))
 
 #std.table(
   columns: (auto, 1fr, auto, auto, auto),
@@ -31,10 +42,10 @@ props:
   ),
   ..__rows.enumerate().map(((i, p)) => (
     std.str(i + 1),
-    p.text,
+    __desc(p),
     __pp_f_num(__qty(p)) + (if __unit(p) != "" { "\u{a0}" + __unit(p) } else { "" }),
-    __pp_f_eur(__price(p)),
-    __pp_f_eur(__qty(p) * __price(p)),
+    __pp_f_currency(__price(p), currency),
+    __pp_f_currency(__totals.at(i), currency),
   )).flatten(),
 )
 #std.v(3mm)
@@ -43,14 +54,18 @@ props:
   column-gutter: 8mm,
   row-gutter: 2mm,
   align: (std.right, std.right),
-  if __is_en { "Subtotal" } else { "Zwischensumme (netto)" }, __pp_f_eur(__net),
+  if __is_en { "Subtotal" } else { "Zwischensumme (netto)" }, __pp_f_currency(__net, currency),
   ..if small_business { () } else {
-    (if __is_en { "VAT " + std.str(vat) + " %" } else { "zzgl. " + std.str(vat) + " % MwSt." }, __pp_f_eur(__tax))
+    (if __is_en { "VAT " + __vat_txt + "\u{a0}%" } else { "zzgl. " + __vat_txt + "\u{a0}% MwSt." }, __pp_f_currency(__tax, currency))
   },
-  std.strong(if __is_en { "Total" } else { "Gesamtbetrag" }), std.strong(__pp_f_eur(__gross)),
+  std.strong(if __is_en { "Total" } else { "Gesamtbetrag" }), std.strong(__pp_f_currency(__gross, currency)),
 ))
 #if small_business {
   std.v(3mm)
-  std.text(size: 8.5pt, fill: __pp_color("muted", "#6b7280"))[Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.]
+  std.text(size: 8.5pt, fill: __pp_color("muted", "#6b7280"), if __is_en {
+    "In accordance with § 19 UStG (German small business regulation) no VAT is charged."
+  } else {
+    "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."
+  })
 }
 </typst>

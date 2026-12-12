@@ -26,7 +26,7 @@ props:
   paper: "a4",
   margin: (left: 25mm, right: 20mm, top: 20mm, bottom: 25mm),
   footer: context {
-    set std.text(size: 7.5pt, fill: std.rgb("#6b7280"))
+    set std.text(size: 7.5pt, fill: __pp_color("muted", "#6b7280"))
     let total = std.counter(std.page).final().first()
     let f = __pp_slot(__slots, "footer")
     if f != none { f }
