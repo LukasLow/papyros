@@ -59,6 +59,9 @@ pub enum Item {
     Raw { code: String, line: usize },
     /// `<svg …>…</svg>` (vollständiger Quelltext) oder `<svg src="datei.svg"/>` (leer)
     Svg { source: String, attrs: Vec<Attr>, line: usize },
+    /// Stelle der automatischen Bibliografie. Das Codegen hängt diesen Knoten ans
+    /// Ende des Dokumentinhalts und setzt dort den `#std.bibliography(…)`-Aufruf ein.
+    BibPlatzhalter,
 }
 
 #[derive(Debug, Clone)]

@@ -132,6 +132,14 @@ impl<'a> Gen<'a> {
                 self.mark(ctx.file, *line);
                 self.svg_styled(ctx, source, attrs, *line, block, styled);
             }
+            Item::BibPlatzhalter => {
+                // Marke statt Text: die Stelle wandert mit dem Puffer mit (Captures,
+                // Hoisting) und wird erst am Ende durch den Aufruf ersetzt.
+                self.marks.push((self.out.len(), BIB_MARKE.to_string(), 1));
+                if block {
+                    self.w("\n");
+                }
+            }
             Item::Raw { code, line } => {
                 self.mark(ctx.file, *line);
                 self.w(code);

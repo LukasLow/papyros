@@ -35,9 +35,10 @@ const PRELUDE: &str = include_str!("../prelude.typ");
 
 pub const BUILTIN_ELEMENTS: &[&str] = &["cmp", "slot", "br", "hr", "Include", "Header", "Footer"];
 
-/// Platzhalter im erzeugten Typst-Code für die automatische Bibliografie; wird
-/// nach dem Durchlauf durch den echten Aufruf (oder nichts) ersetzt.
-const BIB_PLATZHALTER: &str = "\u{0}__pp_bib_platzhalter__\u{0}";
+/// Marke in `Gen::marks` für die Stelle der automatischen Bibliografie. Sie steht
+/// nie im erzeugten Code; Marks wandern durch Captures und Hoisting mit, deshalb
+/// bleibt die Stelle auch in einer Layout-Variante richtig.
+const BIB_MARKE: &str = "$pp_bibliografie";
 
 pub struct Generated {
     pub code: String,

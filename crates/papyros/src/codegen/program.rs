@@ -195,18 +195,31 @@ impl<'a> Gen<'a> {
                 bib = "\n#std.bibliography(__pp_bib, style: __pp_cite_style)\n".to_string();
             }
         }
-        // Platzhalter ersetzen; ein Platzhalter in nie gerendertem Code wird
-        // entfernt, statt im Typst-Quelltext zu landen.
+        self.hoist_close(hoisted);
+        self.bib_einsetzen(bib);
+    }
+
+    /// Bibliografie an den gemerkten Stellen einsetzen: die erste bekommt den
+    /// Aufruf, weitere (mehrere Layout-Varianten) bleiben leer. Wurde der Platzhalter
+    /// nie gerendert (`display: none`, toter Zweig), hängt der Aufruf am Ende.
+    fn bib_einsetzen(&mut self, bib: String) {
+        let mut stellen: Vec<usize> = self.marks.iter().filter(|m| m.1 == BIB_MARKE).map(|m| m.0).collect();
+        self.marks.retain(|m| m.1 != BIB_MARKE);
+        stellen.sort_unstable();
+        let erste = stellen.first().copied();
         let mut ersatz = bib;
-        while let Some(pos) = self.out.find(BIB_PLATZHALTER) {
-            let ende = pos + BIB_PLATZHALTER.len();
-            let text = std::mem::take(&mut ersatz);
-            self.out.replace_range(pos..ende, &text);
+        for pos in stellen.into_iter().rev() {
+            let text = if Some(pos) == erste { std::mem::take(&mut ersatz) } else { String::new() };
+            self.out.insert_str(pos, &text);
+            // Marks hinter der Einfügestelle verschieben sich mit.
+            let delta = text.len() as isize;
+            for m in self.marks.iter_mut().filter(|m| m.0 >= pos) {
+                m.0 = (m.0 as isize + delta) as usize;
+            }
         }
         if !ersatz.is_empty() {
             self.w(&ersatz);
         }
-        self.hoist_close(hoisted);
     }
     /// Platzhalter für die automatische Bibliografie ans Ende des Dokumentinhalts
     /// hängen – und zwar innerhalb der letzten umschließenden Komponente
@@ -221,7 +234,7 @@ impl<'a> Gen<'a> {
             self.bib_platzhalter(&mut el.children);
             return;
         }
-        blocks.push(Block::Item(Box::new(Item::Raw { code: BIB_PLATZHALTER.to_string(), line: 0 })));
+        blocks.push(Block::Item(Box::new(Item::BibPlatzhalter)));
     }
     /// Rendert die Komponente ihren Inhalt an genau dieser Stelle (`<slot/>` oder
     /// `#__body` auf oberster Ebene)? Nur dann darf die Bibliografie hinein.
