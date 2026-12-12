@@ -9,7 +9,7 @@ use akku::json::Value as Json;
 
 use crate::ast::{Align, AttrValue, Block, Element, Inline, Item};
 use crate::compiler::{Component, PrsFile, Unit, join, norm_key};
-use crate::css::{self, Display, Rule, Selector, Styled, Wrapper};
+use crate::css::{self, Display, Position, Rule, Selector, Styled, Wrapper};
 use crate::diag::{Diagnostic, suggest};
 use crate::expr::{quote, translate};
 use crate::front::{self, Prop, Ty};
@@ -101,6 +101,16 @@ enum SkipFirst {
     Dynamisch(String),
 }
 
+/// Klassen eines Elements, die erst zur Laufzeit feststehen (`class={ausdruck}`).
+struct DynClass {
+    /// Typst-Ausdruck, der die Klassennamen liefert.
+    expr: String,
+    /// Geltende Klassenregeln in Kaskaden-Reihenfolge (global → Dokument → Datei).
+    rules: Vec<(String, Styled)>,
+    /// Nachfahren-Regeln (`.klasse element`) in Kaskaden-Reihenfolge.
+    elements: Vec<(String, String, Vec<css::Decl>, String)>,
+}
+
 /// `#set std.page(…)`-Zeile, die erst auf Dokument- bzw. Komponentenebene eingesetzt wird.
 struct Hoisted {
     code: String,
@@ -131,11 +141,28 @@ pub fn generate(input: Input) -> Result<Generated, Vec<Diagnostic>> {
         hoists: vec![],
     };
     g.program(input.data, input.today);
+    // Dynamische Klassen erzeugen den Elementkörper je Layout-Variante – identische
+    // Meldungen aus diesen Varianten sind dieselbe Meldung.
+    dedupe(&mut g.errors);
+    dedupe(&mut g.warnings);
     if g.errors.is_empty() {
         Ok(Generated { code: g.out, marks: g.marks, warnings: g.warnings })
     } else {
         Err(g.errors)
     }
+}
+
+/// Gleiche Meldungen (Datei, Zeile, Text) nur einmal behalten.
+fn dedupe(list: &mut Vec<Diagnostic>) {
+    let mut seen: Vec<(Option<String>, Option<usize>, String)> = vec![];
+    list.retain(|d| {
+        let key = (d.file.clone(), d.line, d.message.clone());
+        if seen.contains(&key) {
+            return false;
+        }
+        seen.push(key);
+        true
+    });
 }
 
 /// Text für Typst-Markup escapen.
@@ -221,6 +248,137 @@ fn args(list: &[(String, String)]) -> String {
         }
     }
     seen.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join(", ")
+}
+
+/// Box-Argumente eines Styles: `above`/`below` gelten nur für Blöcke, `clip` auch für
+/// ein Hintergrundbild (sonst ragt es über den Rahmen).
+fn box_dict(st: &Styled, is_block: bool) -> Vec<(String, String)> {
+    let mut b = st.block.clone();
+    if let Some(w) = &st.width {
+        b.push(("width".into(), w.clone()));
+    }
+    if let Some(h) = &st.height {
+        b.push(("height".into(), h.clone()));
+    }
+    if st.background_image.is_some() && !b.iter().any(|(k, _)| k == "clip") {
+        b.push(("clip".into(), "true".into()));
+    }
+    if is_block {
+        // Nur gesetzte Ränder wirken – ein fehlendes `margin-bottom` darf die Gegenseite
+        // nicht auf `0` ziehen.
+        if let Some([t, _, bot, _]) = &st.margin {
+            if st.margin_set[0] {
+                b.push(("above".into(), t.clone()));
+            }
+            if st.margin_set[2] {
+                b.push(("below".into(), bot.clone()));
+            }
+        }
+    } else {
+        b.retain(|(k, _)| k != "breakable");
+    }
+    b
+}
+
+/// Seitenränder eines Styles: `(oben, rechts, unten, links)`; nicht gesetzte Seiten sind `0pt`.
+fn margin_sides(st: &Styled) -> (Option<String>, String, Option<String>, String) {
+    match &st.margin {
+        Some([t, r, b, l]) => (
+            st.margin_set[0].then(|| t.clone()),
+            if st.margin_set[1] { r.clone() } else { "0pt".into() },
+            st.margin_set[2].then(|| b.clone()),
+            if st.margin_set[3] { l.clone() } else { "0pt".into() },
+        ),
+        None => (None, "0pt".into(), None, "0pt".into()),
+    }
+}
+
+/// Layout-Wirkung einer Klasse über die Basis legen. Das `style`-Attribut (Basis) hat
+/// Vorrang wie in der Kaskade – gesetzte Basiswerte bleiben also stehen.
+fn merge_layout(base: &Styled, cls: &Styled) -> Styled {
+    let mut s = base.clone();
+    if cls.display_set && !base.display_set {
+        s.display = cls.display.clone();
+        s.display_set = true;
+    }
+    if base.grid_columns.is_none() && cls.grid_columns.is_some() {
+        s.grid_columns = cls.grid_columns.clone();
+    }
+    if base.row_gap.is_none() && cls.row_gap.is_some() {
+        s.row_gap = cls.row_gap.clone();
+    }
+    if base.col_gap.is_none() && cls.col_gap.is_some() {
+        s.col_gap = cls.col_gap.clone();
+    }
+    if base.justify.is_none() && cls.justify.is_some() {
+        s.justify = cls.justify.clone();
+    }
+    if base.align_items.is_none() && cls.align_items.is_some() {
+        s.align_items = cls.align_items.clone();
+    }
+    s.flex_column |= cls.flex_column;
+    s.flex_wrap |= cls.flex_wrap;
+    s.pre_line |= cls.pre_line;
+    if base.columns.is_none() && cls.columns.is_some() {
+        s.columns = cls.columns.clone();
+    }
+    if base.break_before.is_none() && cls.break_before.is_some() {
+        s.break_before = cls.break_before.clone();
+    }
+    if base.break_after.is_none() && cls.break_after.is_some() {
+        s.break_after = cls.break_after.clone();
+    }
+    if base.max_width.is_none() && cls.max_width.is_some() {
+        s.max_width = cls.max_width.clone();
+    }
+    if base.max_height.is_none() && cls.max_height.is_some() {
+        s.max_height = cls.max_height.clone();
+    }
+    s
+}
+
+/// Wirken zwei Styles gleich aufs Layout? Dann genügt eine Variante im erzeugten Code.
+fn same_layout(a: &Styled, b: &Styled) -> bool {
+    a.display == b.display
+        && a.grid_columns == b.grid_columns
+        && a.row_gap == b.row_gap
+        && a.col_gap == b.col_gap
+        && a.justify == b.justify
+        && a.align_items == b.align_items
+        && a.flex_column == b.flex_column
+        && a.flex_wrap == b.flex_wrap
+        && a.pre_line == b.pre_line
+        && a.columns == b.columns
+        && a.break_before == b.break_before
+        && a.break_after == b.break_after
+        && a.max_width == b.max_width
+        && a.max_height == b.max_height
+}
+
+/// Layout-Varianten eines Elements: je dynamischer Klasse mit eigener Layout-Wirkung eine,
+/// in umgekehrter Kaskaden-Reihenfolge (die zuletzt passende Klasse gewinnt), die Basis zuletzt.
+fn layout_variants(s: &Styled, dyn_class: Option<&DynClass>) -> Vec<(Option<String>, Styled)> {
+    let mut out: Vec<(Option<String>, Styled)> = vec![];
+    if let Some(dy) = dyn_class {
+        for (name, st) in dy.rules.iter().rev() {
+            let st = merge_layout(s, st);
+            if same_layout(&st, s) || out.iter().any(|(_, v)| same_layout(v, &st)) {
+                continue;
+            }
+            out.push((Some(name.clone()), st));
+        }
+    }
+    out.push((None, s.clone()));
+    out
+}
+
+/// Code samt Marks an einen Puffer anhängen (Marks bleiben relativ zum Puffer).
+fn push_captured(buf: &mut String, marks: &mut Vec<(usize, String, usize)>, code: &str, src: &[(usize, String, usize)]) {
+    let base = buf.len();
+    buf.push_str(code);
+    for (off, file, line) in src {
+        marks.push((base + off, file.clone(), *line));
+    }
 }
 
 /// Typst-Name für einen Zitierstil. Groß-/Kleinschreibung ist egal (`APA` = `apa`),
@@ -416,6 +574,24 @@ impl<'a> Gen<'a> {
         if let Some(a) = &entry.front.author {
             doc_args.push(format!("author: {}", quote(a)));
         }
+        // Beschreibung, Schlüsselwörter und Datum landen als PDF-Metadaten im Dokument.
+        if let Some(d) = &entry.front.description {
+            doc_args.push(format!("description: {}", quote(d)));
+        }
+        if !entry.front.keywords.is_empty() {
+            let list: Vec<String> = entry.front.keywords.iter().map(|k| quote(k)).collect();
+            doc_args.push(format!("keywords: ({},)", list.join(", ")));
+        }
+        if let Some(d) = &entry.front.date {
+            match crate::value::parse_date(d) {
+                Some((y, m, day)) => doc_args.push(format!("date: std.datetime(year: {y}, month: {m}, day: {day})")),
+                None => self.errors.push(
+                    Diagnostic::error(format!("`date: {d}` ist kein Datum (erwartet JJJJ-MM-TT)"))
+                        .in_file(&entry.path)
+                        .hint("Beispiel: `date: 2026-01-02`"),
+                ),
+            }
+        }
         if !doc_args.is_empty() {
             self.w(&format!("#set std.document({})\n", doc_args.join(", ")));
         }
@@ -594,6 +770,15 @@ impl<'a> Gen<'a> {
         let inner = std::mem::replace(&mut self.out, out);
         let inner_marks = std::mem::replace(&mut self.marks, marks);
         (inner, inner_marks)
+    }
+
+    /// Bereits erzeugten Code mit seinen Marks an der aktuellen Stelle einsetzen.
+    fn splice(&mut self, code: &str, marks: Vec<(usize, String, usize)>) {
+        let base = self.out.len();
+        self.out.push_str(code);
+        for (off, file, line) in marks {
+            self.marks.push((base + off, file, line));
+        }
     }
 
     fn file_for(&self, path: &str) -> Option<std::rc::Rc<PrsFile>> {
@@ -1052,7 +1237,12 @@ impl<'a> Gen<'a> {
                 );
             }
         }
-        for (what, gesetzt) in [("position", styled.position.is_some()), ("background-image", styled.background_image.is_some())] {
+        for (what, gesetzt) in [
+            ("position", styled.position.is_some()),
+            ("background-image", styled.background_image.is_some()),
+            ("max-width/max-height", styled.max_width.is_some() || styled.max_height.is_some()),
+            ("flex-wrap", styled.flex_wrap),
+        ] {
             if gesetzt {
                 self.warnings.push(
                     Diagnostic::warning(format!(
@@ -1797,19 +1987,26 @@ impl<'a> Gen<'a> {
         let lower = el.name.to_ascii_lowercase();
         match lower.as_str() {
             "cmp" => {
-                if let Some(AttrValue::Expr(class_expr)) = el.attr("class").map(|a| &a.value) {
-                    let class_expr = class_expr.clone();
-                    self.w("#");
-                    self.boxed_dynamic_class(ctx, el, &class_expr, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| g.children(ctx, &el.children, inner_block));
-                    self.w(";");
-                    return;
-                }
-                let Some(styled) = self.style_of(ctx, el, pre) else { return };
-                if styled.display == Display::None {
+                // `class={ausdruck}`: die Klassen stehen erst zur Laufzeit fest.
+                let dyn_class = self.dyn_class_attr(ctx, el);
+                let styled = match &dyn_class {
+                    // Bei dynamischen Klassen ist nur das `style`-Attribut statisch bekannt.
+                    Some(_) => match self.inline_style(ctx, el) {
+                        Some(s) => s,
+                        None => return,
+                    },
+                    None => match self.style_of(ctx, el, pre) {
+                        Some(s) => s,
+                        None => return,
+                    },
+                };
+                if dyn_class.is_none() && styled.display == Display::None {
                     return;
                 }
                 self.w("#");
-                self.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| g.children(ctx, &el.children, inner_block));
+                self.boxed(ctx, el, &styled, dyn_class.as_ref(), &|g: &mut Gen, ctx: &Ctx, inner_block: bool| {
+                    g.children(ctx, &el.children, inner_block)
+                });
                 self.w(";");
             }
             "slot" => self.slot(ctx, el),
@@ -1822,7 +2019,7 @@ impl<'a> Gen<'a> {
                 let skip_first = self.skip_first(ctx, el, &lower);
                 // Inhalt in einen eigenen Puffer: er landet ggf. auf Dokumentebene.
                 let (content, marks) = self.capture(|g| {
-                    g.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| {
+                    g.boxed(ctx, el, &styled, None, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| {
                         g.children(ctx, &el.children, inner_block)
                     });
                 });
@@ -1864,20 +2061,15 @@ impl<'a> Gen<'a> {
                     self.unknown_element(ctx, el);
                     return;
                 };
-                let call = |g: &mut Gen, ctx: &Ctx, _: bool| {
-                    g.w("#");
-                    g.component_call(ctx, el, comp);
-                    g.w(";");
-                };
                 // `class={ausdruck}` gilt auch für eigene Komponenten (Klassen zur Laufzeit).
-                if let Some(AttrValue::Expr(class_expr)) = el.attr("class").map(|a| &a.value) {
-                    let class_expr = class_expr.clone();
-                    self.w("#");
-                    self.boxed_dynamic_class(ctx, el, &class_expr, &call);
-                    self.w(";");
-                    return;
-                }
-                let styled = if pre.is_some() {
+                let dyn_class = self.dyn_class_attr(ctx, el);
+                let styled = if dyn_class.is_some() {
+                    // Bei dynamischen Klassen ist nur das `style`-Attribut statisch bekannt.
+                    match self.inline_style(ctx, el) {
+                        Some(s) => Some(s),
+                        None => return,
+                    }
+                } else if pre.is_some() {
                     pre.map(|s| s.clone())
                 } else if el.attr("class").is_some() || el.attr("style").is_some() {
                     match self.element_style(ctx, el) {
@@ -1889,10 +2081,10 @@ impl<'a> Gen<'a> {
                 };
                 match styled {
                     // `display: none` gilt genauso für eigene Komponenten wie für <cmp>.
-                    Some(s) if s.display == Display::None => {}
+                    Some(s) if s.display == Display::None && dyn_class.is_none() => {}
                     Some(styled) => {
                         self.w("#");
-                        self.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, _| {
+                        self.boxed(ctx, el, &styled, dyn_class.as_ref(), &|g: &mut Gen, ctx: &Ctx, _| {
                             g.w("#");
                             g.component_call(ctx, el, comp);
                             g.w(";");
@@ -2001,23 +2193,26 @@ impl<'a> Gen<'a> {
             return;
         }
         // `class={ausdruck}`: Klassen wie bei <cmp> zur Laufzeit mischen
-        if let Some(AttrValue::Expr(class_expr)) = styled_el.attr("class").map(|a| &a.value) {
-            let class_expr = class_expr.clone();
-            self.w("#");
-            self.boxed_dynamic_class(ctx, &styled_el, &class_expr, &|g: &mut Gen, _ctx: &Ctx, _| g.w(&format!("#{img};")));
-            self.w(";");
-            return;
-        }
-        let Some(mut styled) = self.style_of(ctx, &styled_el, pre) else { return };
+        let dyn_class = self.dyn_class_attr(ctx, &styled_el);
+        let mut styled = match &dyn_class {
+            Some(_) => match self.inline_style(ctx, &styled_el) {
+                Some(s) => s,
+                None => return,
+            },
+            None => match self.style_of(ctx, &styled_el, pre) {
+                Some(s) => s,
+                None => return,
+            },
+        };
         // `display: none` gilt auch für <svg>.
-        if styled.display == Display::None {
+        if styled.display == Display::None && dyn_class.is_none() {
             return;
         }
         if styled.display == Display::Default && !block {
             styled.display = Display::Inline;
         }
         self.w("#");
-        self.boxed(ctx, &styled_el, &styled, &|g: &mut Gen, _ctx: &Ctx, _| g.w(&format!("#{img};")));
+        self.boxed(ctx, &styled_el, &styled, dyn_class.as_ref(), &|g: &mut Gen, _ctx: &Ctx, _| g.w(&format!("#{img};")));
         self.w(";");
     }
 
@@ -2193,6 +2388,12 @@ impl<'a> Gen<'a> {
                 }
             }
         }
+        self.style_decls(ctx, el, &mut decls);
+        self.compute(ctx.file, &decls)
+    }
+
+    /// `style="…"` eines Elements als CSS-Deklarationen.
+    fn style_decls(&mut self, ctx: &Ctx, el: &Element, decls: &mut Vec<css::Decl>) {
         if let Some(a) = el.attr("style") {
             match &a.value {
                 AttrValue::Str(s) => {
@@ -2203,138 +2404,157 @@ impl<'a> Gen<'a> {
                 _ => self.err(ctx.file, a.line, "style=\"…\" erwartet CSS als Text"),
             }
         }
+    }
+
+    /// Nur das `style`-Attribut auswerten – bei `class={ausdruck}` ist es die einzige
+    /// statisch bekannte Stilquelle.
+    fn inline_style(&mut self, ctx: &Ctx, el: &Element) -> Option<Styled> {
+        let mut decls = vec![];
+        self.style_decls(ctx, el, &mut decls);
         self.compute(ctx.file, &decls)
     }
 
-    /// `<cmp class="box {expr}">` oder `<cmp class={expr}>`: Klassen zur Laufzeit aus Kaskade mischen.
-    fn boxed_dynamic_class(&mut self, ctx: &Ctx, el: &Element, class_expr: &str, content: &dyn Fn(&mut Gen, &Ctx, bool)) {
-        let expr_code = self.expr(ctx.file, el.line, class_expr);
-        let inline_decls = match el.attr("style").map(|a| &a.value) {
-            Some(AttrValue::Str(s)) => {
-                let mut errs = vec![];
-                let decls = css::parse_decls_checked(s, el.line, &ctx.file.path, &mut errs);
-                self.errors.append(&mut errs);
-                decls
-            }
-            Some(_) => {
-                self.err(ctx.file, el.line, "style=\"…\" erwartet CSS als Text");
-                vec![]
-            }
-            None => vec![],
+    /// `class={ausdruck}`: Klassen und Ausdruck, sonst `None`.
+    fn dyn_class_attr(&mut self, ctx: &Ctx, el: &Element) -> Option<DynClass> {
+        let Some(AttrValue::Expr(class_expr)) = el.attr("class").map(|a| &a.value) else {
+            return None;
         };
-        let inline = self.compute(ctx.file, &inline_decls).unwrap_or_default();
-        let is_block = match inline.display {
-            Display::Inline => false,
-            Display::Block | Display::Grid | Display::Flex => true,
-            _ => el.block,
-        };
-        let inner_ctx = Ctx {
-            pre_line: inline.pre_line || ctx.pre_line,
-            in_container: true,
-            ..*ctx
-        };
+        let class_expr = class_expr.clone();
+        Some(self.dyn_class(ctx, el, &class_expr))
+    }
 
-        // Alle im Scope definierten Klassen in Kaskaden-Reihenfolge (global → lokal) sammeln
-        let mut class_rules: Vec<(String, Styled)> = vec![];
+    /// Alle im Scope gültigen Klassen samt Ausdruck, der die Klassen zur Laufzeit liefert.
+    fn dyn_class(&mut self, ctx: &Ctx, el: &Element, class_expr: &str) -> DynClass {
+        let expr = self.expr(ctx.file, el.line, class_expr);
+        // Kaskaden-Reihenfolge: global (`.css`) → Dokument → Datei.
+        let mut rules: Vec<(String, Styled)> = vec![];
         for (name, decls, path) in self.scoped_classes(ctx) {
             let file = self.file_for(&path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(&path)));
             if let Some(st) = self.compute(&file, &decls) {
-                class_rules.push((name, st));
+                rules.push((name, st));
             }
         }
         for r in &ctx.file.rules {
             if let Selector::Class(name) = &r.selector
                 && let Some(st) = self.compute(ctx.file, &r.decls)
             {
-                class_rules.push((name.clone(), st));
+                rules.push((name.clone(), st));
             }
         }
-
-        let box_dict = |st: &Styled| -> Vec<(String, String)> {
-            let mut b = st.block.clone();
-            if let Some(w) = &st.width {
-                b.push(("width".into(), w.clone()));
+        let mut elements = self.scoped_class_elements(ctx);
+        for r in &ctx.file.rules {
+            if let Selector::ClassElement(c, e) = &r.selector {
+                elements.push((c.clone(), e.clone(), r.decls.clone(), ctx.file.path.clone()));
             }
-            if let Some(h) = &st.height {
-                b.push(("height".into(), h.clone()));
-            }
-            if is_block {
-                if let Some([t, _, bot, _]) = &st.margin {
-                    if st.margin_set[0] {
-                        b.push(("above".into(), t.clone()));
-                    }
-                    if st.margin_set[2] {
-                        b.push(("below".into(), bot.clone()));
-                    }
-                }
-            } else {
-                b.retain(|(k, _)| k != "breakable");
-            }
-            b
-        };
-
-        self.w("{\n");
-        self.w(&format!("let __cls = __pp_str(({expr_code})).split(\" \").filter(s => s != \"\")\n"));
-        self.w("let __t = (:)\nlet __p = (:)\nlet __a = none\nlet __b = (:)\n");
-        for (name, st) in &class_rules {
-            let b = box_dict(st);
-            if st.text.is_empty() && st.par.is_empty() && st.align.is_none() && b.is_empty() {
-                continue;
-            }
-            self.w(&format!("if {} in __cls {{\n", quote(name)));
-            if !st.text.is_empty() {
-                self.w(&format!("  __t += ({})\n", args(&st.text)));
-            }
-            if !st.par.is_empty() {
-                self.w(&format!("  __p += ({})\n", args(&st.par)));
-            }
-            if let Some(a) = &st.align {
-                self.w(&format!("  __a = {}\n", align_kw(a)));
-            }
-            if !b.is_empty() {
-                self.w(&format!("  __b += ({})\n", args(&b)));
-            }
-            self.w("}\n");
         }
-        // Inline-Style überschreibt Klassen
-        if !inline.text.is_empty() {
-            self.w(&format!("__t += ({})\n", args(&inline.text)));
-        }
-        if !inline.par.is_empty() {
-            self.w(&format!("__p += ({})\n", args(&inline.par)));
-        }
-        if let Some(a) = &inline.align {
-            self.w(&format!("__a = {}\n", align_kw(a)));
-        }
-        let inline_b = box_dict(&inline);
-        if !inline_b.is_empty() {
-            self.w(&format!("__b += ({})\n", args(&inline_b)));
-        }
-        self.w("let c = [#set std.text(..__t);#set std.par(..__p);#if __a != none { set std.align(__a) };");
-        content(self, &inner_ctx, is_block);
-        self.w("]\n");
-        if is_block {
-            if !ctx.in_flex {
-                self.w("if __b.len() > 0 and \"width\" not in __b { __b.insert(\"width\", 100%) }\n");
-            }
-            self.w("c = std.block(..__b, c)\n");
-        } else {
-            self.w("if __b.len() > 0 { c = std.box(..__b, c) }\n");
-        }
-        self.w("c\n}");
+        DynClass { expr, rules, elements }
     }
 
     /// Gestylten Container als Typst-Code-Block `{ … }` ausgeben.
-    fn boxed(&mut self, ctx: &Ctx, el: &Element, s: &Styled, content: &dyn Fn(&mut Gen, &Ctx, bool)) {
-        let is_block = match s.display {
+    ///
+    /// Ein Pfad für `class="…"` und `class={ausdruck}`: bei dynamischen Klassen werden
+    /// die Klassen erst zur Laufzeit ausgewertet. Das Layout (`display`, Raster, `columns`,
+    /// `max-width`, Umbruch) wählt die zuletzt passende Klasse, alle übrigen Werte werden
+    /// zur Laufzeit gemischt – das `style`-Attribut gewinnt dabei wie in der Kaskade.
+    fn boxed(
+        &mut self,
+        ctx: &Ctx,
+        el: &Element,
+        s: &Styled,
+        dyn_class: Option<&DynClass>,
+        content: &dyn Fn(&mut Gen, &Ctx, bool),
+    ) {
+        let variants = layout_variants(s, dyn_class);
+        if variants.len() == 1 && variants[0].1.display == Display::None {
+            // `display: none` – das Element verschwindet ganz (auch bei dynamischer Klasse,
+            // dann entscheidet die Bedingung im erzeugten Code).
+            self.w("{}");
+            return;
+        }
+        self.w("{\n");
+        if let Some(dy) = dyn_class {
+            self.w(&format!("let __cls = __pp_str(({})).split(\" \").filter(x => x != \"\")\n", dy.expr));
+        }
+        if variants.len() == 1 {
+            self.boxed_body(ctx, el, s, dyn_class, &variants[0].1, content);
+        } else {
+            let mut parts = vec![];
+            for (cls, layout) in &variants {
+                let (code, marks) = self.capture(|g| g.boxed_body(ctx, el, s, dyn_class, layout, content));
+                parts.push((cls.clone(), code, marks));
+            }
+            // Zur Laufzeit gewinnt die zuletzt passende Klasse; die Basis ist das `else`.
+            let mut chain = String::new();
+            let mut marks = vec![];
+            for (i, (cls, code, mk)) in parts.iter().enumerate() {
+                let head = match cls {
+                    Some(c) if i == 0 => format!("if {} in __cls {{", quote(c)),
+                    Some(c) => format!(" else if {} in __cls {{", quote(c)),
+                    None => " else {".to_string(),
+                };
+                push_captured(&mut chain, &mut marks, &head, &[]);
+                push_captured(&mut chain, &mut marks, code, mk);
+                chain.push('}');
+            }
+            self.splice(&format!("{chain}\n"), marks);
+        }
+        self.w("}");
+    }
+
+    /// Körper einer Layout-Variante.
+    ///
+    /// `s` ist das statisch bekannte Styling, `l` die Layout-Variante aus Basis und
+    /// dynamischer Klasse (bei statischen Klassen sind beide gleich).
+    fn boxed_body(
+        &mut self,
+        ctx: &Ctx,
+        el: &Element,
+        s: &Styled,
+        dyn_class: Option<&DynClass>,
+        l: &Styled,
+        content: &dyn Fn(&mut Gen, &Ctx, bool),
+    ) {
+        let is_block = match l.display {
             Display::Inline => false,
             Display::Block | Display::Grid | Display::Flex => true,
             _ => el.block || el.name.eq_ignore_ascii_case("header") || el.name.eq_ignore_ascii_case("footer"),
         };
-        let in_flex = ctx.in_flex || (s.display == Display::Flex && !s.flex_column);
-        let inner_ctx = Ctx { pre_line: s.pre_line || ctx.pre_line, in_flex, in_container: true, ..*ctx };
-        self.w("{\n");
-        match s.display {
+        let in_flex = ctx.in_flex || (l.display == Display::Flex && !l.flex_column);
+        let inner_ctx = Ctx { pre_line: l.pre_line || ctx.pre_line, in_flex, in_container: true, ..*ctx };
+        if l.display == Display::None {
+            // Dynamische Klasse mit `display: none`: dieser Zweig gibt nichts aus
+            // (statisch erkennt `element_markup` das schon vorher).
+            return;
+        }
+        self.warn_flex_wrap(ctx, el, l);
+        if let Some(dy) = dyn_class {
+            self.dyn_values(s, dy, is_block);
+        }
+        match l.display {
+            // `flex-wrap: wrap`: die Zellen fließen als Boxen und brechen am Zeilenende um
+            // (wie inline-Blöcke) – ein Raster mit einer Zeile kann das nicht.
+            Display::Flex if l.flex_wrap && !l.flex_column => {
+                self.w("let cells = (");
+                if self.comps.contains_key(&norm_key(&el.name)) {
+                    self.w("[");
+                    content(self, &inner_ctx, true);
+                    self.w("],");
+                } else {
+                    self.cells(&inner_ctx, &el.children);
+                }
+                self.w(")\n");
+                let gap = l.col_gap.clone().or_else(|| l.row_gap.clone()).unwrap_or_else(|| "0pt".into());
+                self.w("let c = std.block(width: 100%, {\n");
+                match l.justify.as_deref() {
+                    Some("center") => self.w("set std.align(std.center)\n"),
+                    Some("end") => self.w("set std.align(std.right)\n"),
+                    _ => {}
+                }
+                self.w(&format!(
+                    "for (__i, __zelle) in cells.enumerate() {{\n  if __i > 0 {{ std.box(width: {gap}) }}\n  std.box(__zelle)\n}}\n"
+                ));
+                self.w("})\n");
+            }
             Display::Grid | Display::Flex => {
                 // `{@let}` direkt im Container gilt für alle Zellen und kann im
                 // Zellen-Array nicht stehen – deshalb davor hoisten.
@@ -2371,16 +2591,16 @@ impl<'a> Gen<'a> {
                     self.cells(&inner_ctx, &children);
                 }
                 self.w(")\n");
-                let gap_c = s.col_gap.clone().unwrap_or_else(|| "0pt".into());
-                let gap_r = s.row_gap.clone().unwrap_or_else(|| "0pt".into());
-                let align = align_kw(&s.align_items.clone().unwrap_or_else(|| "top".into()));
-                if s.display == Display::Grid {
-                    let cols = s.grid_columns.clone().unwrap_or_else(|| "(1fr,)".into());
+                let gap_c = l.col_gap.clone().unwrap_or_else(|| "0pt".into());
+                let gap_r = l.row_gap.clone().unwrap_or_else(|| "0pt".into());
+                let align = align_kw(&l.align_items.clone().unwrap_or_else(|| "top".into()));
+                if l.display == Display::Grid {
+                    let cols = l.grid_columns.clone().unwrap_or_else(|| "(1fr,)".into());
                     self.w(&format!(
                         "let c = std.grid(columns: {cols}, column-gutter: {gap_c}, row-gutter: {gap_r}, align: {align}, ..cells)\n"
                     ));
-                } else if s.flex_column {
-                    let map = match s.align_items.as_deref() {
+                } else if l.flex_column {
+                    let map = match l.align_items.as_deref() {
                         Some("horizon") => ".map(x => std.align(std.center, x))",
                         Some("bottom") => ".map(x => std.align(std.right, x))",
                         _ => "",
@@ -2393,7 +2613,7 @@ impl<'a> Gen<'a> {
                     // doppelte Abstände und am Rand einen sichtbaren Gutter. Die Gutter
                     // bekommen dafür einen Wert je Spalte (0pt an den dehnbaren Spalten).
                     let n = "cells.len()";
-                    let (cols, cells, gutters) = match s.justify.as_deref() {
+                    let (cols, cells, gutters) = match l.justify.as_deref() {
                         // rechtsbündig: dehnbare Spalte links
                         Some("end") => (
                             format!("(1fr,) + (auto,) * {n}"),
@@ -2432,19 +2652,25 @@ impl<'a> Gen<'a> {
 
         // Textstile und Klassen-Nachfahren-Regeln
         let mut sets = String::new();
-        if !s.text.is_empty() {
-            sets.push_str(&format!("#set std.text({});", args(&s.text)));
+        let mut classes: Vec<String> = vec![];
+        if dyn_class.is_some() {
+            // Text-/Absatzwerte stehen bei dynamischen Klassen in `__t`/`__p`.
+            sets.push_str("#set std.text(..__t);#set std.par(..__p);");
+        } else {
+            if !s.text.is_empty() {
+                sets.push_str(&format!("#set std.text({});", args(&s.text)));
+            }
+            if !s.par.is_empty() {
+                sets.push_str(&format!("#set std.par({});", args(&s.par)));
+            }
+            if let Some(a) = &s.align {
+                sets.push_str(&format!("#set std.align({});", align_kw(a)));
+            } else if s.center_block {
+                sets.push_str("#set std.align(std.start);");
+            }
+            classes = el.attr_str("class").map(|c| c.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
         }
-        if !s.par.is_empty() {
-            sets.push_str(&format!("#set std.par({});", args(&s.par)));
-        }
-        if let Some(a) = &s.align {
-            sets.push_str(&format!("#set std.align({});", align_kw(a)));
-        } else if s.center_block {
-            sets.push_str("#set std.align(std.start);");
-        }
-        let classes: Vec<String> = el.attr_str("class").map(|c| c.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
-        let fremde_elemente = self.scoped_class_elements(ctx);
+        let fremde_elemente = if classes.is_empty() { vec![] } else { self.scoped_class_elements(ctx) };
         let has_desc = classes.iter().any(|c| {
             fremde_elemente.iter().any(|(gc, ..)| gc == c)
                 || ctx.file.rules.iter().any(|r| matches!(&r.selector, Selector::ClassElement(rc, _) if rc == c))
@@ -2470,124 +2696,274 @@ impl<'a> Gen<'a> {
             }
             self.w("#c]\n");
         }
+        if let Some(dy) = dyn_class {
+            // `text-align` wirkt nur als `align` um den Inhalt: ein `#set` in einem `if`
+            // erreicht den Inhalt nicht.
+            self.w("if __a != none { c = std.align(__a, c) }\n");
+            if s.center_block {
+                self.w("if __a == none { c = std.align(std.center, c) }\n");
+            }
+            // Klassen-Element-Regeln (`.karte h2`) gelten nur, wenn die Klasse gesetzt ist.
+            let mut gesehen: Vec<&str> = vec![];
+            for (cls, _, _, _) in &dy.elements {
+                if gesehen.contains(&cls.as_str()) {
+                    continue;
+                }
+                gesehen.push(cls);
+                self.w(&format!("if {} in __cls {{ c = [", quote(cls)));
+                for (c, e, decls, path) in dy.elements.iter().filter(|(c, ..)| c == cls) {
+                    let rule = Rule { selector: Selector::ClassElement(c.clone(), e.clone()), decls: decls.clone(), line: 0 };
+                    let file = self.file_for(path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(path)));
+                    self.w("\n");
+                    self.element_rule(&file, &rule, Some(cls));
+                }
+                self.w("#c] }\n");
+            }
+        }
         let is_transform = |w: &Wrapper| matches!(w, Wrapper::Rotate(_) | Wrapper::Scale(_));
+        if let Some(dy) = dyn_class {
+            for (name, st) in &dy.rules {
+                for wr in st.wrappers.iter().filter(|w| !is_transform(w)) {
+                    self.w(&format!("if {} in __cls {{ c = {} }}\n", quote(name), wrap_expr(wr, "c")));
+                }
+            }
+        }
         for wr in s.wrappers.iter().filter(|w| !is_transform(w)) {
             self.w(&format!("c = {}\n", wrap_expr(wr, "c")));
         }
-        if let Some((n, gap)) = &s.columns {
+        if let Some((n, gap)) = &l.columns {
             let gap = gap.as_ref().map(|g| format!(", gutter: {g}")).unwrap_or_default();
             self.w(&format!("c = std.columns({n}{gap}, c)\n"));
         }
 
         // Box
-        let mut box_args = s.block.clone();
-        if let Some(w) = &s.width {
-            box_args.push(("width".into(), w.clone()));
-        }
-        if let Some(h) = &s.height {
-            box_args.push(("height".into(), h.clone()));
-        }
-        // Nur gesetzte Ränder wirken – ein fehlendes `margin-bottom` darf die Gegenseite
-        // nicht auf `0` ziehen.
-        let (mt, mr, mb, ml) = match &s.margin {
-            Some([t, r, b, l]) => (
-                s.margin_set[0].then(|| t.clone()),
-                if s.margin_set[1] { r.clone() } else { "0pt".into() },
-                s.margin_set[2].then(|| b.clone()),
-                if s.margin_set[3] { l.clone() } else { "0pt".into() },
-            ),
-            None => (None, "0pt".into(), None, "0pt".into()),
-        };
-        if is_block {
-            if let Some(t) = &mt {
-                box_args.push(("above".into(), t.clone()));
+        if let Some(dy) = dyn_class {
+            // Typst nimmt die Box-Werte als Dict: Klassen zuerst, `style` zuletzt.
+            if is_block {
+                // Wie in CSS füllen gestylte Blöcke die Breite (außer frei platziert,
+                // zentriert oder in einer flex-Zeile).
+                if !ctx.in_flex && s.position.is_none() && !s.center_block {
+                    self.w("if __b.len() > 0 and \"width\" not in __b { __b = __b + (width: 100%) }\n");
+                }
+                self.w("if __b.len() > 0 { c = std.block(..__b, c) }");
+                if !el.children.is_empty() {
+                    // Leere Elemente nicht in einen Block packen: hinter `pagebreak(weak: true)`
+                    // entstünde daraus eine leere Folgeseite.
+                    self.w(" else { c = std.block(c) }");
+                }
+                self.w("\n");
+            } else {
+                self.w("if __b.len() > 0 { c = std.box(..__b, c) }\n");
             }
-            if let Some(b) = &mb {
-                box_args.push(("below".into(), b.clone()));
+            for (name, st) in &dy.rules {
+                if st.background_image.is_some() {
+                    let b = box_dict(st, is_block);
+                    self.w(&format!("if {} in __cls {{\n", quote(name)));
+                    self.background(st, &b);
+                    self.w("}\n");
+                }
+            }
+            for (name, st) in &dy.rules {
+                let (_, mr, _, ml) = margin_sides(st);
+                if is_block && (mr != "0pt" || ml != "0pt") {
+                    self.w(&format!("if {} in __cls {{ c = std.pad(left: {ml}, right: {mr}, c) }}\n", quote(name)));
+                }
+            }
+            for (name, st) in &dy.rules {
+                if let Some(pos) = &st.position {
+                    self.w(&format!("if {} in __cls {{\n", quote(name)));
+                    self.place(ctx, el, pos);
+                    self.w("}\n");
+                }
             }
         } else {
-            box_args.retain(|(k, _)| k != "breakable");
+            let mut box_args = box_dict(s, is_block);
+            if s.background_image.is_some() {
+                self.background(s, &box_args);
+            }
+            // Wie in CSS: gestylte Blöcke füllen die Breite (außer frei platziert, zentriert oder in einer flex-Zeile);
+            // ungestylte Wrapper bleiben auto, damit auto-Spalten im Grid Nachbar-fr-Spalten nicht verdrängen.
+            let fill_width = !box_args.is_empty() || s.background_image.is_some() || s.align.is_some();
+            if is_block && fill_width && s.width.is_none() && s.position.is_none() && !s.center_block && !ctx.in_flex {
+                box_args.push(("width".into(), "100%".into()));
+            }
+            if !box_args.is_empty() {
+                let f = if is_block { "std.block" } else { "std.box" };
+                self.w(&format!("c = {f}({}, c)\n", args(&box_args)));
+            } else if is_block && !el.children.is_empty() {
+                self.w("c = std.block(c)\n");
+            }
+            let (_, mr, _, ml) = margin_sides(s);
+            if is_block && (mr != "0pt" || ml != "0pt") {
+                self.w(&format!("c = std.pad(left: {ml}, right: {mr}, c)\n"));
+            }
         }
-        if let Some((src, fit)) = &s.background_image {
-            let inset = box_args.iter().find(|(k, _)| k == "inset").map(|(_, v)| v.clone());
-            let (it, ir, ib, il) = inset_sides(inset.as_deref());
-            let height = if s.height.is_some() { format!("100% + {it} + {ib}") } else { "auto".into() };
-            let fit = if fit == "contain" { "contain" } else { "cover" };
-            box_args.push(("clip".into(), "true".into()));
-            self.w(&format!(
-                "c = {{ std.place(std.top + std.left, dx: -({il}), dy: -({it}), std.image({src}, width: 100% + {il} + {ir}, height: {height}, fit: {})); c }}\n",
-                quote(fit)
-            ));
-        }
-        // Wie in CSS: gestylte Blöcke füllen die Breite (außer frei platziert, zentriert oder in einer flex-Zeile);
-        // ungestylte Wrapper bleiben auto, damit auto-Spalten im Grid Nachbar-fr-Spalten nicht verdrängen.
-        let fill_width = !box_args.is_empty() || s.background_image.is_some() || s.align.is_some();
-        if is_block && fill_width && s.width.is_none() && s.position.is_none() && !s.center_block && !ctx.in_flex {
-            box_args.push(("width".into(), "100%".into()));
-        }
-        if !box_args.is_empty() {
-            let f = if is_block { "std.block" } else { "std.box" };
-            self.w(&format!("c = {f}({}, c)\n", args(&box_args)));
-        } else if is_block && !el.children.is_empty() {
-            // Leere Elemente nicht in einen Block packen: hinter `pagebreak(weak: true)`
-            // (z. B. `<page-break/>`) entstünde daraus eine leere Folgeseite.
-            self.w("c = std.block(c)\n");
-        }
-        if is_block && (mr != "0pt" || ml != "0pt") {
-            self.w(&format!("c = std.pad(left: {ml}, right: {mr}, c)\n"));
+        // `max-width`/`max-height` gibt es in Typst nicht: die Obergrenze wird gegen den
+        // verfügbaren Platz gemessen und erst dann als Breite/Höhe gesetzt.
+        if l.max_width.is_some() || l.max_height.is_some() {
+            if !is_block {
+                self.warnings.push(
+                    Diagnostic::warning("`max-width`/`max-height` bei Inline-Elementen wird nicht unterstützt – nutze ein Block-Element")
+                        .at(&ctx.file.path, el.line),
+                );
+            } else {
+                let mut a = vec![];
+                if let Some(w) = &l.max_width {
+                    if let Some(b) = &l.width {
+                        self.warnings.push(
+                            Diagnostic::warning(format!("`width: {b}` wird von `max-width: {w}` nach unten begrenzt – der kleinere Wert gilt"))
+                                .at(&ctx.file.path, el.line),
+                        );
+                    }
+                    a.push(format!("width: std.calc.min(size.width, {w})"));
+                }
+                if let Some(h) = &l.max_height {
+                    a.push(format!("height: std.calc.min(size.height, {h})"));
+                }
+                if l.block.iter().any(|(k, v)| k == "clip" && v == "true") {
+                    // `overflow: hidden` schneidet auch das ab, was über `max-height` hinausgeht.
+                    a.push("clip: true".into());
+                }
+                self.w(&format!("c = std.layout(size => std.block({}, c))\n", a.join(", ")));
+            }
         }
         for wr in s.wrappers.iter().filter(|w| is_transform(w)) {
             self.w(&format!("c = {}\n", wrap_expr(wr, "c")));
+        }
+        if let Some(dy) = dyn_class {
+            for (name, st) in &dy.rules {
+                for wr in st.wrappers.iter().filter(|w| is_transform(w)) {
+                    self.w(&format!("if {} in __cls {{ c = {} }}\n", quote(name), wrap_expr(wr, "c")));
+                }
+            }
         }
         if s.center_block {
             self.w("c = std.align(std.center, c)\n");
         }
         if let Some(pos) = &s.position {
-            let v = if pos.bottom.is_some() && pos.top.is_none() { "bottom" } else { "top" };
-            let h = if pos.right.is_some() && pos.left.is_none() { "right" } else { "left" };
-            let mut dx = match (&pos.left, &pos.right) {
-                (Some(l), _) => l.clone(),
-                (None, Some(r)) => format!("-({r})"),
-                _ => "0pt".into(),
-            };
-            let mut dy = match (&pos.top, &pos.bottom) {
-                (Some(t), _) => t.clone(),
-                (None, Some(b)) => format!("-({b})"),
-                _ => "0pt".into(),
-            };
-            if pos.fixed {
-                match self.page_margin.clone() {
-                    Some([t, r, b, l]) => {
-                        // `auto` (z. B. bei nur `margin-top`) hat keinen Zahlenwert – dann
-                        // bleibt der Versatz 0, statt `(0pt) - (auto)` zu erzeugen.
-                        let fest = |m: &str| m != "auto";
-                        if h == "left" && fest(&l) {
-                            dx = format!("({dx}) - ({l})");
-                        } else if h == "right" && fest(&r) {
-                            dx = format!("({dx}) + ({r})");
-                        }
-                        if v == "top" && fest(&t) {
-                            dy = format!("({dy}) - ({t})");
-                        } else if v == "bottom" && fest(&b) {
-                            dy = format!("({dy}) + ({b})");
-                        }
-                    }
-                    None => self.warnings.push(
-                        Diagnostic::warning("position: fixed braucht feste Seitenränder in @page { margin: … } – wird wie absolute behandelt")
-                            .at(&ctx.file.path, el.line),
-                    ),
-                }
-            }
-            self.w(&format!("c = std.place({} + {}, dx: {dx}, dy: {dy}, c)\n", align_kw(v), align_kw(h)));
+            self.place(ctx, el, pos);
         }
-        if let Some(b) = &s.break_before {
+        if let Some(b) = &l.break_before {
             self.w(&format!("{}\n", pagebreak(b)));
         }
         self.w("c\n");
-        if let Some(b) = &s.break_after {
+        if let Some(b) = &l.break_after {
             self.w(&format!("{}\n", pagebreak(b)));
         }
-        self.w("}");
+    }
+
+    /// `flex-wrap: wrap` kann `justify-content` nicht verteilen – warnen statt schlucken.
+    fn warn_flex_wrap(&mut self, ctx: &Ctx, el: &Element, l: &Styled) {
+        if !l.flex_wrap || l.display != Display::Flex {
+            return;
+        }
+        if l.flex_column {
+            self.warnings.push(
+                Diagnostic::warning("`flex-wrap: wrap` wirkt nur bei `flex-direction: row` – bei `column` stapeln die Zellen ohnehin")
+                    .at(&ctx.file.path, el.line),
+            );
+        } else if matches!(l.justify.as_deref(), Some("between") | Some("around")) {
+            self.warnings.push(
+                Diagnostic::warning(format!(
+                    "`justify-content: {}` lässt sich mit `flex-wrap: wrap` nicht verteilen – die Zellen brechen links um",
+                    l.justify.clone().unwrap_or_default()
+                ))
+                .at(&ctx.file.path, el.line),
+            );
+        }
+    }
+
+    /// Laufzeitwerte der dynamischen Klassen sammeln: Text (`__t`), Absatz (`__p`),
+    /// Ausrichtung (`__a`) und Box-Argumente (`__b`). Reihenfolge = Kaskade, `style` zuletzt.
+    fn dyn_values(&mut self, s: &Styled, dy: &DynClass, is_block: bool) {
+        self.w("let __t = (:)\nlet __p = (:)\nlet __a = none\nlet __b = (:)\n");
+        for (name, st) in &dy.rules {
+            let b = box_dict(st, is_block);
+            if st.text.is_empty() && st.par.is_empty() && st.align.is_none() && b.is_empty() {
+                continue;
+            }
+            self.w(&format!("if {} in __cls {{\n", quote(name)));
+            if !st.text.is_empty() {
+                self.w(&format!("  __t += ({})\n", args(&st.text)));
+            }
+            if !st.par.is_empty() {
+                self.w(&format!("  __p += ({})\n", args(&st.par)));
+            }
+            if let Some(a) = &st.align {
+                self.w(&format!("  __a = {}\n", align_kw(a)));
+            }
+            if !b.is_empty() {
+                self.w(&format!("  __b += ({})\n", args(&b)));
+            }
+            self.w("}\n");
+        }
+        // Das `style`-Attribut überschreibt Klassen.
+        if !s.text.is_empty() {
+            self.w(&format!("__t += ({})\n", args(&s.text)));
+        }
+        if !s.par.is_empty() {
+            self.w(&format!("__p += ({})\n", args(&s.par)));
+        }
+        if let Some(a) = &s.align {
+            self.w(&format!("__a = {}\n", align_kw(a)));
+        }
+        let b = box_dict(s, is_block);
+        if !b.is_empty() {
+            self.w(&format!("__b += ({})\n", args(&b)));
+        }
+    }
+
+    /// `background: url(…)` hinter den Inhalt legen (`background-size: cover|contain`).
+    fn background(&mut self, st: &Styled, box_args: &[(String, String)]) {
+        let Some((src, fit)) = &st.background_image else { return };
+        let inset = box_args.iter().find(|(k, _)| k == "inset").map(|(_, v)| v.clone());
+        let (it, ir, ib, il) = inset_sides(inset.as_deref());
+        let height = if st.height.is_some() { format!("100% + {it} + {ib}") } else { "auto".into() };
+        let fit = if fit == "contain" { "contain" } else { "cover" };
+        self.w(&format!(
+            "c = {{ std.place(std.top + std.left, dx: -({il}), dy: -({it}), std.image({src}, width: 100% + {il} + {ir}, height: {height}, fit: {})); c }}\n",
+            quote(fit)
+        ));
+    }
+
+    /// `position: absolute|fixed` in `std.place` übersetzen.
+    fn place(&mut self, ctx: &Ctx, el: &Element, pos: &Position) {
+        let v = if pos.bottom.is_some() && pos.top.is_none() { "bottom" } else { "top" };
+        let h = if pos.right.is_some() && pos.left.is_none() { "right" } else { "left" };
+        let mut dx = match (&pos.left, &pos.right) {
+            (Some(l), _) => l.clone(),
+            (None, Some(r)) => format!("-({r})"),
+            _ => "0pt".into(),
+        };
+        let mut dy = match (&pos.top, &pos.bottom) {
+            (Some(t), _) => t.clone(),
+            (None, Some(b)) => format!("-({b})"),
+            _ => "0pt".into(),
+        };
+        if pos.fixed {
+            match self.page_margin.clone() {
+                Some([t, r, b, l]) => {
+                    // `auto` (z. B. bei nur `margin-top`) hat keinen Zahlenwert – dann
+                    // bleibt der Versatz 0, statt `(0pt) - (auto)` zu erzeugen.
+                    let fest = |m: &str| m != "auto";
+                    if h == "left" && fest(&l) {
+                        dx = format!("({dx}) - ({l})");
+                    } else if h == "right" && fest(&r) {
+                        dx = format!("({dx}) + ({r})");
+                    }
+                    if v == "top" && fest(&t) {
+                        dy = format!("({dy}) - ({t})");
+                    } else if v == "bottom" && fest(&b) {
+                        dy = format!("({dy}) + ({b})");
+                    }
+                }
+                None => self.warnings.push(
+                    Diagnostic::warning("position: fixed braucht feste Seitenränder in @page { margin: … } – wird wie absolute behandelt")
+                        .at(&ctx.file.path, el.line),
+                ),
+            }
+        }
+        self.w(&format!("c = std.place({} + {}, dx: {dx}, dy: {dy}, c)\n", align_kw(v), align_kw(h)));
     }
 
     /// Kinder eines Grid/Flex-Containers als Array-Elemente.

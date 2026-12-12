@@ -825,6 +825,11 @@ pub struct Styled {
     pub rowspan: Option<String>,
     pub width: Option<String>,
     pub height: Option<String>,
+    /// `max-width`/`max-height`: Obergrenzen, die erst beim Setzen des Blocks greifen.
+    pub max_width: Option<String>,
+    pub max_height: Option<String>,
+    /// `flex-wrap: wrap` – Zellen einer `flex`-Zeile brechen in weitere Zeilen um.
+    pub flex_wrap: bool,
     /// `@page`-Argumente
     pub page: Vec<(String, String)>,
     pub page_margin: Option<[String; 4]>,
@@ -871,8 +876,9 @@ pub const PROPERTIES: &[&str] = &[
     "text-align", "text-transform", "text-decoration", "text-indent", "hyphens", "white-space", "lang", "background", "background-color",
     "background-image", "background-size", "border", "border-top", "border-right", "border-bottom", "border-left", "border-radius",
     "padding", "padding-top", "padding-right", "padding-bottom", "padding-left", "margin", "margin-top", "margin-right", "margin-bottom",
-    "margin-left", "width", "height", "min-height", "display", "grid-template-columns", "gap", "row-gap", "column-gap", "justify-content",
-    "align-items", "flex-direction", "position", "top", "left", "right", "bottom", "transform", "break-before", "break-after",
+    "margin-left", "width", "height", "min-height", "max-width", "max-height", "display", "grid-template-columns", "gap", "row-gap",
+    "column-gap", "justify-content", "align-items", "flex-direction", "flex-wrap", "position", "top", "left", "right", "bottom", "transform",
+    "break-before", "break-after", "overflow",
     "break-inside", "page-break-before", "page-break-after", "page-break-inside", "columns", "column-count", "grid-column", "grid-row",
     "size", "opacity", "visibility",
 ];
@@ -1082,6 +1088,14 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                 "margin-left" => margin[3] = Some(length(v)?),
                 "width" => s.width = Some(length_auto(v)?),
                 "height" | "min-height" => s.height = Some(length_auto(v)?),
+                "max-width" => s.max_width = Some(length_auto(v)?),
+                "max-height" => s.max_height = Some(length_auto(v)?),
+                // Typst kennt kein `overflow`: abgeschnitten wird mit `clip` am Block/Box.
+                "overflow" => match v {
+                    "visible" => {}
+                    "hidden" => s.block.push(("clip".into(), "true".into())),
+                    _ => return Err(format!("overflow `{v}` wird nicht unterstützt (erlaubt: visible, hidden)")),
+                },
                 "display" => {
                     s.display_set = true;
                     s.display = match v {
@@ -1139,6 +1153,11 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                     }
                     .into())
                 }
+                "flex-wrap" => match v {
+                    "wrap" => s.flex_wrap = true,
+                    "nowrap" => s.flex_wrap = false,
+                    _ => return Err(format!("flex-wrap `{v}` unbekannt (erlaubt: wrap, nowrap)")),
+                },
                 "flex-direction" => match v {
                     "row" => s.flex_column = false,
                     "column" => s.flex_column = true,

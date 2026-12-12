@@ -106,6 +106,9 @@ props:
 
 Drei optionale Teile:
 1. **Kopf** (`---` … `---`, YAML): `use:`, `lang:`, `data:`, `output:`, Props mit Typ und Default, Metadaten (`title`, `author`, `numbering`, `citation-style`). `numbering: true` nummeriert die Überschriften (`1.1`) und setzt zusätzlich Seitenzahlen (`1`) auf allen Seiten; `numbering: "1.1"` steuert nur die Überschriften-Nummerierung.
+   PDF-Metadaten stehen ebenfalls im Kopf: `title`, `author`, `description`, `keywords` und `date`
+   (JJJJ-MM-TT) landen über `std.document(…)` im PDF.
+
 2. **`<style>`** (darf oben oder unten stehen).
 3. **Inhalt**: Markdown mit `<cmp>`, Komponenten und Ausdrücken.
 
@@ -189,13 +192,14 @@ In der Komponente: `<slot name="header"/>` und `<slot/>`.
 **Eigenschaftsnamen sind echte CSS-Namen:**
 `text-align`, `font-size`, `font-weight`, `font-style`, `font-family`, `color`, `background`,
 `letter-spacing`, `text-transform`, `line-height`, `margin`, `padding`, `border`,
-`border-radius`, `width`, `height`, `columns`, `break-before`, `break-inside`, `white-space`,
-`display: grid / flex`, `position: absolute / fixed`, `transform: rotate(...)` …
+`border-radius`, `width`, `height`, `max-width`, `max-height`, `columns`, `break-before`, `break-inside`,
+`white-space`, `overflow: hidden` (Text in festen Kacheln abschneiden), `display: grid / flex`,
+`flex-wrap: wrap`, `position: absolute / fixed`, `transform: rotate(...)` …
 Unbekannte Eigenschaften → Fehler, kein stilles Ignorieren.
 
 **Selektoren:** `:root`/`body`, Elemente (`h1`..`h6`, `p`, `strong`, `em`, `table`, `li`, `a`, `code`, `blockquote`, …), Klassen (`.bescheid`), Nachfahren (`.box h2`), `@page` (`@page :first`, `@page :left`, `@page :right`).
 
-**Dynamische Styles & Klassen:** `<cmp class="box {tone}" style="height: {size}; border-left: 1mm solid {farbe}">` und dynamische Werte in `@page` (`margin: {margin}`, `size: {h if landscape else w} ...`) funktionieren nativ mit Python-Ausdrücken.
+**Dynamische Styles & Klassen:** `<cmp class="box {tone}" style="height: {size}; border-left: 1mm solid {farbe}">` und dynamische Werte in `@page` (`margin: {margin}`, `size: {h if landscape else w} ...`) funktionieren nativ mit Python-Ausdrücken. Dynamische Klassen und `style` sind frei kombinierbar: das Layout (`display: grid/flex`, `columns`, `position`, Umbruch, `max-width`) folgt der zuletzt passenden Klasse, `style` hat als Inline-Stil Vorrang.
 
 **Scoping-Modell (für Dokumente & Print optimiert):**
 - **`.klassen`** in `<style>` einer Komponente sind **datei-lokal** – zwei Komponenten können beide `.box` definieren, ohne sich zu überschreiben.
