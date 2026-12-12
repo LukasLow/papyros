@@ -34,7 +34,7 @@ pub enum Inline {
     Code(String),
     Math(String),
     Link { url: String, body: Vec<Inline> },
-    Image { src: String, alt: String, width: Option<String> },
+    Image { src: String, alt: String, width: Option<String>, line: usize },
     /// `[@key, S. 12; @other]`
     Cite(Vec<(String, Option<String>)>),
     /// `@abb-hexagon`
@@ -42,7 +42,7 @@ pub enum Inline {
     /// `^[Text]`
     Footnote(Vec<Inline>),
     /// `[^1]`
-    FootnoteRef(String),
+    FootnoteRef { id: String, line: usize },
     LineBreak,
     SoftBreak,
     Item(Box<Item>),

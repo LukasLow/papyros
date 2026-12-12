@@ -203,7 +203,7 @@ pub fn parse_sheet(src: &str, first_line: usize, file: &str) -> Result<Vec<Rule>
             break;
         };
         let body = &src[open + 1..close];
-        let decls = parse_decls(body, line);
+        let decls = parse_decls_checked(body, line, file, &mut errors);
         line += body.matches('\n').count();
         pos = close + 1;
         for sel in sel_text.split(',') {
@@ -244,18 +244,43 @@ fn strip_comments(src: &str) -> String {
 }
 
 pub fn parse_decls(body: &str, first_line: usize) -> Vec<Decl> {
+    let mut ignored = vec![];
+    parse_decls_checked(body, first_line, "", &mut ignored)
+}
+
+/// Wie [`parse_decls`], meldet aber Deklarationen, die sich nicht lesen lassen
+/// (fehlendes `:` oder fehlendes `;` zwischen zwei Eigenschaften) – bisher
+/// verschwanden sie still.
+pub fn parse_decls_checked(body: &str, first_line: usize, file: &str, errors: &mut Vec<Diagnostic>) -> Vec<Decl> {
     let mut decls = vec![];
     let mut line = first_line;
     let mut cur = String::new();
     let mut quote_ch: Option<char> = None;
     let mut depth = 0;
     let mut start_line = line;
-    let push = |cur: &mut String, start_line: usize, decls: &mut Vec<Decl>| {
+    let push = |cur: &mut String, start_line: usize, decls: &mut Vec<Decl>, errors: &mut Vec<Diagnostic>| {
         let text = std::mem::take(cur);
-        if let Some((p, v)) = text.split_once(':') {
-            let value = v.trim().trim_end_matches("!important").trim().to_string();
-            decls.push(Decl { prop: p.trim().to_lowercase(), value, line: start_line });
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return;
         }
+        let Some((p, v)) = text.split_once(':') else {
+            errors.push(
+                Diagnostic::error(format!("CSS: `:` fehlt in `{text}`"))
+                    .at(file, start_line)
+                    .hint("jede Eigenschaft braucht die Form `eigenschaft: wert;`"),
+            );
+            return;
+        };
+        if let Some((first, next)) = missing_semicolon(v) {
+            errors.push(
+                Diagnostic::error(format!("CSS: `;` fehlt zwischen `{}: {first}` und `{next}`", p.trim()))
+                    .at(file, start_line)
+                    .hint("Deklarationen werden mit `;` getrennt – sonst gilt der ganze Rest als ein Wert"),
+            );
+        }
+        let value = v.trim().trim_end_matches("!important").trim().to_string();
+        decls.push(Decl { prop: p.trim().to_lowercase(), value, line: start_line });
     };
     for c in body.chars() {
         match c {
@@ -269,7 +294,7 @@ pub fn parse_decls(body: &str, first_line: usize) -> Vec<Decl> {
             '(' | '{' if quote_ch.is_none() => depth += 1,
             ')' | '}' if quote_ch.is_none() => depth -= 1,
             ';' if quote_ch.is_none() && depth == 0 => {
-                push(&mut cur, start_line, &mut decls);
+                push(&mut cur, start_line, &mut decls, errors);
                 start_line = line;
                 continue;
             }
@@ -281,9 +306,39 @@ pub fn parse_decls(body: &str, first_line: usize) -> Vec<Decl> {
         cur.push(c);
     }
     if !cur.trim().is_empty() {
-        push(&mut cur, start_line, &mut decls);
+        push(&mut cur, start_line, &mut decls, errors);
     }
     decls
+}
+
+/// Sieht der Wert wie eine weitere Deklaration aus (`color: red background: blue`)?
+/// Dann fehlt das `;` dazwischen. Liefert (bisheriger Wert, nächste Deklaration).
+fn missing_semicolon(value: &str) -> Option<(&str, &str)> {
+    let b = value.as_bytes();
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    for i in 0..b.len() {
+        let c = b[i];
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, b'"' | b'\'') => quote = Some(c),
+            (None, b'(' | b'{') => depth += 1,
+            (None, b')' | b'}') => depth -= 1,
+            // `name:` mitten im Wert – nur außerhalb von Klammern (z. B. `url(http://…)`).
+            (None, b':') if depth == 0 => {
+                let mut j = i;
+                while j > 0 && (b[j - 1].is_ascii_alphanumeric() || b[j - 1] == b'-' || b[j - 1] == b'_') {
+                    j -= 1;
+                }
+                if j < i && j > 0 && b[j - 1].is_ascii_whitespace() {
+                    return Some((value[..j].trim_end(), &value[j..]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn parse_selector(s: &str) -> Result<Selector, String> {

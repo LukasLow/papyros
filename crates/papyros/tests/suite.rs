@@ -7,6 +7,8 @@ mod codegen_classes_inline;
 mod codegen_include_bib;
 #[path = "codegen-layout.rs"]
 mod codegen_layout;
+#[path = "codegen-misc.rs"]
+mod codegen_misc;
 #[path = "codegen-props.rs"]
 mod codegen_props;
 #[path = "compiler-components.rs"]

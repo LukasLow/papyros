@@ -20,6 +20,8 @@ pub struct Front {
     pub data: Option<String>,
     /// Überschriften-Nummerierung, z. B. "1.1"
     pub numbering: Option<String>,
+    /// Seitenzahlen-Format aus `numbering: true` (z. B. "1")
+    pub page_numbering: Option<String>,
     pub citation_style: Option<String>,
     /// Dateiname für die Ausgabe (darf `{ausdruck}` enthalten bei Serien).
     pub output: Option<String>,
@@ -195,6 +197,12 @@ pub fn parse(yaml: &str, base: usize, file: &str) -> Result<Front, Vec<Diagnosti
             ),
             "data" => front.data = as_string(),
             "numbering" => {
+                // `numbering: true` schaltet die Nummerierung ein: Überschriften als
+                // "1.1" und zusätzlich Seitenzahlen ("1") auf allen Seiten.
+                front.page_numbering = match v {
+                    Yaml::Bool(true) => Some("1".into()),
+                    _ => None,
+                };
                 front.numbering = match v {
                     Yaml::Bool(true) => Some("1.1".into()),
                     Yaml::Bool(false) => None,

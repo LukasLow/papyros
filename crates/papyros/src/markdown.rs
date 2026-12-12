@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use crate::ast::{Align, Block, Inline, Item};
+use crate::diag::Diagnostic;
 use crate::parse::{BLOCK_CLOSE, BLOCK_OPEN, INLINE_CLOSE, INLINE_OPEN};
 
 #[derive(Clone)]
@@ -17,10 +18,12 @@ struct Line {
 }
 
 pub fn parse(
+    file: &str,
     text: &str,
     line_map: &[usize],
     items: &mut Vec<Option<Item>>,
     footnotes: &mut HashMap<String, Vec<Inline>>,
+    errors: &mut Vec<Diagnostic>,
 ) -> Vec<Block> {
     let lines: Vec<Line> = text
         .split('\n')
@@ -30,13 +33,15 @@ pub fn parse(
             src: line_map.get(i).copied().or_else(|| line_map.last().copied()).unwrap_or(0),
         })
         .collect();
-    let mut md = Md { items, footnotes };
+    let mut md = Md { file, items, footnotes, errors };
     md.blocks(&lines)
 }
 
 struct Md<'a> {
+    file: &'a str,
     items: &'a mut Vec<Option<Item>>,
     footnotes: &'a mut HashMap<String, Vec<Inline>>,
+    errors: &'a mut Vec<Diagnostic>,
 }
 
 fn indent(s: &str) -> usize {
@@ -228,13 +233,17 @@ impl Md<'_> {
                 i += 1;
                 continue;
             }
-            if t.starts_with("```") || t.starts_with("~~~") {
-                let fence = &t[..3];
-                let lang = t[3..].trim();
+            // Zaun zählt die Backticks/Tilden: ```` ```` ```` ist ein Zaun mit vier Zeichen
+            // (damit lassen sich Code-Blöcke mit ``` darin schreiben).
+            let fence_ch = t.chars().next().filter(|c| *c == '`' || *c == '~');
+            let fence_len = t.chars().take_while(|c| Some(*c) == fence_ch).count();
+            if let (Some(fc), true) = (fence_ch, fence_len >= 3) {
+                let fence: String = std::iter::repeat_n(fc, fence_len).collect();
+                let lang = t[fence_len..].trim();
                 let base = indent(raw);
                 let mut body = vec![];
                 i += 1;
-                while i < lines.len() && !lines[i].text.trim_start().starts_with(fence) {
+                while i < lines.len() && !lines[i].text.trim_start().starts_with(&fence) {
                     body.push(strip_indent(&lines[i].text, base));
                     i += 1;
                 }
@@ -278,7 +287,7 @@ impl Md<'_> {
             if let Some((level, rest)) = heading(t) {
                 let rest = strip_closing_hashes(rest).trim_end();
                 let (text, label) = split_label(rest);
-                let body = self.inlines(text);
+                let body = self.inlines(text, src);
                 out.push(Block::Heading { level, body, label, line: src });
                 i += 1;
                 continue;
@@ -325,10 +334,11 @@ impl Md<'_> {
                 i += 2;
                 let mut rows = vec![];
                 while i < lines.len() && lines[i].text.trim_start().starts_with('|') {
-                    rows.push(split_row(&lines[i].text).iter().map(|c| self.inlines(c)).collect());
+                    let row_line = lines[i].src;
+                    rows.push(split_row(&lines[i].text).iter().map(|c| self.inlines(c, row_line)).collect());
                     i += 1;
                 }
-                let header = header.iter().map(|c| self.inlines(c)).collect();
+                let header = header.iter().map(|c| self.inlines(c, src)).collect();
                 out.push(Block::Table { aligns, header, rows, line: src });
                 continue;
             }
@@ -340,7 +350,7 @@ impl Md<'_> {
                     text.push_str(lines[i].text.trim());
                     i += 1;
                 }
-                let body = self.inlines(&text);
+                let body = self.inlines(&text, src);
                 self.footnotes.insert(id, body);
                 continue;
             }
@@ -352,7 +362,7 @@ impl Md<'_> {
                 para.push(lines[i].text.trim_start().to_string());
                 i += 1;
             }
-            let body = self.inlines(&para.join("\n"));
+            let body = self.inlines(&para.join("\n"), src);
             out.push(Block::Paragraph { body, line: src });
         }
         out
@@ -418,12 +428,23 @@ impl Md<'_> {
         (Block::List { ordered, start, items, line: src }, i)
     }
 
-    pub fn inlines(&mut self, s: &str) -> Vec<Inline> {
-        let chars: Vec<char> = s.chars().collect();
-        self.inline_range(&chars)
+    /// `{ausdruck}` in einer Markdown-URL/einem Bildpfad ist nicht auflösbar: das
+    /// würde sonst als Platzhalter-Zeichen im Dokument landen – also melden.
+    fn ausdruck_im_ziel(&mut self, c: &[char], line: usize, was: &str, hint: &str) {
+        if !has_placeholder(c) {
+            return;
+        }
+        self.errors.push(
+            Diagnostic::error(format!("Ausdruck `{{…}}` in {was} wird nicht unterstützt")).at(self.file, line).hint(hint),
+        );
     }
 
-    fn inline_range(&mut self, c: &[char]) -> Vec<Inline> {
+    pub fn inlines(&mut self, s: &str, line: usize) -> Vec<Inline> {
+        let chars: Vec<char> = s.chars().collect();
+        self.inline_range(&chars, line)
+    }
+
+    fn inline_range(&mut self, c: &[char], line: usize) -> Vec<Inline> {
         let mut out: Vec<Inline> = vec![];
         let mut buf = String::new();
         let n = c.len();
@@ -506,7 +527,7 @@ impl Md<'_> {
                         && let Some(end) = find_closer(c, i + 3, ch, 3)
                     {
                         flush!();
-                        let inner = self.inline_range(&c[i + 3..end]);
+                        let inner = self.inline_range(&c[i + 3..end], line_at(c, line, i));
                         out.push(Inline::Strong(vec![Inline::Emph(inner)]));
                         i = end + 3;
                         continue;
@@ -515,7 +536,7 @@ impl Md<'_> {
                         && let Some(end) = find_closer(c, i + 2, ch, 2)
                     {
                         flush!();
-                        let inner = self.inline_range(&c[i + 2..end]);
+                        let inner = self.inline_range(&c[i + 2..end], line_at(c, line, i));
                         out.push(Inline::Strong(inner));
                         i = end + 2;
                         continue;
@@ -524,7 +545,7 @@ impl Md<'_> {
                         && let Some(end) = find_closer(c, i + 1, ch, 1)
                     {
                         flush!();
-                        let inner = self.inline_range(&c[i + 1..end]);
+                        let inner = self.inline_range(&c[i + 1..end], line_at(c, line, i));
                         out.push(Inline::Emph(inner));
                         i = end + 1;
                         continue;
@@ -539,7 +560,7 @@ impl Md<'_> {
                         .flatten();
                     if let Some(end) = close {
                         flush!();
-                        let inner = self.inline_range(&c[i + 2..end]);
+                        let inner = self.inline_range(&c[i + 2..end], line_at(c, line, i));
                         out.push(Inline::Strike(inner));
                         i = end + 2;
                     } else {
@@ -550,6 +571,7 @@ impl Md<'_> {
                 '!' if i + 1 < n && c[i + 1] == '[' => {
                     if let Some((alt, url, end)) = link_parts(c, i + 1) {
                         flush!();
+                        let at = line_at(c, line, i);
                         let mut width = None;
                         let mut j = end;
                         if j < n && c[j] == '{'
@@ -561,7 +583,13 @@ impl Md<'_> {
                                 j = close + 1;
                             }
                         }
-                        out.push(Inline::Image { src: url, alt: alt.iter().collect(), width });
+                        // `{ausdruck}` in Pfad/Alternativtext kann Markdown nicht auflösen.
+                        let url_chars: Vec<char> = url.chars().collect();
+                        self.ausdruck_im_ziel(&alt, at, "einem Markdown-Bild (Alternativtext)", IMG_HINT);
+                        self.ausdruck_im_ziel(&url_chars, at, "einem Markdown-Bildpfad `![…]({…})`", IMG_HINT);
+                        let alt = strip_placeholders(&alt);
+                        let src = strip_placeholders(&url_chars);
+                        out.push(Inline::Image { src, alt, width, line: at });
                         i = j;
                     } else {
                         buf.push('!');
@@ -571,7 +599,7 @@ impl Md<'_> {
                 '^' if i + 1 < n && c[i + 1] == '[' => {
                     if let Some(close) = match_bracket(c, i + 1) {
                         flush!();
-                        let inner = self.inline_range(&c[i + 2..close]);
+                        let inner = self.inline_range(&c[i + 2..close], line_at(c, line, i));
                         out.push(Inline::Footnote(inner));
                         i = close + 1;
                     } else {
@@ -588,7 +616,7 @@ impl Md<'_> {
                     let inner: String = c[i + 1..close].iter().collect();
                     if let Some(id) = inner.strip_prefix('^') {
                         flush!();
-                        out.push(Inline::FootnoteRef(id.to_string()));
+                        out.push(Inline::FootnoteRef { id: id.to_string(), line: line_at(c, line, i) });
                         i = close + 1;
                         continue;
                     }
@@ -602,7 +630,11 @@ impl Md<'_> {
                     }
                     if let Some((text, url, end)) = link_parts(c, i) {
                         flush!();
-                        let body = self.inline_range(&text);
+                        let at = line_at(c, line, i);
+                        let body = self.inline_range(&text, at);
+                        let url_chars: Vec<char> = url.chars().collect();
+                        self.ausdruck_im_ziel(&url_chars, at, "einer Markdown-URL `[…]({…})`", LINK_HINT);
+                        let url = strip_placeholders(&url_chars);
                         out.push(Inline::Link { url, body });
                         i = end;
                         continue;
@@ -767,10 +799,55 @@ fn link_parts(c: &[char], open: usize) -> Option<(Vec<char>, String, usize)> {
     if c.get(close + 1) != Some(&'(') {
         return None;
     }
-    let end = (close + 2..c.len()).find(|&j| c[j] == ')')?;
+    // Klammern in der URL (`https://…/a_(b)`) mitzählen, sonst endet der Link zu früh.
+    let mut depth = 0i32;
+    let mut end = None;
+    for j in close + 2..c.len() {
+        match c[j] {
+            '(' => depth += 1,
+            ')' => {
+                if depth == 0 {
+                    end = Some(j);
+                    break;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    let end = end?;
     let target: String = c[close + 2..end].iter().collect();
     let url = target.split_whitespace().next().unwrap_or("").trim_matches(['<', '>']).to_string();
     Some((c[open + 1..close].to_vec(), url, end + 1))
+}
+
+/// Quellzeile eines Zeichens im Absatz: `base` plus die Zeilenumbrüche davor.
+fn line_at(c: &[char], base: usize, upto: usize) -> usize {
+    base + c[..upto.min(c.len())].iter().filter(|&&ch| ch == '\n').count()
+}
+
+const LINK_HINT: &str = "Markdown-Links kennen keine Ausdrücke – schreibe den Link als `<typst>#std.link(\"…\")[…]</typst>`";
+const IMG_HINT: &str = "nutze `<figure src={…}/>` (std/comp/figure) oder `<typst>` statt Markdown für Bilder aus Daten";
+
+/// Steckt ein Platzhalter (Ausdruck/Element) im Ziel?
+fn has_placeholder(c: &[char]) -> bool {
+    c.iter().any(|&ch| ch == INLINE_OPEN)
+}
+
+/// Platzhalter entfernen: URLs/Alternativtexte können Ausdrücke nicht auswerten –
+/// die Zeichen dürfen aber nicht als Private-Use-Zeichen im Dokument landen.
+fn strip_placeholders(c: &[char]) -> String {
+    let mut out = String::new();
+    let mut skip = false;
+    for &ch in c {
+        match ch {
+            INLINE_OPEN => skip = true,
+            INLINE_CLOSE => skip = false,
+            _ if skip => {}
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 /// `@a, S. 12; @b` → [(a, Some("S. 12")), (b, None)]
@@ -801,7 +878,8 @@ mod tests {
         let map: Vec<usize> = (1..=md.lines().count() + 1).collect();
         let mut items = vec![];
         let mut footnotes = HashMap::new();
-        let blocks = parse(md, &map, &mut items, &mut footnotes);
+        let mut errors = vec![];
+        let blocks = parse("doc.prs", md, &map, &mut items, &mut footnotes, &mut errors);
         assert!(matches!(&blocks[0], Block::Heading { level: 1, label: Some(id), .. } if id == "kap-1"));
         assert!(matches!(&blocks[2], Block::List { ordered: false, items, .. } if items.len() == 2));
         assert!(matches!(&blocks[3], Block::Table { aligns, rows, .. } if aligns.len() == 2 && rows.len() == 1));
@@ -813,7 +891,8 @@ mod tests {
         let map = vec![1, 2];
         let mut items = vec![];
         let mut footnotes = HashMap::new();
-        let blocks = parse(md, &map, &mut items, &mut footnotes);
+        let mut errors = vec![];
+        let blocks = parse("doc.prs", md, &map, &mut items, &mut footnotes, &mut errors);
         assert_eq!(blocks.len(), 1);
     }
 }
