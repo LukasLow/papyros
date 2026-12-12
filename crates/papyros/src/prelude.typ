@@ -2,38 +2,99 @@
 // Standardschrift: Atkinson Hyperlegible (eingebaut), Formeln in New Computer Modern Math
 #set std.text(font: ("Atkinson Hyperlegible", "Libertinus Serif"))
 #show std.math.equation: set std.text(font: ("New Computer Modern Math",))
-#let __pp_iter(x) = if x == none { () } else if std.type(x) == std.dictionary { x.pairs() } else { x }
-#let __pp_len(x) = if x == none { 0 } else { x.len() }
-#let __pp_sum(x) = { let xs = __pp_iter(x); if xs.len() == 0 { 0 } else { xs.sum() } }
-#let __pp_min(..a) = { let p = a.pos(); if p.len() == 1 and std.type(p.at(0)) == std.array { std.calc.min(..p.at(0)) } else { std.calc.min(..p) } }
-#let __pp_max(..a) = { let p = a.pos(); if p.len() == 1 and std.type(p.at(0)) == std.array { std.calc.max(..p.at(0)) } else { std.calc.max(..p) } }
-#let __pp_at(x, i) = if std.type(x) == std.dictionary { x.at(std.str(i), default: none) } else { x.at(i) }
+#let __pp_iter(x) = if x == none { () } else if std.type(x) == std.dictionary { x.pairs() } else if std.type(x) == std.str { x.clusters() } else { x }
+#let __pp_len(x) = if x == none { 0 } else if std.type(x) == std.str { x.clusters().len() } else { x.len() }
+#let __pp_sum(x, start: none) = {
+  let xs = __pp_iter(x)
+  if xs.len() == 0 { if start == none { 0 } else { start } }
+  else if start == none { xs.sum() }
+  else { start + xs.sum() }
+}
+#let __pp_min(..a) = {
+  let p = a.pos()
+  let xs = if p.len() == 1 and std.type(p.at(0)) == std.array { p.at(0) } else { p }
+  if xs.len() == 0 { a.named().at("default", default: none) } else { std.calc.min(..xs) }
+}
+#let __pp_max(..a) = {
+  let p = a.pos()
+  let xs = if p.len() == 1 and std.type(p.at(0)) == std.array { p.at(0) } else { p }
+  if xs.len() == 0 { a.named().at("default", default: none) } else { std.calc.max(..xs) }
+}
+#let __pp_mod(a, b) = {
+  let r = std.calc.rem(a, b)
+  if r != 0 and ((r < 0) != (b < 0)) { r + b } else { r }
+}
+#let __pp_at(x, i) = if std.type(x) == std.dictionary { x.at(std.str(i), default: none) } else if std.type(x) == std.str { x.clusters().at(i) } else { x.at(i) }
 #let __pp_slice(x, a, b) = {
-  let n = x.len()
+  let is_str = std.type(x) == std.str
+  let seq = if is_str { x.clusters() } else { x }
+  let n = seq.len()
   let s = if a == none { 0 } else if a < 0 { std.calc.max(0, n + a) } else { std.calc.min(n, a) }
   let e = if b == none { n } else if b < 0 { std.calc.max(0, n + b) } else { std.calc.min(n, b) }
-  if e <= s { if std.type(x) == std.str { "" } else { () } } else { x.slice(s, e) }
+  if e <= s { if is_str { "" } else { () } } else if is_str { seq.slice(s, e).join() } else { seq.slice(s, e) }
 }
 #let __pp_str(x) = if x == none { "" } else if std.type(x) == std.str or std.type(x) == std.content { x } else { std.str(x) }
+#let __pp_concat(..parts) = {
+  let ps = parts.pos().map(__pp_str)
+  if ps.len() == 0 { "" }
+  else if ps.any(p => std.type(p) == std.content) {
+    ps.map(p => if std.type(p) == std.content { p } else { [#p] }).join()
+  } else {
+    ps.join()
+  }
+}
+#let __pp_join(xs, sep) = {
+  let ps = __pp_iter(xs).map(__pp_str)
+  if ps.len() == 0 { "" }
+  else if ps.any(p => std.type(p) == std.content) or std.type(sep) == std.content {
+    let s = if std.type(sep) == std.content { sep } else { [#sep] }
+    ps.map(p => if std.type(p) == std.content { p } else { [#p] }).join(s)
+  } else {
+    ps.join(sep)
+  }
+}
 #let __pp_resolve(dir, p) = if p == none or p == "" { none } else if p.starts-with("/") { p } else { dir + p }
 #let __pp_num(x) = if std.type(x) == std.str { std.float(x.replace(",", ".")) } else { std.float(x) }
-#let __pp_len_val(x) = if std.type(x) == std.str {
+#let __pp_len_val(x) = if std.type(x) == std.int or std.type(x) == std.float {
+  x * 1pt
+} else if std.type(x) == std.str {
   let s = x.trim()
-  if s.ends-with("mm") { std.float(s.slice(0, -2)) * 1mm }
+  if s.ends-with("rem") { std.float(s.slice(0, -3)) * 1em }
+  else if s.ends-with("mm") { std.float(s.slice(0, -2)) * 1mm }
   else if s.ends-with("cm") { std.float(s.slice(0, -2)) * 1cm }
   else if s.ends-with("pt") { std.float(s.slice(0, -2)) * 1pt }
   else if s.ends-with("in") { std.float(s.slice(0, -2)) * 1in }
   else if s.ends-with("em") { std.float(s.slice(0, -2)) * 1em }
   else if s.ends-with("px") { std.float(s.slice(0, -2)) * 0.75pt }
+  else if s.ends-with("vw") { std.float(s.slice(0, -2)) * 1% }
+  else if s.ends-with("vh") { std.float(s.slice(0, -2)) * 1% }
   else if s.ends-with("%") { std.float(s.slice(0, -1)) * 1% }
   else if s.ends-with("fr") { std.float(s.slice(0, -2)) * 1fr }
   else { std.float(s) * 1pt }
 } else { x }
-#let __pp_color_val(x) = if std.type(x) == std.str { std.rgb(x.trim()) } else { x }
+#let __pp_named_colors = (
+  "black": "#000000", "white": "#ffffff", "red": "#ff0000", "green": "#008000",
+  "blue": "#0000ff", "gray": "#808080", "grey": "#808080", "silver": "#c0c0c0",
+  "navy": "#000080", "teal": "#008080", "orange": "#ffa500", "yellow": "#ffff00",
+  "purple": "#800080", "maroon": "#800000", "olive": "#808000", "lime": "#00ff00",
+  "aqua": "#00ffff", "fuchsia": "#ff00ff", "pink": "#ffc0cb", "brown": "#a52a2a",
+  "gold": "#ffd700", "darkgreen": "#006400", "darkblue": "#00008b", "darkred": "#8b0000",
+  "darkgray": "#a9a9a9", "lightgray": "#d3d3d3", "whitesmoke": "#f5f5f5",
+  "beige": "#f5f5dc", "ivory": "#fffff0", "tomato": "#ff6347", "crimson": "#dc143c",
+  "forestgreen": "#228b22", "sienna": "#a0522d", "chocolate": "#d2691e",
+)
+#let __pp_color_val(x) = if x == none { none } else if std.type(x) == std.str {
+  let s = x.trim()
+  let lo = std.lower(s)
+  if lo == "transparent" or lo == "none" { none }
+  else if lo in __pp_named_colors { std.rgb(__pp_named_colors.at(lo)) }
+  else { std.rgb(s) }
+} else { x }
 #let __pp_is_en() = std.lower(__pp_lang).starts-with("en")
 #let __pp_fmt(x, digits) = {
+  let d = std.calc.max(0, std.int(std.calc.round(digits)))
   let neg = x < 0
-  let p = std.calc.pow(10, digits)
+  let p = std.calc.pow(10, d)
   let scaled = std.int(std.calc.round(std.calc.abs(x) * p))
   let ip = std.calc.quo(scaled, p)
   let fp = std.calc.rem(scaled, p)
@@ -41,8 +102,8 @@
   let decimal = if __pp_is_en() { "." } else { "," }
   let groups = std.str(ip).clusters().rev().chunks(3).map(c => c.rev().join()).rev().join(thousands)
   let f = std.str(fp)
-  while f.len() < digits { f = "0" + f }
-  (if neg and scaled != 0 { "−" } else { "" }) + groups + (if digits > 0 { decimal + f } else { "" })
+  while f.len() < d { f = "0" + f }
+  (if neg and scaled != 0 { "−" } else { "" }) + groups + (if d > 0 { decimal + f } else { "" })
 }
 #let __pp_f_num(x, ..a) = if x == none { "" } else {
   let n = __pp_num(x)
@@ -51,17 +112,20 @@
 }
 #let __pp_f_currency(x, ..a) = if x == none { "" } else {
   let code = std.upper(std.str(a.pos().at(0, default: "EUR")))
-  let val = __pp_fmt(__pp_num(x), 2)
+  let n = __pp_num(x)
+  let neg = n < 0 and std.int(std.calc.round(std.calc.abs(n) * 100)) != 0
+  let val = __pp_fmt(std.calc.abs(n), 2)
+  let sign = if neg { "−" } else { "" }
   if __pp_is_en() {
-    if code == "USD" { "$" + val }
-    else if code == "EUR" { "€" + val }
-    else if code == "GBP" { "£" + val }
-    else { code + "\u{a0}" + val }
+    if code == "USD" { sign + "$" + val }
+    else if code == "EUR" { sign + "€" + val }
+    else if code == "GBP" { sign + "£" + val }
+    else { sign + code + "\u{a0}" + val }
   } else {
-    if code == "EUR" { val + "\u{a0}€" }
-    else if code == "USD" { val + "\u{a0}$" }
-    else if code == "GBP" { val + "\u{a0}£" }
-    else { val + "\u{a0}" + code }
+    if code == "EUR" { sign + val + "\u{a0}€" }
+    else if code == "USD" { sign + val + "\u{a0}$" }
+    else if code == "GBP" { sign + val + "\u{a0}£" }
+    else { sign + val + "\u{a0}" + code }
   }
 }
 #let __pp_f_eur(x, ..a) = __pp_f_currency(x, "EUR")
@@ -69,20 +133,25 @@
   let val = __pp_fmt(__pp_num(x) * 100, a.pos().at(0, default: 0))
   if __pp_is_en() { val + "%" } else { val + "\u{a0}%" }
 }
-#let __pp_f_upper(x, ..a) = std.upper(x)
-#let __pp_f_lower(x, ..a) = std.lower(x)
+#let __pp_f_upper(x, ..a) = if x == none { "" } else { std.upper(__pp_str(x)) }
+#let __pp_f_lower(x, ..a) = if x == none { "" } else { std.lower(__pp_str(x)) }
 #let __pp_f_str(x, ..a) = __pp_str(x)
-#let __pp_f_round(x, ..a) = std.calc.round(x, digits: a.pos().at(0, default: 0))
+#let __pp_f_round(x, ..a) = if x == none { none } else { std.calc.round(__pp_num(x), digits: std.int(a.pos().at(0, default: 0))) }
 #let __pp_f_default(x, ..a) = if x == none or x == "" or x == () { a.pos().at(0, default: "") } else { x }
-#let __pp_f_join(x, ..a) = __pp_iter(x).map(__pp_str).join(a.pos().at(0, default: ", "))
+#let __pp_f_join(x, ..a) = __pp_join(x, a.pos().at(0, default: ", "))
 #let __pp_months_de = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember")
 #let __pp_months_en = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 #let __pp_months_short_de = ("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
 #let __pp_months_short_en = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 #let __pp_date(x) = if x == none { none } else if std.type(x) == std.datetime { x } else {
-  let p = std.str(x).split("-")
-  std.datetime(year: std.int(p.at(0)), month: std.int(p.at(1)), day: std.int(p.at(2).slice(0, 2)))
+  let s = std.str(x).trim()
+  let p = s.split("-")
+  if p.len() < 3 { std.panic("ungültiges Datum `" + s + "` (erwartet YYYY-MM-DD)") }
+  let day_part = p.at(2).split("T").at(0).split(" ").at(0)
+  std.datetime(year: std.int(p.at(0)), month: std.int(p.at(1)), day: std.int(day_part))
 }
+#let __pp_is_ascii_alpha(ch) = (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z")
+#let __pp_is_ascii_lower(ch) = ch >= "a" and ch <= "z"
 #let __pp_f_date(x, ..a) = {
   let d = __pp_date(x)
   if d == none { return "" }
@@ -91,26 +160,47 @@
   let fmt = a.pos().at(0, default: default_fmt)
   let months = if __pp_is_en() { __pp_months_en } else { __pp_months_de }
   let months_short = if __pp_is_en() { __pp_months_short_en } else { __pp_months_short_de }
-  // Erst numerische Platzhalter (inkl. D), danach Monatsnamen (damit "D" in "December" nicht ersetzt wird)
-  fmt
-    .replace("YYYY", std.str(d.year()))
-    .replace("MMMM", "\u{1}")
-    .replace("MMM", "\u{2}")
-    .replace("MM", pad(d.month()))
-    .replace("DD", pad(d.day()))
-    .replace("D.", std.str(d.day()) + ".")
-    .replace("D", std.str(d.day()))
-    .replace("\u{1}", months.at(d.month() - 1))
-    .replace("\u{2}", months_short.at(d.month() - 1))
+  let cs = fmt.clusters()
+  let n = cs.len()
+  let out = ""
+  let i = 0
+  while i < n {
+    let prev_alpha = i > 0 and __pp_is_ascii_alpha(cs.at(i - 1))
+    let prev_lower = i > 0 and __pp_is_ascii_lower(cs.at(i - 1))
+    let rem = cs.slice(i).join()
+    if not prev_lower and rem.starts-with("YYYY") and (i + 4 >= n or not __pp_is_ascii_lower(cs.at(i + 4))) {
+      out += std.str(d.year()); i += 4
+    } else if not prev_lower and rem.starts-with("MMMM") and (i + 4 >= n or not __pp_is_ascii_lower(cs.at(i + 4))) {
+      out += months.at(d.month() - 1); i += 4
+    } else if not prev_lower and rem.starts-with("MMM") and (i + 3 >= n or not __pp_is_ascii_lower(cs.at(i + 3))) {
+      out += months_short.at(d.month() - 1); i += 3
+    } else if not prev_lower and rem.starts-with("MM") and (i + 2 >= n or not __pp_is_ascii_lower(cs.at(i + 2))) {
+      out += pad(d.month()); i += 2
+    } else if not prev_lower and rem.starts-with("DD") and (i + 2 >= n or not __pp_is_ascii_lower(cs.at(i + 2))) {
+      out += pad(d.day()); i += 2
+    } else if not prev_alpha and cs.at(i) == "M" and (i + 1 >= n or not __pp_is_ascii_alpha(cs.at(i + 1))) {
+      out += std.str(d.month()); i += 1
+    } else if not prev_alpha and cs.at(i) == "D" and (i + 1 >= n or not __pp_is_ascii_alpha(cs.at(i + 1))) {
+      out += std.str(d.day()); i += 1
+    } else {
+      out += cs.at(i); i += 1
+    }
+  }
+  out
 }
 #let __pp_obj(x, defaults, required, name) = {
   if x == none { return none }
   if std.type(x) != std.dictionary { std.panic("`" + name + "` muss ein Objekt sein") }
-  for k in required { if k not in x { std.panic("Feld `" + name + "." + k + "` fehlt") } }
+  for k in required { if k not in x or x.at(k) == none { std.panic("Feld `" + name + "." + k + "` fehlt") } }
   defaults + x
 }
 #let __pp_fill() = if std.type(std.text.fill) == std.color { std.text.fill.to-hex() } else { "#000000" }
-#let __pp_truthy(x) = not (x == none or x == false or x == "" or x == 0 or x == () or x == (:))
+#let __pp_truthy(x) = not (x == none or x == false or x == "" or x == 0 or x == () or x == (:) or x == [])
+#let __pp_sorted(x, key: none, reverse: false) = {
+  let xs = __pp_iter(x)
+  let out = if key != none { xs.sorted(key: key) } else { xs.sorted() }
+  if __pp_truthy(reverse) { out.rev() } else { out }
+}
 #let __pp_slot(slots, name) = {
   let k = std.lower(name).replace("-", "").replace("_", "").replace(" ", "")
   if k in slots { slots.at(k) } else { none }
@@ -123,5 +213,9 @@
   } else { it }
 }
 #let page = context std.counter(std.page).display()
-#let pages = context std.counter(std.page).final().first()
+#let pages = context {
+  let n = std.counter(std.page).final().first()
+  let fmt = std.page.numbering
+  if fmt != none { std.numbering(fmt, n) } else { std.str(n) }
+}
 // ── Ende Prelude ─────────────────────────────────────────────────
