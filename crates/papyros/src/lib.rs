@@ -24,10 +24,12 @@ pub mod stdlib;
 mod world;
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 pub use akku::json::Value as Json;
 pub use diag::{Diagnostic, Severity};
 use typst::WorldExt;
+use typst::foundations::Bytes;
 use typst_layout::PagedDocument;
 
 /// Ein papyros-Projekt: alle Dateien im Speicher.
@@ -226,11 +228,17 @@ impl Project {
     }
 
     /// Projekt einmalig parsen und Fonts cachen – ideal für Serienbriefe (JSONL).
+    ///
+    /// Beispieldaten aus `data:` werden erst beim ersten Zugriff gelesen: ein
+    /// fehlendes/defektes `data:` stört nur, wenn wirklich keine Daten übergeben
+    /// werden (z. B. `--data echtdaten.json` ohne mitgelieferte `beispiel.json`).
     pub fn prepare(&self) -> Result<Prepared<'_>, Vec<Diagnostic>> {
         let unit = compiler::load(&self.files, &self.entry)?;
-        let default_data = self.default_data().map_err(|e| vec![e])?;
-        let fonts = world::FontCache::new(&self.files, &unit.fonts);
-        Ok(Prepared { project: self, unit, default_data, fonts })
+        // Dateien einmalig als `Bytes` (Arc) ablegen: jeder Render klont dann nur
+        // noch Zeiger statt der kompletten Dateiinhalte.
+        let files: BTreeMap<String, Bytes> = self.files.iter().map(|(k, v)| (k.clone(), Bytes::new(v.clone()))).collect();
+        let fonts = world::FontCache::new(&files, &unit.fonts);
+        Ok(Prepared { project: self, unit, files, default_data: OnceLock::new(), fonts })
     }
 
     /// Erzeugten Typst-Code liefern (zum Debuggen).
@@ -263,17 +271,37 @@ impl Project {
 pub struct Prepared<'a> {
     project: &'a Project,
     unit: compiler::Unit,
-    default_data: Option<Json>,
+    /// Projektdateien als `Bytes` (Arc) für die Typst-Welt.
+    files: BTreeMap<String, Bytes>,
+    /// Beispieldaten aus `data:` – erst beim ersten Zugriff ausgewertet.
+    default_data: OnceLock<Result<Option<Json>, Diagnostic>>,
     fonts: world::FontCache,
 }
 
 impl<'a> Prepared<'a> {
+    /// Beispieldaten aus `data:` im Kopf – leer, wenn keine (lesbaren) vorhanden sind.
     pub fn default_data(&self) -> Option<&Json> {
-        self.default_data.as_ref()
+        self.beispieldaten().as_ref().ok().and_then(|d| d.as_ref())
+    }
+
+    /// Beispieldaten, einmalig ausgewertet (Fehler erst beim Zugriff).
+    fn beispieldaten(&self) -> &Result<Option<Json>, Diagnostic> {
+        self.default_data.get_or_init(|| self.project.default_data())
+    }
+
+    /// Daten für einen Lauf: explizite Daten haben Vorrang vor den Beispieldaten.
+    fn data_for<'o>(&'o self, opts: &Options<'o>) -> Result<Option<&'o Json>, Vec<Diagnostic>> {
+        if let Some(d) = opts.data {
+            return Ok(Some(d));
+        }
+        match self.beispieldaten() {
+            Ok(d) => Ok(d.as_ref()),
+            Err(e) => Err(vec![e.clone()]),
+        }
     }
 
     pub fn typst_source(&self, opts: &Options) -> Result<String, Vec<Diagnostic>> {
-        let data = opts.data.or(self.default_data.as_ref());
+        let data = self.data_for(opts)?;
         let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today })?;
         Ok(generated.code)
     }
@@ -299,9 +327,9 @@ impl<'a> Prepared<'a> {
     }
 
     fn compile_doc(&self, opts: &Options) -> Result<(PagedDocument, Vec<Diagnostic>), Vec<Diagnostic>> {
-        let data = opts.data.or(self.default_data.as_ref());
+        let data = self.data_for(opts)?;
         let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today })?;
-        let world = world::MemoryWorld::new(generated.code.clone(), &self.project.files, &self.fonts, opts.today);
+        let world = world::MemoryWorld::new(generated.code.clone(), &self.files, &self.fonts, opts.today);
         let warned = typst::compile::<PagedDocument>(&world);
         let mut warnings = generated.warnings.clone();
         warnings.extend(warned.warnings.iter().map(|d| map_diag(&world, &generated.marks, d, Severity::Warning)));
@@ -465,21 +493,30 @@ fn map_diag(world: &world::MemoryWorld, marks: &[(usize, String, usize)], d: &ty
         hints: d.hints.iter().map(|h| h.v.to_string()).collect(),
     };
     let main_id = world.main_source().id();
-    if let Some(range) = world.range(d.span) {
-        let in_main = d.span.id().is_none_or(|id| id == main_id);
-        if in_main {
-            let idx = marks.partition_point(|(off, ..)| *off <= range.start);
-            if idx > 0 {
-                let (_, file, line) = &marks[idx - 1];
-                out.file = Some(file.clone());
-                out.line = Some(*line);
-            } else {
-                let gen_line = world.main_source().lines().byte_to_line(range.start).map_or(0, |l| l + 1);
-                out.hints.push(format!("intern: erzeugter Typst-Code, Zeile {gen_line}"));
-            }
-        } else if let Some(id) = d.span.id() {
-            out.file = Some(id.get().vpath().get_without_slash().to_string());
+    // Fehler in einer Projektdatei (z. B. eingebundene Komponente) zeigen direkt dorthin.
+    if let Some(id) = d.span.id().filter(|id| *id != main_id) {
+        out.file = Some(id.get().vpath().get_without_slash().to_string());
+        return out;
+    }
+    // Erst die Fehlerstelle, dann die Aufrufkette (`d.trace`) im erzeugten Code
+    // suchen: Laufzeitfehler in `prelude.typ` zeigen so auf die auslösende Stelle
+    // im Dokument statt nur auf den internen Typst-Code.
+    for span in std::iter::once(d.span).chain(d.trace.iter().map(|t| t.span.into())) {
+        if span.id().is_none_or(|id| id != main_id) {
+            continue;
         }
+        let Some(range) = world.range(span) else { continue };
+        let idx = marks.partition_point(|(off, ..)| *off <= range.start);
+        if idx > 0 {
+            let (_, file, line) = &marks[idx - 1];
+            out.file = Some(file.clone());
+            out.line = Some(*line);
+            return out;
+        }
+    }
+    if let Some(range) = world.range(d.span) {
+        let gen_line = world.main_source().lines().byte_to_line(range.start).map_or(0, |l| l + 1);
+        out.hints.push(format!("intern: erzeugter Typst-Code, Zeile {gen_line}"));
     }
     out
 }
