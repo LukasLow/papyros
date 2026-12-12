@@ -124,6 +124,18 @@ fn label_ok(label: &str) -> bool {
     !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
 }
 
+/// Seitenrand-Dict für Typst; ungesetzte Seiten (`auto`) fallen weg, damit
+/// `@page { margin-top: 10mm }` keine `auto`-Werte nach Typst schickt.
+fn page_margin_dict(sides: &[String; 4], names: [&str; 4]) -> String {
+    let parts: Vec<String> = sides
+        .iter()
+        .zip(names)
+        .filter(|(v, _)| v.as_str() != "auto")
+        .map(|(v, n)| format!("{n}: {v}"))
+        .collect();
+    format!("({})", parts.join(", "))
+}
+
 fn args(list: &[(String, String)]) -> String {
     // Spätere Einträge überschreiben frühere
     let mut seen: Vec<(String, String)> = vec![];
@@ -234,6 +246,13 @@ impl<'a> Gen<'a> {
         // Globale Klassen und Theme-Variablen sammeln (CSS-Dateien, Dokument)
         let mut global_rules: Vec<(Rule, String)> = unit.global_css.clone();
         global_rules.extend(entry.rules.iter().cloned().map(|r| (r, entry.path.clone())));
+        // `url(…)` in globalen `.css`-Dateien relativ zur `.css`-Datei auflösen – bisher
+        // wurde es relativ zum Dokument gesucht.
+        for (r, f) in &mut global_rules {
+            if f.ends_with(".css") {
+                css::absolutize_urls(&mut r.decls, &crate::compiler::dir_of(f));
+            }
+        }
         for (r, f) in &global_rules {
             match &r.selector {
                 Selector::Root => css::collect_vars(&r.decls, &mut self.theme_vars),
@@ -459,13 +478,28 @@ impl<'a> Gen<'a> {
                 Err(mut e) => self.errors.append(&mut e),
             }
         }
-        if let Some([t, r, b, l]) = &margin {
-            page_args.push(("margin".into(), format!("(top: {t}, right: {r}, bottom: {b}, left: {l})")));
+        // Partielle `@page :left`/`:right`-Ränder erben die Seiten der Basis-`@page`-Regel
+        // (CSS-Kaskade): `@page :left { margin-left: 30mm }` behält die übrigen Ränder.
+        let inherit = |side: Option<[String; 4]>| -> Option<[String; 4]> {
+            side.map(|s| std::array::from_fn(|i| if s[i] == "auto" { margin.as_ref().map_or("auto".into(), |m| m[i].clone()) } else { s[i].clone() }))
+        };
+        let left = inherit(left);
+        let right = inherit(right);
+
+        if let Some(m) = &margin {
+            let dict = page_margin_dict(m, ["top", "right", "bottom", "left"]);
+            if dict != "()" {
+                page_args.push(("margin".into(), dict));
+            }
         }
-        if let Some(rm) = right.or(left.clone().map(|[t, r, b, l]| [t, l, b, r])) {
-            let [t, r, b, l] = rm;
+        if let Some([t, r, b, l]) = right.or(left.clone().map(|[t, r, b, l]| [t, l, b, r])) {
+            // `inside` ist der Bundrand: bei `binding: left` liegt der linke Rand einer
+            // linken Seite außen (CSS: `@page :left { margin-left }`).
+            let dict = page_margin_dict(&[t, b, l, r], ["top", "bottom", "inside", "outside"]);
             page_args.push(("binding".into(), "left".into()));
-            page_args.push(("margin".into(), format!("(top: {t}, bottom: {b}, inside: {l}, outside: {r})")));
+            if dict != "()" {
+                page_args.push(("margin".into(), dict));
+            }
         }
         if let Some((src, fit)) = bg {
             let fit = if fit == "contain" { "contain" } else { "cover" };
@@ -518,7 +552,9 @@ impl<'a> Gen<'a> {
             "code" => vec!["std.raw.where(block: false)".into()],
             "pre" => vec!["std.raw.where(block: true)".into()],
             "table" | "th" | "td" => vec!["std.table".into()],
-            "li" => vec!["std.list".into(), "std.enum".into()],
+            // `li` stylt die Einträge, nicht die ganze Liste (sonst wirkt `padding` auf
+            // jeden Punkt doppelt bzw. auf den Listen-Block statt auf die Zeile).
+            "li" => vec!["std.list.item".into(), "std.enum.item".into()],
             "ul" => vec!["std.list".into()],
             "ol" => vec!["std.enum".into()],
             "blockquote" => vec!["std.quote".into()],
@@ -531,6 +567,7 @@ impl<'a> Gen<'a> {
             _ => vec![],
         };
         let is_heading = elem.starts_with('h') && elem.len() == 2 && elem != "hr";
+        self.warn_element_unsupported(file, &styled, rule.line, &elem);
         for sel in selectors {
             if styled.display == Display::None {
                 self.w(&format!("#show {sel}: none\n"));
@@ -565,14 +602,41 @@ impl<'a> Gen<'a> {
             }
             if elem == "p" {
                 let mut par = styled.par.clone();
+                let mut p_block: Vec<(String, String)> = styled.block.clone();
                 if let Some([t, _, b, _]) = &styled.margin {
-                    par.push(("spacing".into(), format!("calc.max({t}, {b})")));
+                    // Beide Seiten gesetzt → Typsts `spacing`; nur eine Seite → `above`/`below`,
+                    // damit die Gegenseite ihren Standard behält.
+                    if styled.margin_set[0] && styled.margin_set[2] {
+                        par.push(("spacing".into(), format!("calc.max({t}, {b})")));
+                    } else {
+                        if styled.margin_set[0] {
+                            p_block.push(("above".into(), t.clone()));
+                        }
+                        if styled.margin_set[2] {
+                            p_block.push(("below".into(), b.clone()));
+                        }
+                    }
+                }
+                if let Some(w) = &styled.width {
+                    p_block.push(("width".into(), w.clone()));
+                }
+                if let Some(h) = &styled.height {
+                    p_block.push(("height".into(), h.clone()));
                 }
                 if !par.is_empty() {
                     self.w(&format!("#set std.par({})\n", args(&par)));
                 }
                 if let Some(a) = &styled.align {
                     self.w(&format!("#show std.par: set std.align({a})\n"));
+                }
+                if styled.center_block {
+                    // Ohne feste Breite gibt es nichts zu zentrieren – volle Breite.
+                    if styled.width.is_none() {
+                        p_block.push(("width".into(), "100%".into()));
+                    }
+                    self.w(&format!("#show std.par: it => std.align(std.center, std.block({}, it))\n", args(&p_block)));
+                } else if !p_block.is_empty() {
+                    self.w(&format!("#show std.par: it => std.block({}, it)\n", args(&p_block)));
                 }
                 continue;
             }
@@ -586,12 +650,30 @@ impl<'a> Gen<'a> {
             if let Some(w) = &styled.width {
                 block_args.push(("width".into(), w.clone()));
             }
+            if let Some(h) = &styled.height {
+                block_args.push(("height".into(), h.clone()));
+            }
             if let Some([t, _, b, _]) = &styled.margin {
+                // Nur gesetzte Seiten wirken – die Gegenseite behält ihren Standard.
+                let (above, below) = (styled.margin_set[0], styled.margin_set[2]);
                 if is_heading {
-                    self.w(&format!("#show {sel}: set std.block(above: {t}, below: {b})\n"));
+                    let mut sides = vec![];
+                    if above {
+                        sides.push(format!("above: {t}"));
+                    }
+                    if below {
+                        sides.push(format!("below: {b}"));
+                    }
+                    if !sides.is_empty() {
+                        self.w(&format!("#show {sel}: set std.block({})\n", sides.join(", ")));
+                    }
                 } else {
-                    block_args.push(("above".into(), t.clone()));
-                    block_args.push(("below".into(), b.clone()));
+                    if above {
+                        block_args.push(("above".into(), t.clone()));
+                    }
+                    if below {
+                        block_args.push(("below".into(), b.clone()));
+                    }
                 }
             }
             let mut body = "it".to_string();
@@ -600,6 +682,10 @@ impl<'a> Gen<'a> {
             }
             if !block_args.is_empty() {
                 body = format!("std.block({}, {body})", args(&block_args));
+            }
+            if styled.center_block {
+                // `margin: 0 auto` gibt es in Typst nicht – der Block wird zentriert.
+                body = format!("std.align(std.center, {body})");
             }
             let mut stmts = vec![];
             if let Some(b) = &styled.break_before {
@@ -611,6 +697,39 @@ impl<'a> Gen<'a> {
             }
             if body != "it" || stmts.len() > 1 {
                 self.w(&format!("#show {sel}: it => {{ {} }}\n", stmts.join("; ")));
+            }
+        }
+    }
+
+    /// Eigenschaften, die ein Element-Selektor (`p`, `h1`, `.klasse p`) nicht abbilden
+    /// kann, melden statt sie still zu schlucken.
+    fn warn_element_unsupported(&mut self, file: &PrsFile, styled: &Styled, line: usize, elem: &str) {
+        if let Some([_, r, _, l]) = &styled.margin {
+            let mut parts = vec![];
+            if styled.margin_set[1] {
+                parts.push(format!("margin-right: {r}"));
+            }
+            if styled.margin_set[3] {
+                parts.push(format!("margin-left: {l}"));
+            }
+            if !parts.is_empty() {
+                self.warnings.push(
+                    Diagnostic::warning(format!(
+                        "{} bei `{elem}` wird nicht unterstützt – nutze eine Klasse (`<cmp class=\"…\">`) oder `padding`",
+                        parts.join(", ")
+                    ))
+                    .at(&file.path, line),
+                );
+            }
+        }
+        for (what, gesetzt) in [("position", styled.position.is_some()), ("background-image", styled.background_image.is_some())] {
+            if gesetzt {
+                self.warnings.push(
+                    Diagnostic::warning(format!(
+                        "{what} bei `{elem}` wird nicht unterstützt – nutze eine Klasse (`<cmp class=\"…\">`)"
+                    ))
+                    .at(&file.path, line),
+                );
             }
         }
     }
@@ -1451,8 +1570,12 @@ impl<'a> Gen<'a> {
             }
             if is_block {
                 if let Some([t, _, bot, _]) = &st.margin {
-                    b.push(("above".into(), t.clone()));
-                    b.push(("below".into(), bot.clone()));
+                    if st.margin_set[0] {
+                        b.push(("above".into(), t.clone()));
+                    }
+                    if st.margin_set[2] {
+                        b.push(("below".into(), bot.clone()));
+                    }
                 }
             } else {
                 b.retain(|(k, _)| k != "breakable");
@@ -1615,8 +1738,15 @@ impl<'a> Gen<'a> {
         if let Some(h) = &s.height {
             box_args.push(("height".into(), h.clone()));
         }
+        // Nur gesetzte Ränder wirken – ein fehlendes `margin-bottom` darf die Gegenseite
+        // nicht auf `0` ziehen.
         let (mt, mr, mb, ml) = match &s.margin {
-            Some([t, r, b, l]) => (Some(t.clone()), r.clone(), Some(b.clone()), l.clone()),
+            Some([t, r, b, l]) => (
+                s.margin_set[0].then(|| t.clone()),
+                if s.margin_set[1] { r.clone() } else { "0pt".into() },
+                s.margin_set[2].then(|| b.clone()),
+                if s.margin_set[3] { l.clone() } else { "0pt".into() },
+            ),
             None => (None, "0pt".into(), None, "0pt".into()),
         };
         if is_block {
