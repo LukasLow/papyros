@@ -18,6 +18,10 @@ const PRELUDE: &str = include_str!("prelude.typ");
 
 pub const BUILTIN_ELEMENTS: &[&str] = &["cmp", "slot", "br", "hr", "Include", "Header", "Footer"];
 
+/// Platzhalter im erzeugten Typst-Code für die automatische Bibliografie; wird
+/// nach dem Durchlauf durch den echten Aufruf (oder nichts) ersetzt.
+const BIB_PLATZHALTER: &str = "\u{0}__pp_bib_platzhalter__\u{0}";
+
 pub struct Generated {
     pub code: String,
     /// (Byte-Offset im Code, Datei, Zeile)
@@ -57,6 +61,10 @@ struct Gen<'a> {
     page_margin: Option<[String; 4]>,
     used_cite: bool,
     used_bibliography: bool,
+    /// Gerade gerenderte `<Include>`-Dateien (Zyklusschutz, Pfadkette).
+    inc_stack: Vec<String>,
+    /// Gerade expandierte Fußnoten als (Datei, `[^id]`) – Zyklusschutz.
+    fn_stack: Vec<(String, String)>,
 }
 
 pub fn generate(input: Input) -> Result<Generated, Vec<Diagnostic>> {
@@ -75,6 +83,8 @@ pub fn generate(input: Input) -> Result<Generated, Vec<Diagnostic>> {
         page_margin: None,
         used_cite: false,
         used_bibliography: false,
+        inc_stack: vec![],
+        fn_stack: vec![],
     };
     g.program(input.data, input.today);
     if g.errors.is_empty() {
@@ -137,8 +147,11 @@ fn args(list: &[(String, String)]) -> String {
     seen.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join(", ")
 }
 
+/// Typst-Name für einen Zitierstil. Groß-/Kleinschreibung ist egal (`APA` = `apa`),
+/// unbekannte Namen reicht Typst selbst durch und prüft sie dort.
 fn cite_style(name: &str) -> String {
-    match name {
+    let key = name.trim().to_lowercase();
+    match key.as_str() {
         "apa" => "apa",
         "ieee" => "ieee",
         "iso-690" | "iso690" | "din-1505" | "din" => "iso-690-author-date",
@@ -222,8 +235,10 @@ impl<'a> Gen<'a> {
         }
         let bibs: Vec<String> = unit.bibs.iter().map(|b| quote(&format!("/{b}"))).collect();
         self.w(&format!("#let __pp_bib = ({})\n", if bibs.is_empty() { String::new() } else { format!("{},", bibs.join(", ")) }));
+        // Zitierstil: Groß-/Kleinschreibung ist egal, eigene `.csl`-Dateien werden
+        // vorab geprüft (sonst scheitert erst Typst mit einer kryptischen Meldung).
         let style = match entry.front.citation_style.as_deref() {
-            Some(s) if s.ends_with(".csl") => quote(&format!("/{}", join(&entry.dir, s))),
+            Some(s) if s.to_lowercase().ends_with(".csl") => self.resolve_path(&entry, 0, s),
             Some(s) => quote(&cite_style(s)),
             None => quote("apa"),
         };
@@ -301,9 +316,12 @@ impl<'a> Gen<'a> {
             }
         }
 
-        // Inhalt
+        // Inhalt; der Platzhalter für die automatische Bibliografie steht schon
+        // an der richtigen Stelle im Baum (siehe `bib_platzhalter`).
+        let mut blocks = entry.body.blocks.clone();
+        self.bib_platzhalter(&mut blocks);
         let ctx = Ctx { file: &entry, comp: None, pre_line: false, in_flex: false, skip_first_header, skip_first_footer };
-        self.blocks(&ctx, &entry.body.blocks);
+        self.blocks(&ctx, &blocks);
 
         if self.used_bibliography && unit.bibs.is_empty() {
             self.errors.push(
@@ -312,6 +330,7 @@ impl<'a> Gen<'a> {
                     .hint("füge im Kopf `use: literatur.bib` hinzu (BibTeX oder Hayagriva-YAML)"),
             );
         }
+        let mut bib = String::new();
         if self.used_cite && !self.used_bibliography {
             if unit.bibs.is_empty() {
                 self.errors.push(
@@ -320,9 +339,54 @@ impl<'a> Gen<'a> {
                         .hint("füge im Kopf `use: literatur.bib` hinzu (BibTeX oder Hayagriva-YAML)"),
                 );
             } else {
-                self.w("\n#std.bibliography(__pp_bib, style: __pp_cite_style)\n");
+                bib = "\n#std.bibliography(__pp_bib, style: __pp_cite_style)\n".to_string();
             }
         }
+        // Platzhalter ersetzen; ein Platzhalter in nie gerendertem Code wird
+        // entfernt, statt im Typst-Quelltext zu landen.
+        let mut ersatz = bib;
+        while let Some(pos) = self.out.find(BIB_PLATZHALTER) {
+            let ende = pos + BIB_PLATZHALTER.len();
+            let text = std::mem::take(&mut ersatz);
+            self.out.replace_range(pos..ende, &text);
+        }
+        if !ersatz.is_empty() {
+            self.w(&ersatz);
+        }
+    }
+
+    /// Platzhalter für die automatische Bibliografie ans Ende des Dokumentinhalts
+    /// hängen – und zwar innerhalb der letzten umschließenden Komponente
+    /// (`<A4>`, `<Report>`, `<Thesis>` …). Sonst gilt deren `@page` (Format,
+    /// Kopf-/Fußzeile) für die Bibliografie nicht mehr und sie landet auf einer
+    /// US-Letter-Seite ohne Kopf und Fuß.
+    fn bib_platzhalter(&self, blocks: &mut Vec<Block>) {
+        if let Some(Block::Item(item)) = blocks.last_mut()
+            && let Item::Element(el) = item.as_mut()
+            && self.umschliessende_komponente(el)
+        {
+            self.bib_platzhalter(&mut el.children);
+            return;
+        }
+        blocks.push(Block::Item(Box::new(Item::Raw { code: BIB_PLATZHALTER.to_string(), line: 0 })));
+    }
+
+    /// Rendert die Komponente ihren Inhalt an genau dieser Stelle (`<slot/>` oder
+    /// `#__body` auf oberster Ebene)? Nur dann darf die Bibliografie hinein.
+    fn umschliessende_komponente(&self, el: &Element) -> bool {
+        let key = norm_key(&el.name);
+        if BUILTIN_ELEMENTS.iter().any(|b| norm_key(b) == key) {
+            return false;
+        }
+        let Some(comp) = self.comps.get(&key) else { return false };
+        comp.file.body.blocks.iter().any(|b| match b {
+            Block::Item(item) => match item.as_ref() {
+                Item::Element(e) => norm_key(&e.name) == "slot",
+                Item::Raw { code, .. } => code.contains("__body"),
+                _ => false,
+            },
+            _ => false,
+        })
     }
 
     fn file_for(&self, path: &str) -> Option<std::rc::Rc<PrsFile>> {
@@ -1042,15 +1106,33 @@ impl<'a> Gen<'a> {
                 self.inlines(ctx, body, true);
                 self.w("];");
             }
-            Inline::FootnoteRef(id) => match ctx.file.body.footnotes.get(id) {
-                Some(body) => {
-                    let body = body.clone();
-                    self.w("#std.footnote[");
-                    self.inlines(ctx, &body, true);
-                    self.w("];");
+            Inline::FootnoteRef(id) => {
+                let Some((file, body)) = self.footnote_body(ctx, id) else {
+                    self.err(ctx.file, 0, format!("Fußnote [^{id}] hat keine Definition `[^{id}]: …`"));
+                    return;
+                };
+                // Zyklusschutz: `[^1]: siehe [^1]` würde sonst endlos expandieren.
+                let key = (file.path.clone(), id.clone());
+                if let Some(start) = self.fn_stack.iter().position(|k| *k == key) {
+                    let mut kette: Vec<String> = self.fn_stack[start..].iter().map(|(_, i)| format!("[^{i}]")).collect();
+                    kette.push(format!("[^{id}]"));
+                    self.err(ctx.file, 0, format!("Fußnoten verweisen im Kreis: {}", kette.join(" → ")));
+                    return;
                 }
-                None => self.err(ctx.file, 0, format!("Fußnote [^{id}] hat keine Definition `[^{id}]: …`")),
-            },
+                let fctx = Ctx {
+                    file: &file,
+                    comp: ctx.comp,
+                    pre_line: false,
+                    in_flex: ctx.in_flex,
+                    skip_first_header: ctx.skip_first_header,
+                    skip_first_footer: ctx.skip_first_footer,
+                };
+                self.fn_stack.push(key);
+                self.w("#std.footnote[");
+                self.inlines(&fctx, &body, true);
+                self.w("];");
+                self.fn_stack.pop();
+            }
             Inline::LineBreak => self.w("#std.linebreak();"),
             Inline::SoftBreak => {
                 if ctx.pre_line {
@@ -1333,14 +1415,49 @@ impl<'a> Gen<'a> {
         paths.sort();
         for p in paths {
             let Some(file) = self.unit.includes.get(&p).cloned() else { continue };
+            // Zyklusschutz: a.prs → b.prs → a.prs würde sonst endlos einbinden.
+            if let Some(start) = self.inc_stack.iter().position(|s| *s == p) {
+                let mut kette: Vec<&str> = self.inc_stack[start..].iter().map(String::as_str).collect();
+                kette.push(&p);
+                self.errors.push(
+                    Diagnostic::error(format!("`<Include>` läuft im Kreis: {}", kette.join(" → ")))
+                        .at(&ctx.file.path, el.line)
+                        .hint("eine der eingebundenen Dateien darf die andere nicht wieder einbinden"),
+                );
+                continue;
+            }
             self.w("#[\n");
             for r in &file.rules {
                 self.element_rule(&file, r, None);
             }
             let ictx = Ctx { file: &file, comp: None, pre_line: false, in_flex: false, skip_first_header: ctx.skip_first_header, skip_first_footer: ctx.skip_first_footer };
+            self.inc_stack.push(p.clone());
             self.blocks(&ictx, &file.body.blocks);
+            self.inc_stack.pop();
             self.w("]\n\n");
         }
+    }
+
+    /// Fußnotentext zu `[^id]`: erst in der aktuellen Datei, dann in der
+    /// Einstiegsdatei, den Includes und Komponenten – Fußnoten gelten projektweit,
+    /// damit eine Fußnote auch über eine `<Include>`-Grenze hinweg funktioniert.
+    fn footnote_body(&self, ctx: &Ctx, id: &str) -> Option<(std::rc::Rc<PrsFile>, Vec<Inline>)> {
+        let mut kandidaten: Vec<std::rc::Rc<PrsFile>> = vec![];
+        if let Some(f) = self.file_for(&ctx.file.path) {
+            kandidaten.push(f);
+        }
+        kandidaten.push(self.unit.entry.clone());
+        let mut include_pfade: Vec<String> = self.unit.includes.keys().cloned().collect();
+        include_pfade.sort();
+        for p in include_pfade {
+            if let Some(f) = self.unit.includes.get(&p) {
+                kandidaten.push(f.clone());
+            }
+        }
+        for c in &self.unit.components {
+            kandidaten.push(c.file.clone());
+        }
+        kandidaten.iter().find_map(|f| f.body.footnotes.get(id).map(|body| (f.clone(), body.clone())))
     }
 
     /// Stil eines Elements aus Klassen + style-Attribut.

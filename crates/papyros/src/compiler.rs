@@ -253,6 +253,8 @@ impl Loader<'_> {
                     return;
                 }
                 self.resolve_uses(&file);
+                // `<Include>` darf auch innerhalb einer Komponente stehen.
+                self.collect_includes(&file);
                 self.components.push(Component { name, file });
             }
             "css" => {
