@@ -1834,6 +1834,12 @@ fn strip_root_attrs(svg: &str, remove: &[&str]) -> String {
         while i < bytes.len() && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'=' | b'>' | b'/') {
             i += 1;
         }
+        // Kein Attributname an dieser Stelle (z. B. das `/` in `<svg / >`): Zeichen
+        // überspringen, sonst macht die Schleife keinen Fortschritt und läuft endlos.
+        if i == name_start {
+            i += 1;
+            continue;
+        }
         let name = &svg[name_start..i];
         let mut attr_end = i;
         if bytes.get(i) == Some(&b'=') {
@@ -1930,5 +1936,31 @@ mod tests {
         assert!(!out.contains("width="));
         assert!(!out.contains("class="));
         assert!(out.contains("viewBox=\"0 0 24 24\""));
+    }
+
+    /// `strip_root_attrs` in einem Thread mit Zeitlimit ausführen, damit eine
+    /// Regression (Endlosschleife) den Test rot statt ewig laufen lässt.
+    fn strip_mit_limit(svg: &str, remove: &[&str]) -> String {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (svg, remove) = (svg.to_string(), remove.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        std::thread::spawn(move || {
+            let remove: Vec<&str> = remove.iter().map(|s| s.as_str()).collect();
+            let _ = tx.send(strip_root_attrs(&svg, &remove));
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5)).expect("strip_root_attrs hängt (Endlosschleife)")
+    }
+
+    #[test]
+    fn strip_svg_attrs_ohne_haenger() {
+        // Ein einzelnes `/` (ohne direkt folgendes `>`) begann kein Attribut und
+        // rückte `i` nicht weiter -> Endlosschleife/OOM. Es wird übersprungen.
+        assert_eq!(strip_mit_limit("<svg / ><path/></svg>", &["width"]), "<svg><path/></svg>");
+        assert_eq!(
+            strip_mit_limit(r#"<svg / viewBox="0 0 24 24"><path/></svg>"#, &["width", "height"]),
+            r#"<svg viewBox="0 0 24 24"><path/></svg>"#
+        );
+        assert_eq!(strip_mit_limit(r#"<svg /foo width="9" height="9"></svg>"#, &["width", "height"]), "<svg foo></svg>");
+        // Unvollständiges Tag bleibt unverändert.
+        assert_eq!(strip_mit_limit("<svg /", &["width"]), "<svg /");
     }
 }
