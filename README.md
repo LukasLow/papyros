@@ -32,6 +32,7 @@ cargo build --release -p papyros-cli          # baut target/release/papyros
 papyros new brief mein-brief.papyros           # Vorlagen: leer, brief, rechnung, hausarbeit, report, flyer
 papyros build mein-brief.papyros               # → mein-brief.papyros/.out/mein-brief.pdf
 papyros build mein-brief.papyros --format svg  # → SVG pro Seite in .out/
+papyros build mein-brief.papyros -o bericht.pdf # Ausgabeziel statt .out/ (`-o -` = stdout, `-o ordner` = JSONL)
 papyros watch mein-brief.papyros               # SVG-Live-Vorschau auf http://127.0.0.1:4242
 papyros build rechnung.papyros --data kunden.jsonl   # Serienbrief: ein PDF pro Zeile
 papyros std                                    # alle eingebauten std/-Komponenten anzeigen

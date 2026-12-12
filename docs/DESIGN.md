@@ -242,10 +242,11 @@ Eingebaute Standard-Tokens (über `:root { --accent: #... }` zentral überschrei
 papyros build rechnung.papyros --data rechnung.json      # → rechnung.papyros/.out/…pdf
 papyros build flyer.papyros --format svg                 # → SVG pro Seite in .out/ (nativ über typst-svg)
 papyros build brief.papyros --data adressen.jsonl        # Serienbrief: 1 PDF pro Zeile in .out/ (AST & FontBook gecacht)
+papyros build brief.prs -o bericht.pdf                   # Ausgabeziel statt .out/; `-o -` = stdout, `-o ordner` bei JSONL
 papyros check projekt.papyros
 papyros watch projekt.papyros [--host 127.0.0.1] [--port 4242]  # scroll-stabile SVG-Live-Vorschau + PDF-Download
 papyros new <vorlage> <ziel>   # leer, brief, rechnung, hausarbeit, report, flyer
-papyros pack <ordner>          # Ordner → eine .papyros-Datei
+papyros pack <ordner>          # Ordner → eine .papyros-Datei (`brief.papyros/` → `brief.papyros.zip`)
 papyros std                    # Standardbibliothek anzeigen
 ```
 
