@@ -76,6 +76,16 @@ fn runden_halbe_cent_kaufmaennisch() {
 }
 
 #[test]
+fn runden_trotz_float_darstellung() {
+    // 2,675 ist als f64 2,67499999…; kaufmännisch trotzdem 2,68 € (und −2,68 € bei Gutschriften).
+    let p = rechnung("vat={19}");
+    let t = text(&p, Some(r#"{"posten":[{"text":"A","price":2.675}]}"#));
+    assert!(t.contains("2,68\u{a0}€"), "2,675 € muss auf 2,68 € aufrunden:\n{t}");
+    let t = text(&p, Some(r#"{"posten":[{"text":"Gutschrift","price":-2.675}]}"#));
+    assert!(t.contains("2,68\u{a0}€") && !t.contains("2,67\u{a0}€"), "−2,675 € muss auf −2,68 € runden:\n{t}");
+}
+
+#[test]
 fn mwst_auf_krumme_betraege() {
     // 3 × 1,111 € → je 1,11 €, Netto 3,33 €, 19 % = 0,6327 € → 0,63 €, Brutto 3,96 €.
     let p = rechnung("vat={19}");
