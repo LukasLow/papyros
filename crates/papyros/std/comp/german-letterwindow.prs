@@ -19,14 +19,14 @@ props:
 #let __box = std.block(width: 85mm, height: 45mm, inset: (x: 5mm), spacing: 0pt, [
   #std.block(height: __vermerk_h, width: 100%, spacing: 0pt, std.align(std.bottom, {
     if sender != none {
-      std.text(size: 6.8pt, fill: std.rgb("#4b5563"), std.underline(sender))
+      std.text(size: 6.8pt, fill: __pp_color("muted", "#6b7280"), std.underline(sender))
     }
     if note != none {
       std.linebreak()
-      std.text(size: 7.5pt, fill: std.rgb("#374151"), __lines(note))
+      std.text(size: 7.5pt, fill: __pp_color("muted", "#6b7280"), __lines(note))
     }
   }))
-  #std.block(above: 2.5mm, spacing: 0pt, std.text(size: 10pt, fill: std.rgb("#111827"), __lines(recipient)))
+  #std.block(above: 2.5mm, spacing: 0pt, std.text(size: 10pt, fill: __pp_color("text", "#111827"), __lines(recipient)))
 ])
 #if positioned {
   std.place(std.top + std.left, dx: 20mm - page_left, dy: __top - page_top, __box)

@@ -13,18 +13,18 @@ props:
   #std.v(2cm)
   #std.align(std.center)[
     #if logo != none { std.image(logo, width: 3.5cm); std.v(1.2cm) }
-    #std.line(length: 100%, stroke: 1.5pt + std.rgb("#2b3a4a"))
+    #std.line(length: 100%, stroke: 1.5pt + __pp_color("accent", "#2b3a4a"))
     #std.v(0.8cm)
-    #std.text(size: 26pt, weight: "bold", fill: std.rgb("#1a2433"), title)
+    #std.text(size: 26pt, weight: "bold", fill: __pp_color("text", "#111827"), title)
     #if subtitle != none {
       std.v(0.4cm)
-      std.text(size: 13pt, fill: std.rgb("#4b5563"), subtitle)
+      std.text(size: 13pt, fill: __pp_color("muted", "#6b7280"), subtitle)
     }
     #std.v(0.8cm)
-    #std.line(length: 100%, stroke: 0.6pt + std.rgb("#2b3a4a"))
+    #std.line(length: 100%, stroke: 0.6pt + __pp_color("accent", "#2b3a4a"))
     #std.v(2.5cm)
     #if author != none { std.text(size: 12pt, author); std.v(0.4cm) }
-    #if date != none { std.text(size: 11pt, fill: std.rgb("#4b5563"), date); std.v(0.4cm) }
+    #if date != none { std.text(size: 11pt, fill: __pp_color("muted", "#6b7280"), date); std.v(0.4cm) }
     #if meta != none {
       for m in __pp_iter(meta) { std.text(size: 10.5pt, __pp_str(m)); std.linebreak() }
     }

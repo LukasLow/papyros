@@ -19,7 +19,7 @@ props:
       columns: (auto, 1fr),
       column-gutter: 3.5mm,
       row-gutter: 1.4mm,
-      ..__rows.map(((k, v)) => (std.text(fill: std.rgb("#6b7280"), k), __pp_str(v))).flatten(),
+      ..__rows.map(((k, v)) => (std.text(fill: __pp_color("muted", "#6b7280"), k), __pp_str(v))).flatten(),
     )
   }
 })

@@ -9,11 +9,11 @@ props:
 ---
 <typst>
 #let __cap = if caption != none and credit != none {
-  [#caption #std.text(size: 8pt, fill: std.rgb("#6b7280"))[(#credit)]]
+  [#caption #std.text(size: 8pt, fill: __pp_color("muted", "#6b7280"))[(#credit)]]
 } else if caption != none {
   caption
 } else if credit != none {
-  std.text(size: 8pt, fill: std.rgb("#6b7280"), credit)
+  std.text(size: 8pt, fill: __pp_color("muted", "#6b7280"), credit)
 } else { none }
 #let __fig = std.figure(std.image(src, width: width), caption: __cap)
 #if id != none { [#__fig #std.label(id)] } else { __fig }

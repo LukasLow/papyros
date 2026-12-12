@@ -21,7 +21,7 @@ h3 { font-size: 12pt; }
     std.align(std.right, std.text(size: 9pt, fill: __pp_color("muted", "#6b7280"), __t))
   },
   footer: context if std.counter(std.page).get().first() > 1 {
-    std.align(std.center, std.text(size: 9.5pt, fill: std.rgb("#4b5563"))[#std.counter(std.page).display()])
+    std.align(std.center, std.text(size: 9.5pt, fill: __pp_color("muted", "#6b7280"))[#std.counter(std.page).display()])
   },
 )
 #__body
