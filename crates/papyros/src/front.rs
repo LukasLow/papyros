@@ -73,6 +73,48 @@ impl Ty {
 pub const TYPE_NAMES: &[&str] =
     &["string", "text", "number", "int", "bool", "length", "color", "date", "content", "image", "path", "file", "any", "list", "object"];
 
+/// Typst-Schlüsselwörter: als Prop- oder Datenname taugen sie nicht als `#let`-Bezeichner.
+pub const KEYWORDS: &[&str] = &[
+    "and", "as", "auto", "break", "continue", "context", "else", "false", "for", "if", "import", "in", "include", "let", "none",
+    "not", "or", "return", "set", "show", "true", "while",
+];
+
+pub fn is_keyword(name: &str) -> bool {
+    KEYWORDS.contains(&name)
+}
+
+/// Namen, die papyros im Dokument- und Komponenten-Scope selbst belegt.
+pub const RESERVED_PROPS: &[&str] = &["class", "style", "slot", "slots", "__slots", "__body", "data"];
+
+/// Prüft einen Prop-Namen. `top` = Prop einer Komponente; Objektfelder prüfen wir mit,
+/// weil `-` und Schlüsselwörter auch in `{user.first-name}` bzw. `{user.for}` brechen.
+pub fn prop_name_problem(name: &str, top: bool) -> Option<String> {
+    if name.contains('-') {
+        return Some(format!("`-` ist in Namen nicht erlaubt – nutze `_`, z. B. `{}`", name.replace('-', "_")));
+    }
+    if !is_ident(name) {
+        return Some(format!("`{name}` ist kein gültiger Name (Buchstaben, Ziffern und `_`, nicht mit einer Ziffer beginnend)"));
+    }
+    if is_keyword(name) {
+        return Some(format!("`{name}` ist ein Typst-Schlüsselwort und kann keine Variable sein"));
+    }
+    if top && RESERVED_PROPS.contains(&name) {
+        return Some(match name {
+            "data" => "`data` ist reserviert – darunter liegen alle Datenfelder".to_string(),
+            "class" | "style" | "slot" => {
+                format!("`{name}` ist reserviert: es ist ein Attribut, kein Prop (Klassen, Styles und Slots werden am Element gesetzt)")
+            }
+            other => format!("`{other}` ist reserviert: papyros belegt den Namen intern (Slots und Body einer Komponente)"),
+        });
+    }
+    None
+}
+
+fn is_ident(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_') && chars.all(|c| c.is_alphanumeric() || c == '_')
+}
+
 /// Ergebnis von [`split`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Head<'a> {
@@ -259,6 +301,14 @@ fn parse_props(map: &akku::yaml::Mapping, yaml: &str, base: usize, file: &str) -
             continue;
         };
         let line = line_of(yaml, base, name);
+        if let Some(msg) = prop_name_problem(name, true) {
+            errors.push(
+                Diagnostic::error(format!("Prop `{name}`: {msg}")).at(file, line).hint(
+                    "Props werden im Komponenten-Körper zu Variablen – erlaubt sind Buchstaben, Ziffern und `_`",
+                ),
+            );
+            continue;
+        }
         match parse_ty(v) {
             Ok((ty, default, optional)) => {
                 let required = default.is_none() && !optional;
@@ -299,6 +349,9 @@ fn parse_ty(v: &Yaml) -> Result<(Ty, Option<String>, bool), String> {
                 let Some(name) = k.as_str() else {
                     return Err(format!("Feldname `{k}` ist kein Text ({})", yaml_type(k)));
                 };
+                if let Some(msg) = prop_name_problem(name, false) {
+                    return Err(format!("Feld `{name}`: {msg}"));
+                }
                 let (ty, default, optional) = parse_ty(v)?;
                 let required = default.is_none() && !optional;
                 fields.push(Prop { name: name.to_string(), ty, default, required, line: 0 });
@@ -372,6 +425,104 @@ fn split_default(s: &str) -> (&str, Option<&str>) {
 
 // ── Daten prüfen und nach Typst übersetzen ────────────────────────
 
+/// Farbe (CSS-Farbname, `#hex`, `rgb()`/`rgba()`/`cmyk()`) als Typst-Ausdruck mit
+/// `std.`-Präfix – ein Prop namens `rgb` darf die Farbe nicht kapern.
+pub fn color_to_typst(s: &str) -> Result<String, String> {
+    let code = crate::css::color(s)?;
+    Ok(match code.strip_prefix("rgb(") {
+        Some(rest) => format!("std.rgb({rest}"),
+        None => code,
+    })
+}
+
+/// Anführungszeichen um einen Textwert entfernen (`"navy"` → `navy`).
+fn unquote(s: &str) -> Option<&str> {
+    let inner = s.strip_prefix('"').and_then(|r| r.strip_suffix('"')).or_else(|| s.strip_prefix('\'').and_then(|r| r.strip_suffix('\'')))?;
+    Some(inner.trim())
+}
+
+fn ident_like(s: &str) -> bool {
+    is_ident(s) && !is_keyword(s)
+}
+
+/// Literal-Standardwerte typspezifisch übersetzen – `color = navy` →
+/// `std.rgb("#000080")`, `date = 2026-01-01` → `std.datetime(…)`, `width = 3cm` → `3cm`.
+/// `Ok(None)` heißt: kein Literal, der Wert ist ein papyros-Ausdruck.
+pub fn literal_default(d: &str, ty: &Ty) -> Result<Option<String>, String> {
+    let trimmed = d.trim();
+    let quoted = unquote(trimmed);
+    let raw = quoted.unwrap_or(trimmed);
+    match ty {
+        Ty::Color => match color_to_typst(raw) {
+            Ok(code) => Ok(Some(code)),
+            // Ein Variablenname darf weiter als Ausdruck gelesen werden (`color = akzent`).
+            Err(_) if quoted.is_none() && ident_like(raw) => Ok(None),
+            Err(msg) => Err(msg),
+        },
+        Ty::Date => match parse_date(raw) {
+            Some((y, m, day)) => Ok(Some(format!("std.datetime(year: {y}, month: {m}, day: {day})"))),
+            None if quoted.is_some() => Err(format!("Datum im Format JJJJ-MM-TT erwartet, gefunden {raw:?}")),
+            None => Ok(None),
+        },
+        Ty::Length => match crate::css::length(raw) {
+            Ok(code) => Ok(Some(code)),
+            Err(_) if quoted.is_none() && ident_like(raw) => Ok(None),
+            Err(msg) => Err(msg),
+        },
+        _ => Ok(None),
+    }
+}
+
+/// Standardwert eines Feldes als Typst-Code: Literal (typspezifisch) oder Ausdruck.
+pub fn default_to_typst(d: &str, ty: &Ty, path: &str, errors: &mut Vec<String>) -> String {
+    match literal_default(d, ty) {
+        Ok(Some(code)) => code,
+        Ok(None) => match crate::expr::translate(d) {
+            Ok(code) => code,
+            Err(msg) => {
+                errors.push(format!("`{path}`: Standardwert `{d}` ist kein gültiger Ausdruck: {msg}"));
+                "none".into()
+            }
+        },
+        Err(msg) => {
+            errors.push(format!("`{path}`: {msg}"));
+            "none".into()
+        }
+    }
+}
+
+/// Standardwerte einer Objekt-Struktur als Typst-Dict (rekursiv) – füllt auch
+/// fehlende verschachtelte Objekte mit ihren Feld-Standardwerten.
+pub fn object_defaults(fields: &[Prop], path: &str, errors: &mut Vec<String>) -> String {
+    let parts: Vec<String> = fields
+        .iter()
+        .map(|f| {
+            let sub = format!("{path}.{}", f.name);
+            let code = match &f.default {
+                Some(d) => default_to_typst(d, &f.ty, &sub, errors),
+                None => match &f.ty {
+                    Ty::Object(inner) if !inner.is_empty() => object_defaults(inner, &sub, errors),
+                    _ => "none".to_string(),
+                },
+            };
+            format!("{}: {code}", quote(&f.name))
+        })
+        .collect();
+    dict(&parts)
+}
+
+/// Standardwert eines Feldes (ohne Daten): Feld-Default, Standardwerte eines
+/// verschachtelten Objekts oder `none`.
+fn field_default(f: &Prop, path: &str, errors: &mut Vec<String>) -> String {
+    match &f.default {
+        Some(d) => default_to_typst(d, &f.ty, path, errors),
+        None => match &f.ty {
+            Ty::Object(inner) if !inner.is_empty() => object_defaults(inner, path, errors),
+            _ => "none".to_string(),
+        },
+    }
+}
+
 /// JSON-Wert gegen Typ prüfen und als Typst-Literal liefern.
 pub fn value_to_typst(v: &Json, ty: &Ty, path: &str, errors: &mut Vec<String>) -> String {
     match (ty, v) {
@@ -382,11 +533,17 @@ pub fn value_to_typst(v: &Json, ty: &Ty, path: &str, errors: &mut Vec<String>) -
         (Ty::Number, Json::Number(n)) => number(n.as_f64(), n.as_i64()),
         (Ty::Int, Json::Number(n)) if n.as_i64().is_some() => n.as_i64().unwrap_or_default().to_string(),
         (Ty::Bool, Json::Bool(b)) => b.to_string(),
-        (Ty::Length, Json::String(s)) if is_length(s) => s.trim().to_string(),
+        (Ty::Length, Json::String(s)) => crate::css::length(s).unwrap_or_else(|msg| {
+            errors.push(format!("`{path}`: {msg}"));
+            "none".into()
+        }),
         (Ty::Length, Json::Number(n)) => format!("{}pt", n.as_f64()),
-        (Ty::Color, Json::String(s)) => format!("rgb({})", quote(s.trim())),
+        (Ty::Color, Json::String(s)) => color_to_typst(s).unwrap_or_else(|msg| {
+            errors.push(format!("`{path}`: {msg}"));
+            "none".into()
+        }),
         (Ty::Date, Json::String(s)) => match parse_date(s) {
-            Some((y, m, d)) => format!("datetime(year: {y}, month: {m}, day: {d})"),
+            Some((y, m, d)) => format!("std.datetime(year: {y}, month: {m}, day: {d})"),
             None => {
                 errors.push(format!("`{path}`: Datum im Format JJJJ-MM-TT erwartet, gefunden {s:?}"));
                 "none".into()
@@ -409,10 +566,9 @@ pub fn value_to_typst(v: &Json, ty: &Ty, path: &str, errors: &mut Vec<String>) -
                     }
                     Some(val) => parts.push(format!("{}: {}", quote(&f.name), value_to_typst(val, &f.ty, &sub, errors))),
                     None if f.required => errors.push(format!("Feld `{sub}` fehlt (erwartet {})", f.ty.name())),
-                    None => {
-                        let d = f.default.as_deref().map_or(Ok("none".to_string()), crate::expr::translate);
-                        parts.push(format!("{}: {}", quote(&f.name), d.unwrap_or_else(|_| "none".into())));
-                    }
+                    // Fehlende Felder mit ihren Standardwerten füllen (verschachtelt rekursiv) –
+                    // ein kaputter Standardwert darf nicht still als `none` durchgehen.
+                    None => parts.push(format!("{}: {}", quote(&f.name), field_default(f, &sub, errors))),
                 }
             }
             for (k, val) in obj.iter() {
