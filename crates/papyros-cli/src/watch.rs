@@ -1,12 +1,13 @@
 //! `papyros watch`: bei Änderungen neu bauen, scroll-stabile SVG-Live-Vorschau (+ PDF-Download) über akku::http.
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use akku::cli::Matches;
 use akku::http::{App, Response, ResponseBuilder, StatusCode};
-use papyros::{Diagnostic, Options, Project};
+use papyros::{Diagnostic, Options, Prepared, Project};
 
 /// Zustand der Vorschau: zuletzt erfolgreicher Build plus letzte Meldungen.
 #[derive(Default)]
@@ -223,7 +224,7 @@ pub fn status_response(s: &State) -> Response {
 }
 
 /// Kopie des Zustands für die Handler (Lock nicht über `await`/Antwortbau halten).
-fn snapshot() -> State {
+fn state_copy() -> State {
     state()
         .lock()
         .map(|s| State {
@@ -238,28 +239,155 @@ fn snapshot() -> State {
 }
 
 async fn pages() -> Response {
-    pages_response(&snapshot())
+    pages_response(&state_copy())
 }
 
 async fn status() -> Response {
-    status_response(&snapshot())
+    status_response(&state_copy())
 }
 
-fn newest_mtime(path: &Path) -> SystemTime {
-    if path.is_file() {
-        return std::fs::metadata(path)
-            .and_then(|m| m.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH);
+// ---------------------------------------------------------------- Dateien beobachten
+
+/// Stempel einer Datei: Änderungszeit (ns seit der Epoche) **und** Größe.
+///
+/// Nur die jüngste `mtime` zu vergleichen reicht nicht: eine gelöschte Datei
+/// hinterlässt keine neuere Zeit, und eine neue Datei mit älterer Zeit fällt
+/// ebenfalls durch. Pfad + Stempel macht aus dem Vergleich eine echte
+/// Momentaufnahme (Änderung, Anlegen, Löschen).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    /// `mtime` in Nanosekunden seit der Epoche.
+    pub mtime: u128,
+    pub size: u64,
+}
+
+/// Momentaufnahme aller beobachteten Dateien (`Pfad → Stempel`).
+///
+/// Verglichen wird die ganze Map: ein fehlender Pfad heißt „gelöscht“.
+pub type Snapshot = BTreeMap<PathBuf, Stamp>;
+
+/// Neben einer einzelnen `.prs`-Datei liest der Build auch CSS, SVG, Bilder,
+/// Schriften und Daten aus demselben Ordner – diese Endungen werden mitbeobachtet.
+const NACHBAR_ENDUNGEN: &[&str] = &[
+    "prs", "typ", "css", "svg", "json", "jsonl", "ndjson", "ttf", "otf", "png", "jpg", "jpeg", "gif", "webp", "tif", "tiff",
+];
+
+/// So tief wird neben einer einzelnen `.prs` höchstens geschaut (wie beim Laden).
+const NACHBAR_TIEFE: usize = 3;
+
+/// Obergrenze je Momentaufnahme – ein `watch` auf `~` darf die Schleife nicht ausbremsen.
+const MAX_DATEIEN: usize = 4000;
+
+/// Wurzelpfade, die beobachtet werden: das Projekt und eine externe `--data`-Datei.
+pub fn watch_roots(project: &Path, data: Option<&str>) -> Vec<PathBuf> {
+    let mut roots = vec![project.to_path_buf()];
+    // `--data -` (stdin) lässt sich beim nächsten Rebuild nicht erneut lesen.
+    if let Some(path) = data.filter(|d| *d != crate::STDIN) {
+        let path = PathBuf::from(path);
+        if !roots.contains(&path) {
+            roots.push(path);
+        }
     }
-    akku::fs::WalkBuilder::new(path)
-        .include_hidden(false)
-        .skip_errors(true)
-        .build()
-        .flatten()
-        .filter(|e| e.is_file() && !e.path.components().any(|c| c.as_os_str() == ".out"))
-        .filter_map(|e| e.metadata().ok()?.modified().ok())
-        .max()
-        .unwrap_or(SystemTime::UNIX_EPOCH)
+    roots
+}
+
+/// Stempel einer Datei; `None`, wenn sie nicht (mehr) lesbar ist.
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    Some(Stamp { mtime, size: meta.len() })
+}
+
+/// Momentaufnahme aller Dateien unter den Wurzeln.
+///
+/// Wurzeln dürfen Dateien oder Ordner sein (auch gelöscht/fehlend). Ordner werden
+/// rekursiv gelesen, bei einer einzelnen `.prs` zusätzlich die Nachbardateien.
+pub fn snapshot(roots: &[PathBuf]) -> Snapshot {
+    let mut out = Snapshot::new();
+    for root in roots {
+        if root.is_dir() {
+            sammle_ordner(root, None, &mut out);
+        } else if root.is_file() {
+            sammle_datei(root, &mut out);
+            // Einzelne `.prs`: der Build nimmt CSS/Bilder/Daten aus demselben Ordner mit.
+            if root.extension().is_some_and(|e| e == "prs")
+                && let Some(dir) = root.parent()
+            {
+                let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+                sammle_ordner(dir, Some(NACHBAR_ENDUNGEN), &mut out);
+            }
+        }
+        // Fehlt die Wurzel (gelöscht), bleibt sie einfach ohne Eintrag – genau das
+        // ist die Änderung, die der Vergleich sieht.
+    }
+    out
+}
+
+fn sammle_datei(path: &Path, out: &mut Snapshot) {
+    if out.len() < MAX_DATEIEN
+        && let Some(s) = stamp(path)
+    {
+        out.insert(path.to_path_buf(), s);
+    }
+}
+
+/// Ordner rekursiv einsammeln, optional nur Dateien mit bestimmten Endungen.
+fn sammle_ordner(dir: &Path, endungen: Option<&[&str]>, out: &mut Snapshot) {
+    let mut walk = akku::fs::WalkBuilder::new(dir);
+    if endungen.is_some() {
+        walk = walk.max_depth(NACHBAR_TIEFE);
+    }
+    // Sortiert, damit die Obergrenze `MAX_DATEIEN` bei jedem Durchlauf dieselben
+    // Dateien abschneidet (sonst gälte abgeschnittenes als Änderung).
+    for entry in walk.include_hidden(false).skip_errors(true).sort_by_name(true).build().flatten() {
+        if out.len() >= MAX_DATEIEN {
+            return;
+        }
+        if !entry.is_file() || ist_rauschen(&entry.path) {
+            continue;
+        }
+        let endung_passt = match endungen {
+            None => true,
+            Some(liste) => entry.path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                let e = e.to_ascii_lowercase();
+                liste.contains(&e.as_str())
+            }),
+        };
+        if !endung_passt {
+            continue;
+        }
+        sammle_datei(&entry.path, out);
+    }
+}
+
+/// Ausgabe (`.out/`), versteckte Pfade und fremde Build-Ordner lösen keinen Build
+/// aus – sonst baut `watch` nach dem Schreiben seiner eigenen PDF endlos weiter.
+fn ist_rauschen(path: &Path) -> bool {
+    path.components().any(|c| match c {
+        Component::Normal(name) => {
+            let name = name.to_string_lossy();
+            name.starts_with('.') || name == "target" || name == "node_modules"
+        }
+        _ => false,
+    })
+}
+
+/// Was sich seit der letzten Momentaufnahme geändert hat (leer = nichts).
+///
+/// Enthält geänderte/angelegte **und** gelöschte Pfade, damit ein Rebuild auch
+/// nach dem Verschwinden einer Datei ausgelöst wird.
+pub fn changes<'a>(old: &'a Snapshot, new: &'a Snapshot) -> Vec<&'a Path> {
+    let mut out: Vec<&'a Path> =
+        new.iter().filter(|(path, stamp)| old.get(*path) != Some(*stamp)).map(|(path, _)| path.as_path()).collect();
+    out.extend(old.keys().filter(|path| !new.contains_key(*path)).map(PathBuf::as_path));
+    out
+}
+
+/// Ein Lauf für die Vorschau: PDF, SVG-Seiten und Warnungen aus **einer**
+/// Kompilierung ([`papyros::CompiledDocument`]).
+pub fn build_preview(prepared: &Prepared<'_>, opts: &Options) -> Result<(Vec<u8>, Vec<String>, Vec<Diagnostic>), Vec<Diagnostic>> {
+    let doc = prepared.compile(opts)?;
+    Ok((doc.to_pdf()?, doc.to_svg(), doc.warnings().to_vec()))
 }
 
 fn rebuild(path: &Path, data: Option<&str>) {
@@ -270,17 +398,14 @@ fn rebuild(path: &Path, data: Option<&str>) {
         let prepared = project.prepare().map_err(|e| (e, vec![]))?;
         // Vorschau = erster Lauf: Beispieldaten oder der erste Datensatz.
         let opts = Options { data: data.runs().first().and_then(|(d, _)| *d), today: crate::today() };
-        // Warnungen aus Quelltext und Typst-Lauf sammeln; bei Fehlern bleiben sie erhalten.
-        let svg_out = prepared.render_svg(&opts).map_err(|e| (e, vec![]))?;
-        let pdf_out = prepared.render(&opts).map_err(|e| (e, vec![]))?;
-        let mut warnings = svg_out.warnings;
-        warnings.extend(pdf_out.warnings);
+        // PDF und SVG aus **einer** Kompilierung (Warnungen sonst doppelt).
+        let (pdf, svgs, warnings) = build_preview(&prepared, &opts).map_err(|e| (e, vec![]))?;
         let out_dir = crate::out_dir(path);
         let _ = std::fs::create_dir_all(&out_dir);
         let name_data = opts.data.or(prepared.default_data());
         let file = out_dir.join(project.output_name(name_data, None));
-        let _ = std::fs::write(&file, &pdf_out.pdf);
-        Ok((pdf_out.pdf, svg_out.pages, warnings))
+        let _ = std::fs::write(&file, &pdf);
+        Ok((pdf, svgs, warnings))
     })();
     let ms = start.elapsed().as_millis();
     let mut s = state().lock().expect("Lock");
@@ -312,15 +437,18 @@ pub fn run(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     let port = m.get_str("port").unwrap_or("4242").to_string();
     rebuild(&path, data.as_deref());
 
+    // Projekt **und** externe `--data`-Datei beobachten, nicht nur das Projekt.
+    let roots = watch_roots(&path, data.as_deref());
     let watch_path = path.clone();
+    let watch_data = data.clone();
     std::thread::spawn(move || {
-        let mut last = newest_mtime(&watch_path);
+        let mut last = snapshot(&roots);
         loop {
             std::thread::sleep(Duration::from_millis(250));
-            let now = newest_mtime(&watch_path);
-            if now != last {
+            let now = snapshot(&roots);
+            if !changes(&last, &now).is_empty() {
                 last = now;
-                rebuild(&watch_path, data.as_deref());
+                rebuild(&watch_path, watch_data.as_deref());
             }
         }
     });

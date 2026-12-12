@@ -67,6 +67,52 @@ pub struct SvgOutput {
     pub source: String,
 }
 
+/// Ein fertig kompiliertes Dokument: **ein** Typst-Lauf, aus dem sich PDF,
+/// SVG-Seiten, Text, Seitenzahl und Warnungen ableiten lassen.
+///
+/// Wer mehrere Ausgabeformen braucht (Live-Vorschau, PDF plus Textprüfung),
+/// kompiliert damit nur einmal statt je Ziel erneut.
+pub struct CompiledDocument {
+    document: PagedDocument,
+    warnings: Vec<Diagnostic>,
+    /// Erzeugter Typst-Code – für `--emit-typst`, ohne ein zweites Codegen.
+    source: String,
+}
+
+impl CompiledDocument {
+    /// Seitenzahl des kompilierten Dokuments.
+    pub fn pages(&self) -> usize {
+        self.document.pages().len()
+    }
+
+    /// Warnungen aus Quelltext und Typst-Lauf (jede genau einmal).
+    pub fn warnings(&self) -> &[Diagnostic] {
+        &self.warnings
+    }
+
+    /// Erzeugter Typst-Code dieses Laufs.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// PDF-Bytes aus dem bereits kompilierten Dokument.
+    pub fn to_pdf(&self) -> Result<Vec<u8>, Vec<Diagnostic>> {
+        typst_pdf::pdf(&self.document, &typst_pdf::PdfOptions::default())
+            .map_err(|errors| errors.iter().map(|d| Diagnostic::error(d.message.to_string())).collect::<Vec<_>>())
+    }
+
+    /// Ein SVG pro Seite.
+    pub fn to_svg(&self) -> Vec<String> {
+        let svg_opts = typst_svg::SvgOptions::default();
+        self.document.pages().iter().map(|p| typst_svg::svg(p, &svg_opts)).collect()
+    }
+
+    /// Gerenderter Text je Seite (z. B. für Inhaltstests).
+    pub fn extract_text(&self) -> Vec<String> {
+        self.document.pages().iter().map(|p| frame_text(&p.frame)).collect()
+    }
+}
+
 pub const ENTRY: &str = "+document.prs";
 const MAX_FILE: u64 = 200 * 1024 * 1024;
 /// Gesamtgröße aller entpackten Dateien (Zip-Bomben-Schutz).
@@ -252,6 +298,11 @@ impl Project {
         self.prepare()?.check(opts)
     }
 
+    /// Einmal kompilieren → [`CompiledDocument`] (PDF, SVG, Text aus einem Lauf).
+    pub fn compile(&self, opts: &Options) -> Result<CompiledDocument, Vec<Diagnostic>> {
+        self.prepare()?.compile(opts)
+    }
+
     /// Kompilieren → PDF.
     pub fn render(&self, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
         self.prepare()?.render(opts)
@@ -308,27 +359,29 @@ impl<'a> Prepared<'a> {
     }
 
     pub fn check(&self, opts: &Options) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
-        self.compile(opts, false).map(|o| o.warnings)
+        self.compile(opts).map(|doc| doc.warnings)
     }
 
     pub fn render(&self, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
-        self.compile(opts, true)
+        let doc = self.compile(opts)?;
+        let pages = doc.pages();
+        let pdf = doc.to_pdf()?;
+        Ok(Output { pdf, pages, warnings: doc.warnings, source: doc.source })
     }
 
     pub fn render_svg(&self, opts: &Options) -> Result<SvgOutput, Vec<Diagnostic>> {
-        let (document, warnings, source) = self.compile_doc(opts)?;
-        let svg_opts = typst_svg::SvgOptions::default();
-        let pages = document.pages().iter().map(|p| typst_svg::svg(p, &svg_opts)).collect();
-        Ok(SvgOutput { pages, warnings, source })
+        let doc = self.compile(opts)?;
+        let pages = doc.to_svg();
+        Ok(SvgOutput { pages, warnings: doc.warnings, source: doc.source })
     }
 
     pub fn extract_text(&self, opts: &Options) -> Result<Vec<String>, Vec<Diagnostic>> {
-        let (document, _, _) = self.compile_doc(opts)?;
-        Ok(document.pages().iter().map(|p| frame_text(&p.frame)).collect())
+        Ok(self.compile(opts)?.extract_text())
     }
 
-    /// Liefert Dokument, Warnungen und den erzeugten Typst-Code aus **einem** Lauf.
-    fn compile_doc(&self, opts: &Options) -> Result<(PagedDocument, Vec<Diagnostic>, String), Vec<Diagnostic>> {
+    /// **Einmal** kompilieren; PDF, SVG, Text, Seitenzahl und Warnungen kommen
+    /// danach aus demselben Lauf ([`CompiledDocument`]).
+    pub fn compile(&self, opts: &Options) -> Result<CompiledDocument, Vec<Diagnostic>> {
         let data = self.data_for(opts)?;
         let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today })?;
         let world = world::MemoryWorld::new(generated.code.clone(), &self.files, &self.fonts, opts.today);
@@ -339,19 +392,7 @@ impl<'a> Prepared<'a> {
             Ok(doc) => doc,
             Err(errors) => return Err(errors.iter().map(|d| map_diag(&world, &generated.marks, d, Severity::Error)).collect()),
         };
-        Ok((document, warnings, generated.code))
-    }
-
-    fn compile(&self, opts: &Options, pdf: bool) -> Result<Output, Vec<Diagnostic>> {
-        let (document, warnings, source) = self.compile_doc(opts)?;
-        let pages = document.pages().len();
-        let bytes = if pdf {
-            typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
-                .map_err(|errors| errors.iter().map(|d| Diagnostic::error(d.message.to_string())).collect::<Vec<_>>())?
-        } else {
-            vec![]
-        };
-        Ok(Output { pdf: bytes, pages, warnings, source })
+        Ok(CompiledDocument { document, warnings, source: generated.code })
     }
 }
 

@@ -9,6 +9,8 @@ mod codegen_include_bib;
 mod codegen_layout;
 #[path = "codegen-props.rs"]
 mod codegen_props;
+#[path = "compiled_document.rs"]
+mod compiled_document;
 #[path = "compiler-components.rs"]
 mod compiler_components;
 #[path = "css-details.rs"]
