@@ -1,0 +1,15 @@
+[package]
+name = "papyros"
+description = "Dokumente wie Svelte-Komponenten bauen: Markdown + Komponenten + CSS, Daten rein, PDF raus."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+akku.workspace = true
+typst.workspace = true
+typst-pdf.workspace = true
+typst-svg.workspace = true
+typst-layout.workspace = true
+typst-kit.workspace = true

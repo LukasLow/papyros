@@ -1,0 +1,15 @@
+/* Dark Mode: reines Schwarz, helle Schrift, Textmarker-Gelb als einziger Akzent.
+   Nur die abgebildeten Briefe bleiben weiß, weil sie Papier zeigen. */
+@page { background: #000000; }
+body { font-size: 9.5pt; line-height: 1.42; color: #f2f2f2; hyphens: none; }
+pre { font-family: monospace; font-size: 7.4pt; line-height: 1.45; }
+code { font-family: monospace; font-size: 1.08em; }
+
+/* Größere Schrift für Seiten mit wenig Text */
+.luftig { font-size: 11pt; }
+.luftig pre { font-size: 8.6pt; }
+.mittel { font-size: 10.5pt; }
+.mittel pre { font-size: 7.9pt; }
+
+.ueberschrift { font-size: 27pt; font-weight: bold; line-height: 1.08; letter-spacing: -0.02em; color: #ffffff; margin: 0 0 5mm 0; }
+.einleitung { font-size: 12pt; line-height: 1.42; margin: 0 0 8mm 0; }

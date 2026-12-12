@@ -1,0 +1,24 @@
+# conix — one Nix container per project; https://search.nixos.org for package names.
+# The project root (this directory) is /workspace in the container.
+
+# nixpkgs attribute names, always from the latest nixpkgs-unstable (no version pins).
+# Always included: bash, coreutils, curl, diff, file, find, awk, git, grep, sed, tar, gzip, less, ps, unzip, which, xz.
+# rustup statt cargo/rustc aus nixpkgs, weil wir das Ziel wasm32-unknown-unknown brauchen.
+packages = ["rustup", "gcc", "pkg-config", "poppler-utils", "wasm-bindgen-cli", "binaryen", "nodejs"]
+
+# Shell script that runs once per container whenever it changes,
+# e.g. "rustup toolchain install stable".
+setup = '''
+rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+rustup default stable
+'''
+
+# Extra PATH entries inside the container, e.g. ["/root/.cargo/bin"].
+path = ["/root/.cargo/bin"]
+
+# Published ports, e.g. ["8080:8080"].
+# 4242 = `papyros watch` Live-Vorschau
+ports = ["4242:4242"]
+
+# Command prefixes conix refuses to run, e.g. ["git push"].
+block = []

@@ -1,0 +1,8 @@
+---
+# Abbildungsverzeichnis.
+props:
+  title: string = "Abbildungsverzeichnis"
+---
+<typst>
+#std.outline(title: title, target: std.figure.where(kind: std.image))
+</typst>

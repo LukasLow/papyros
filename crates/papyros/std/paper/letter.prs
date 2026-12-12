@@ -1,0 +1,14 @@
+---
+# US Letter (8.5 × 11 in).
+props:
+  landscape: bool = false
+  margin: length = 25mm
+---
+<style>
+@page {
+  size: {11in if landscape else 8.5in} {8.5in if landscape else 11in};
+  margin: {margin};
+}
+</style>
+
+<slot/>

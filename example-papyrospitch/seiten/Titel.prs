@@ -1,0 +1,18 @@
+<style>
+.titelseite { height: 210mm; width: 148mm; padding: 12mm; background: #000000; color: #ffffff; }
+.marke { font-size: 15pt; font-weight: bold; margin: 0 0 11mm 0; }
+.gross { font-size: 50pt; font-weight: bold; line-height: 0.98; letter-spacing: -0.035em; margin: 0 0 8mm 0; }
+.sub { font-size: 13pt; line-height: 1.35; width: 112mm; }
+.links { position: absolute; left: -14mm; top: 96mm; background: #b4b4b4; transform: rotate(-9deg); width: 84mm; }
+.rechts { position: absolute; left: 54mm; top: 98mm; background: #cccccc; transform: rotate(8deg); width: 84mm; }
+.mitte { position: absolute; left: 21mm; top: 84mm; background: #ffffff; width: 82mm; }
+</style>
+
+<cmp class="titelseite">
+  <cmp class="marke">papyros</cmp>
+  <cmp class="gross">Daten rein,<br/>PDF raus.</cmp>
+  <cmp class="sub">Dokumente bauen wie Svelte-Komponenten: mit Markdown, CSS und deinen Daten.</cmp>
+  <cmp class="links"><svg src="../assets/brief-2.svg" width="84mm"/></cmp>
+  <cmp class="rechts"><svg src="../assets/brief-3.svg" width="84mm"/></cmp>
+  <cmp class="mitte"><svg src="../assets/brief-1.svg" width="82mm"/></cmp>
+</cmp>

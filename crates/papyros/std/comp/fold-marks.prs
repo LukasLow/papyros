@@ -1,0 +1,18 @@
+---
+# Falz- und Lochmarken nach DIN 5008 (Form A: 87/192 mm, Form B: 105/210 mm; Lochmarke: 148.5 mm).
+# Setzt die Marken relativ zum Seitenrand (page_left / page_top der aktuellen Seite).
+props:
+  form: string = "B"
+  punch: bool = true
+  page_left: length = 25mm
+  page_top: length = 20mm
+---
+<typst>
+#let __ys = if std.upper(form) == "A" { (87mm, 192mm) } else { (105mm, 210mm) }
+#for y in __ys {
+  std.place(std.top + std.left, dx: 5mm - page_left, dy: y - page_top, std.line(length: 4mm, stroke: 0.35pt + std.luma(135)))
+}
+#if punch {
+  std.place(std.top + std.left, dx: 5mm - page_left, dy: 148.5mm - page_top, std.line(length: 7mm, stroke: 0.35pt + std.luma(135)))
+}
+</typst>

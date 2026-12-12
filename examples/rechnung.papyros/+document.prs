@@ -1,0 +1,18 @@
+---
+title: Rechnung
+use: std/norm/din5008-invoice
+data: beispiel.json
+output: "Rechnung-{number}"
+props:
+  number: string
+  date: date
+  customer: object
+  items: list
+---
+<din5008-invoice
+  number={number}
+  date={date}
+  customer={customer}
+  items={items}
+  sender={{"name": "Max Muster Design", "street": "Musterweg 1", "city": "12345 Berlin", "email": "hallo@example.com", "iban": "DE00 0000 0000 0000 0000 00", "bank": "Musterbank", "tax_id": "12/345/67890"}}
+/>

@@ -1,0 +1,52 @@
+---
+# Unterschriftsblock (1-spaltig für Briefe oder 2-spaltig für Verträge).
+props:
+  greeting: string?
+  name: string?
+  role: string?
+  place_date: string?
+  second_name: string?
+  second_role: string?
+  line: bool = false
+---
+<style>
+.wrap { margin-top: 5mm; break-inside: avoid; }
+.gruss { margin-bottom: 11mm; }
+.abstand { height: 10mm; }
+.zwei { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12mm; }
+.linie { width: 62mm; border-top: 0.4pt solid var(--muted); margin-bottom: 1.5mm; }
+.ort { font-size: 8pt; color: var(--muted); }
+.name { font-weight: bold; }
+.rolle { font-size: 8.5pt; color: var(--muted); }
+</style>
+
+<cmp class="wrap">
+  {#if greeting != None and greeting != ""}
+  <cmp class="gruss">{greeting}</cmp>
+  {:else}
+  <cmp class="abstand"/>
+  {/if}
+
+  {#if second_name != None}
+  <cmp class="zwei">
+    <cmp>
+      {#if line}<cmp class="linie"/>{/if}
+      {#if place_date != None}<cmp class="ort">{place_date}</cmp>{/if}
+      {#if name != None}<cmp class="name">{name}</cmp>{/if}
+      {#if role != None}<cmp class="rolle">{role}</cmp>{/if}
+    </cmp>
+    <cmp>
+      {#if line}<cmp class="linie"/>{/if}
+      <cmp class="name">{second_name}</cmp>
+      {#if second_role != None}<cmp class="rolle">{second_role}</cmp>{/if}
+    </cmp>
+  </cmp>
+  {:else}
+  <cmp>
+    {#if line}<cmp class="linie"/>{/if}
+    {#if place_date != None}<cmp class="ort">{place_date}</cmp>{/if}
+    {#if name != None}<cmp class="name">{name}</cmp>{/if}
+    {#if role != None}<cmp class="rolle">{role}</cmp>{/if}
+  </cmp>
+  {/if}
+</cmp>

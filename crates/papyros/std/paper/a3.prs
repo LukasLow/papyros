@@ -1,0 +1,14 @@
+---
+# DIN A3 (297 × 420 mm).
+props:
+  landscape: bool = false
+  margin: length = 20mm
+---
+<style>
+@page {
+  size: {420mm if landscape else 297mm} {297mm if landscape else 420mm};
+  margin: {margin};
+}
+</style>
+
+<slot/>

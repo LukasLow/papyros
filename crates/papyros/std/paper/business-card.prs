@@ -1,0 +1,13 @@
+---
+# Visitenkarte (ISO 7810 ID-1, 85 × 55 mm).
+props:
+  margin: length = 5mm
+---
+<style>
+@page {
+  size: 85mm 55mm;
+  margin: {margin};
+}
+</style>
+
+<slot/>

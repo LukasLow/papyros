@@ -1,0 +1,8 @@
+---
+# Literaturverzeichnis (benötigt eine per `use: literatur.bib` eingebundene Literaturdatei).
+props:
+  title: string = "Literaturverzeichnis"
+---
+<typst>
+#std.bibliography(__pp_bib, title: title, style: __pp_cite_style)
+</typst>

@@ -1,0 +1,14 @@
+---
+# DIN A7 (74 × 105 mm).
+props:
+  landscape: bool = false
+  margin: length = 8mm
+---
+<style>
+@page {
+  size: {105mm if landscape else 74mm} {74mm if landscape else 105mm};
+  margin: {margin};
+}
+</style>
+
+<slot/>

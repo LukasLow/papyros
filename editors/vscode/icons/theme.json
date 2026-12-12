@@ -1,0 +1,51 @@
+{
+  "iconDefinitions": {
+    "dokument": {
+      "iconPath": "./dokument.svg"
+    },
+    "komponente": {
+      "iconPath": "./komponente.svg"
+    },
+    "paket": {
+      "iconPath": "./paket.svg"
+    },
+    "daten": {
+      "iconPath": "./daten.svg"
+    },
+    "stil": {
+      "iconPath": "./stil.svg"
+    },
+    "datei": {
+      "iconPath": "./datei.svg"
+    },
+    "ordner": {
+      "iconPath": "./ordner.svg"
+    },
+    "ordner-offen": {
+      "iconPath": "./ordner-offen.svg"
+    }
+  },
+  "file": "datei",
+  "folder": "ordner",
+  "folderExpanded": "ordner-offen",
+  "rootFolder": "ordner",
+  "rootFolderExpanded": "ordner-offen",
+  "fileNames": {
+    "+document.prs": "dokument"
+  },
+  "fileExtensions": {
+    "prs": "komponente",
+    "papyros": "paket",
+    "json": "daten",
+    "jsonl": "daten",
+    "ndjson": "daten",
+    "csv": "daten",
+    "bib": "daten",
+    "css": "stil"
+  },
+  "languageIds": {
+    "papyros": "komponente",
+    "json": "daten",
+    "css": "stil"
+  }
+}

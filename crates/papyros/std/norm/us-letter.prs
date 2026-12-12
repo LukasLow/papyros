@@ -1,0 +1,36 @@
+---
+# US Business Letter (US Letter, Full-Block-Format).
+lang: en
+use:
+  - std/comp/signature
+props:
+  sender: string?
+  recipient: string
+  date: string?
+  subject: string?
+  greeting: string = "Sincerely,"
+  name: string?
+  role: string?
+---
+<style>
+@page { size: letter; margin: 1in; }
+body { font-size: 10.5pt; text-align: left; }
+.sender { font-size: 9.5pt; color: var(--muted); white-space: pre-line; margin-bottom: 6mm; }
+.block { white-space: pre-line; margin-bottom: 6mm; }
+.subject { font-weight: bold; margin-bottom: 6mm; }
+</style>
+
+{#if sender != None}
+<cmp class="sender">{sender}</cmp>
+{/if}
+{#if date != None}
+<cmp class="block">{date}</cmp>
+{/if}
+<cmp class="block">{recipient}</cmp>
+{#if subject != None}
+<cmp class="subject">Re: {subject}</cmp>
+{/if}
+<slot/>
+{#if (greeting != None and greeting != "") or name != None}
+<signature greeting={greeting} name={name} role={role}/>
+{/if}

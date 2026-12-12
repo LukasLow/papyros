@@ -1,0 +1,43 @@
+<Seite nummer={3}>
+<cmp class="luftig">
+  <cmp class="ueberschrift">In vier Schritten<br/>zum ersten PDF</cmp>
+  <cmp class="einleitung">Du brauchst nur Git und Rust.</cmp>
+
+  <Schritt nummer="1" titel="Installieren">
+    <Code>
+```
+git clone https://github.com/LukasLow/papyros
+cd papyros
+cargo install --path crates/papyros-cli
+```
+    </Code>
+  </Schritt>
+
+  <Schritt nummer="2" titel="Vorlage anlegen">
+    <Code>
+```
+papyros new brief mein-brief.papyros
+```
+    </Code>
+    <cmp style="margin: 3mm 0 0 0">Es gibt auch `rechnung`, `hausarbeit`, `report`, `flyer` und `leer`.</cmp>
+  </Schritt>
+
+  <Schritt nummer="3" titel="Schreiben und zusehen">
+    <Code>
+```
+papyros watch mein-brief.papyros
+```
+    </Code>
+    <cmp style="margin: 3mm 0 0 0">Öffne `localhost:4242` und bearbeite `+document.prs`. Die Vorschau aktualisiert sich bei jedem Speichern.</cmp>
+  </Schritt>
+
+  <Schritt nummer="4" titel="PDF bauen">
+    <Code>
+```
+papyros build mein-brief.papyros
+```
+    </Code>
+    <cmp style="margin: 3mm 0 0 0">Das PDF liegt danach im Projekt unter `.out/`.</cmp>
+  </Schritt>
+</cmp>
+</Seite>

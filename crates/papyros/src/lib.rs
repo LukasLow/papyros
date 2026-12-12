@@ -1,0 +1,455 @@
+//! # papyros
+//!
+//! Dokumente wie Svelte-Komponenten bauen: Markdown + Komponenten + CSS.
+//! Daten rein, PDF raus – als Rust-Funktion, CLI oder WASM.
+//!
+//! ```no_run
+//! let pdf = papyros::render("# Hallo\n\nWelt", None).unwrap();
+//! assert!(pdf.starts_with(b"%PDF"));
+//! ```
+//!
+//! Der Kern greift nie selbst auf das Dateisystem oder das Netz zu: Dateien
+//! kommen als Map `Pfad → Bytes` herein.
+
+pub mod ast;
+pub mod codegen;
+pub mod compiler;
+pub mod css;
+pub mod diag;
+pub mod expr;
+pub mod front;
+pub mod markdown;
+pub mod parse;
+pub mod stdlib;
+mod world;
+
+use std::collections::BTreeMap;
+
+pub use akku::json::Value as Json;
+pub use diag::{Diagnostic, Severity};
+use typst::WorldExt;
+use typst_layout::PagedDocument;
+
+/// Ein papyros-Projekt: alle Dateien im Speicher.
+#[derive(Clone)]
+pub struct Project {
+    files: BTreeMap<String, Vec<u8>>,
+    entry: String,
+    name: String,
+}
+
+/// Optionen für eine Kompilierung.
+#[derive(Default, Clone, Copy)]
+pub struct Options<'a> {
+    /// Daten für die Props von `+document.prs`. `None` = Beispieldaten aus `data:` im Kopf.
+    pub data: Option<&'a Json>,
+    /// Datum für `today` (Jahr, Monat, Tag).
+    pub today: Option<(i32, u8, u8)>,
+}
+
+/// Ergebnis einer erfolgreichen Kompilierung.
+pub struct Output {
+    pub pdf: Vec<u8>,
+    pub pages: usize,
+    pub warnings: Vec<Diagnostic>,
+}
+
+/// Ergebnis einer SVG-Kompilierung (ein SVG-String pro Seite).
+pub struct SvgOutput {
+    pub pages: Vec<String>,
+    pub warnings: Vec<Diagnostic>,
+}
+
+pub const ENTRY: &str = "+document.prs";
+const MAX_FILE: u64 = 200 * 1024 * 1024;
+
+/// Kurzform: eine `.prs`-Quelle (und optional JSON-Daten) → PDF.
+pub fn render(source: &str, data_json: Option<&str>) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    let project = Project::from_source(source);
+    let data = data_json.map(parse_json).transpose().map_err(|e| vec![e])?;
+    project.render(&Options { data: data.as_ref(), today: None }).map(|o| o.pdf)
+}
+
+pub fn parse_json(text: &str) -> Result<Json, Diagnostic> {
+    akku::json::parse(text).map_err(|e| Diagnostic::error(format!("JSON ungültig: {e}")))
+}
+
+/// Normalisiert Projektpfade: `/`-getrennt, ohne führendes `/` oder `./`.
+fn norm_path(p: &str) -> String {
+    compiler::join("/", &p.replace('\\', "/"))
+}
+
+impl Project {
+    /// Ein Projekt aus einer einzelnen Quelle.
+    pub fn from_source(source: &str) -> Self {
+        let mut files = BTreeMap::new();
+        files.insert(ENTRY.to_string(), source.as_bytes().to_vec());
+        Self { files, entry: ENTRY.into(), name: "dokument".into() }
+    }
+
+    /// Ein Projekt aus einer Map `Pfad → Inhalt`. Einstieg: `+document.prs`
+    /// oder die einzige `.prs`-Datei im Wurzelverzeichnis.
+    pub fn from_files(files: impl IntoIterator<Item = (String, Vec<u8>)>) -> Result<Self, Diagnostic> {
+        let files: BTreeMap<String, Vec<u8>> = files.into_iter().map(|(k, v)| (norm_path(&k), v)).collect();
+        let entry = find_entry(&files)?;
+        Ok(Self { files, entry, name: "dokument".into() })
+    }
+
+    /// Gepacktes Projekt (`.papyros`-Datei = Zip).
+    pub fn from_zip(bytes: &[u8]) -> Result<Self, Diagnostic> {
+        use akku::archive::zip::ZipReader;
+        let mut reader =
+            ZipReader::new(std::io::Cursor::new(bytes)).map_err(|e| Diagnostic::error(format!("keine gültige .papyros-Datei: {e}")))?;
+        let entries: Vec<_> = reader.entries().iter().filter(|e| !e.is_dir()).cloned().collect();
+        let mut files = BTreeMap::new();
+        for e in entries {
+            let data = reader.read_entry(&e, MAX_FILE).map_err(|err| Diagnostic::error(format!("{}: {err}", e.name())))?;
+            files.insert(norm_path(e.name()), data);
+        }
+        // Gepackter Ordner `name.papyros/…` → Präfix entfernen
+        if !files.keys().any(|k| k == ENTRY)
+            && let Some(prefix) = files.keys().find_map(|k| k.strip_suffix(ENTRY).filter(|p| p.ends_with('/')).map(str::to_string))
+        {
+            files = files.into_iter().filter_map(|(k, v)| k.strip_prefix(&prefix).map(|s| (s.to_string(), v))).collect();
+        }
+        let entry = find_entry(&files)?;
+        Ok(Self { files, entry, name: "dokument".into() })
+    }
+
+    /// Projekt von der Platte laden: Ordner, `.papyros`-Datei oder einzelne `.prs`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open(path: &std::path::Path) -> Result<Self, Diagnostic> {
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.strip_suffix(".papyros").or_else(|| n.strip_suffix(".prs")).unwrap_or(n).to_string())
+            .unwrap_or_else(|| "dokument".into());
+        let meta = std::fs::metadata(path).map_err(|e| Diagnostic::error(format!("{}: {e}", path.display())))?;
+        let mut project = if meta.is_dir() {
+            let files = read_dir_files(path)?;
+            if files.is_empty() {
+                return Err(Diagnostic::error(format!("{}: Ordner ist leer", path.display())));
+            }
+            Self::from_files(files)?
+        } else if path.extension().is_some_and(|e| e == "papyros") {
+            let bytes = std::fs::read(path).map_err(|e| Diagnostic::error(format!("{}: {e}", path.display())))?;
+            Self::from_zip(&bytes)?
+        } else {
+            let text = std::fs::read(path).map_err(|e| Diagnostic::error(format!("{}: {e}", path.display())))?;
+            let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or(ENTRY).to_string();
+            let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+            let mut files = read_dir_files_limited(dir).unwrap_or_default();
+            files.retain(|(k, _)| !k.ends_with(".prs") || k == &file_name);
+            files.push((file_name.clone(), text));
+            let files: BTreeMap<String, Vec<u8>> = files.into_iter().map(|(k, v)| (norm_path(&k), v)).collect();
+            Self { files, entry: file_name, name: name.clone() }
+        };
+        project.name = name;
+        Ok(project)
+    }
+
+    pub fn files(&self) -> &BTreeMap<String, Vec<u8>> {
+        &self.files
+    }
+
+    pub fn entry(&self) -> &str {
+        &self.entry
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn set_name(&mut self, name: impl Into<String>) {
+        self.name = name.into();
+    }
+
+    /// Projekt als eine `.papyros`-Datei (Zip).
+    pub fn to_zip(&self) -> Result<Vec<u8>, Diagnostic> {
+        use akku::archive::deflate::CompressionLevel;
+        use akku::archive::zip::ZipWriter;
+        let mut w = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (path, data) in &self.files {
+            w.add_file(path, data, CompressionLevel::default()).map_err(|e| Diagnostic::error(format!("{path}: {e}")))?;
+        }
+        Ok(w.finish().map_err(|e| Diagnostic::error(e.to_string()))?.into_inner())
+    }
+
+    /// Beispieldaten aus `data:` im Kopf von `+document.prs`.
+    pub fn default_data(&self) -> Result<Option<Json>, Diagnostic> {
+        let Some(text) = self.files.get(&self.entry).and_then(|b| std::str::from_utf8(b).ok()) else { return Ok(None) };
+        let (yaml, _, _) = front::split(text);
+        let Some((yaml, line)) = yaml else { return Ok(None) };
+        let Ok(f) = front::parse(yaml, line, &self.entry) else { return Ok(None) };
+        let Some(path) = f.data else { return Ok(None) };
+        let full = compiler::join(&compiler::dir_of(&self.entry), &path);
+        let bytes = self
+            .files
+            .get(&full)
+            .ok_or_else(|| Diagnostic::error(format!("Beispieldaten `{full}` (aus `data:`) nicht gefunden")).in_file(&self.entry))?;
+        let text = std::str::from_utf8(bytes).map_err(|_| Diagnostic::error(format!("{full}: kein UTF-8")))?;
+        parse_json(text).map(Some).map_err(|d| d.in_file(&full))
+    }
+
+    /// Projekt einmalig parsen und Fonts cachen – ideal für Serienbriefe (JSONL).
+    pub fn prepare(&self) -> Result<Prepared<'_>, Vec<Diagnostic>> {
+        let unit = compiler::load(&self.files, &self.entry)?;
+        let default_data = self.default_data().map_err(|e| vec![e])?;
+        let fonts = world::FontCache::new(&self.files, &unit.fonts);
+        Ok(Prepared { project: self, unit, default_data, fonts })
+    }
+
+    /// Erzeugten Typst-Code liefern (zum Debuggen).
+    pub fn typst_source(&self, opts: &Options) -> Result<String, Vec<Diagnostic>> {
+        self.prepare()?.typst_source(opts)
+    }
+
+    /// Prüfen und kompilieren, ohne PDF zu erzeugen.
+    pub fn check(&self, opts: &Options) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
+        self.prepare()?.check(opts)
+    }
+
+    /// Kompilieren → PDF.
+    pub fn render(&self, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
+        self.prepare()?.render(opts)
+    }
+
+    /// Kompilieren → SVG (ein SVG pro Seite).
+    pub fn render_svg(&self, opts: &Options) -> Result<SvgOutput, Vec<Diagnostic>> {
+        self.prepare()?.render_svg(opts)
+    }
+
+    /// Kompilieren und gerenderten Text je Seite extrahieren (z. B. für Inhaltstests).
+    pub fn extract_text(&self, opts: &Options) -> Result<Vec<String>, Vec<Diagnostic>> {
+        self.prepare()?.extract_text(opts)
+    }
+}
+
+/// Vorbereitetes Projekt (geparster AST + gecachter FontBook) für schnelles Serien-Rendering.
+pub struct Prepared<'a> {
+    project: &'a Project,
+    unit: compiler::Unit,
+    default_data: Option<Json>,
+    fonts: world::FontCache,
+}
+
+impl<'a> Prepared<'a> {
+    pub fn default_data(&self) -> Option<&Json> {
+        self.default_data.as_ref()
+    }
+
+    pub fn typst_source(&self, opts: &Options) -> Result<String, Vec<Diagnostic>> {
+        let data = opts.data.or(self.default_data.as_ref());
+        let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today })?;
+        Ok(generated.code)
+    }
+
+    pub fn check(&self, opts: &Options) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
+        self.compile(opts, false).map(|o| o.warnings)
+    }
+
+    pub fn render(&self, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
+        self.compile(opts, true)
+    }
+
+    pub fn render_svg(&self, opts: &Options) -> Result<SvgOutput, Vec<Diagnostic>> {
+        let (document, warnings) = self.compile_doc(opts)?;
+        let svg_opts = typst_svg::SvgOptions::default();
+        let pages = document.pages().iter().map(|p| typst_svg::svg(p, &svg_opts)).collect();
+        Ok(SvgOutput { pages, warnings })
+    }
+
+    pub fn extract_text(&self, opts: &Options) -> Result<Vec<String>, Vec<Diagnostic>> {
+        let (document, _) = self.compile_doc(opts)?;
+        Ok(document.pages().iter().map(|p| frame_text(&p.frame)).collect())
+    }
+
+    fn compile_doc(&self, opts: &Options) -> Result<(PagedDocument, Vec<Diagnostic>), Vec<Diagnostic>> {
+        let data = opts.data.or(self.default_data.as_ref());
+        let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today })?;
+        let world = world::MemoryWorld::new(generated.code.clone(), &self.project.files, &self.fonts, opts.today);
+        let warned = typst::compile::<PagedDocument>(&world);
+        let mut warnings = generated.warnings.clone();
+        warnings.extend(warned.warnings.iter().map(|d| map_diag(&world, &generated.marks, d, Severity::Warning)));
+        let document = match warned.output {
+            Ok(doc) => doc,
+            Err(errors) => return Err(errors.iter().map(|d| map_diag(&world, &generated.marks, d, Severity::Error)).collect()),
+        };
+        Ok((document, warnings))
+    }
+
+    fn compile(&self, opts: &Options, pdf: bool) -> Result<Output, Vec<Diagnostic>> {
+        let (document, warnings) = self.compile_doc(opts)?;
+        let pages = document.pages().len();
+        let bytes = if pdf {
+            typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
+                .map_err(|errors| errors.iter().map(|d| Diagnostic::error(d.message.to_string())).collect::<Vec<_>>())?
+        } else {
+            vec![]
+        };
+        Ok(Output { pdf: bytes, pages, warnings })
+    }
+}
+
+impl Project {
+
+    /// Dateiname für die Ausgabe: `output:` im Kopf (mit `{feld}`) oder Projektname.
+    pub fn output_name(&self, data: Option<&Json>, index: Option<usize>) -> String {
+        let template = self
+            .files
+            .get(&self.entry)
+            .and_then(|b| std::str::from_utf8(b).ok())
+            .and_then(|t| front::split(t).0)
+            .and_then(|(y, l)| front::parse(y, l, &self.entry).ok())
+            .and_then(|f| f.output);
+        let mut name = match template {
+            Some(t) => fill_template(&t, data),
+            None => match index {
+                Some(i) => format!("{}-{:03}", self.name, i + 1),
+                None => self.name.clone(),
+            },
+        };
+        name = name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '_' }).collect();
+        if !name.ends_with(".pdf") {
+            name.push_str(".pdf");
+        }
+        name
+    }
+}
+
+fn fill_template(t: &str, data: Option<&Json>) -> String {
+    let mut out = String::new();
+    let mut rest = t;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let Some(close) = rest[open..].find('}') else { break };
+        let key = rest[open + 1..open + close].trim();
+        let value = data.and_then(|d| d.get_path(key)).map(|v| match v {
+            Json::String(s) => s.clone(),
+            other => akku::json::to_string(other),
+        });
+        out.push_str(&value.unwrap_or_default());
+        rest = &rest[open + close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn find_entry(files: &BTreeMap<String, Vec<u8>>) -> Result<String, Diagnostic> {
+    if files.contains_key(ENTRY) {
+        return Ok(ENTRY.into());
+    }
+    let root_prs: Vec<&String> = files.keys().filter(|k| k.ends_with(".prs") && !k.contains('/')).collect();
+    match root_prs.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => Err(Diagnostic::error("kein Einstieg gefunden").hint("lege eine Datei `+document.prs` an")),
+        many => Err(Diagnostic::error(format!(
+            "mehrere .prs-Dateien und kein `+document.prs`: {}",
+            many.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+        ))
+        .hint("benenne die Einstiegsdatei in `+document.prs` um")),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_dir_files(root: &std::path::Path) -> Result<Vec<(String, Vec<u8>)>, Diagnostic> {
+    let mut out = vec![];
+    for entry in akku::fs::WalkBuilder::new(root).sort_by_name(true).include_hidden(false).build() {
+        let entry = entry.map_err(|e| Diagnostic::error(e.to_string()))?;
+        if !entry.is_file() {
+            continue;
+        }
+        let rel = entry.path.strip_prefix(root).unwrap_or(&entry.path);
+        let rel_s = rel.to_string_lossy().replace('\\', "/");
+        if rel_s.starts_with(".out/") || rel_s.split('/').any(|s| s.starts_with('.') || s == "target" || s == "node_modules") {
+            continue;
+        }
+        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if size > MAX_FILE {
+            continue;
+        }
+        let data = std::fs::read(&entry.path).map_err(|e| Diagnostic::error(format!("{}: {e}", entry.path.display())))?;
+        out.push((rel_s, data));
+    }
+    Ok(out)
+}
+
+/// Für einzelne `.prs`-Dateien: Nachbardateien laden, aber nur in kleinen Ordnern.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_dir_files_limited(root: &std::path::Path) -> Option<Vec<(String, Vec<u8>)>> {
+    let mut count = 0usize;
+    let mut total = 0u64;
+    for entry in akku::fs::WalkBuilder::new(root).max_depth(3).include_hidden(false).skip_errors(true).build().flatten() {
+        if entry.is_file() {
+            count += 1;
+            total += entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if count > 500 || total > 300 * 1024 * 1024 {
+                return None;
+            }
+        }
+    }
+    read_dir_files(root).ok()
+}
+
+fn translate_message(msg: &str) -> String {
+    if let Some(v) = msg.strip_prefix("unknown variable: ") {
+        return format!("unbekannte Variable `{v}`");
+    }
+    if let Some(rest) = msg.strip_prefix("dictionary does not contain key ") {
+        return format!("Feld {rest} gibt es nicht");
+    }
+    if msg.starts_with("unknown font family") {
+        return format!("{msg} – lege die Schrift in den Ordner `fonts/` und füge `use: fonts/*.ttf` hinzu");
+    }
+    msg.to_string()
+}
+
+fn map_diag(world: &world::MemoryWorld, marks: &[(usize, String, usize)], d: &typst::diag::SourceDiagnostic, sev: Severity) -> Diagnostic {
+    let mut out = Diagnostic {
+        severity: sev,
+        file: None,
+        line: None,
+        message: translate_message(&d.message),
+        hints: d.hints.iter().map(|h| h.v.to_string()).collect(),
+    };
+    let main_id = world.main_source().id();
+    if let Some(range) = world.range(d.span) {
+        let in_main = d.span.id().is_none_or(|id| id == main_id);
+        if in_main {
+            let idx = marks.partition_point(|(off, ..)| *off <= range.start);
+            if idx > 0 {
+                let (_, file, line) = &marks[idx - 1];
+                out.file = Some(file.clone());
+                out.line = Some(*line);
+            } else {
+                let gen_line = world.main_source().lines().byte_to_line(range.start).map_or(0, |l| l + 1);
+                out.hints.push(format!("intern: erzeugter Typst-Code, Zeile {gen_line}"));
+            }
+        } else if let Some(id) = d.span.id() {
+            out.file = Some(id.get().vpath().get_without_slash().to_string());
+        }
+    }
+    out
+}
+
+fn frame_text(frame: &typst::layout::Frame) -> String {
+    let mut out = String::new();
+    collect_frame_text(frame, &mut out);
+    out
+}
+
+fn collect_frame_text(frame: &typst::layout::Frame, out: &mut String) {
+    use typst::layout::FrameItem;
+    for (_, item) in frame.items() {
+        match item {
+            FrameItem::Text(t) => {
+                if !out.is_empty() && !out.ends_with([' ', '\n']) {
+                    out.push(' ');
+                }
+                out.push_str(&t.text);
+            }
+            FrameItem::Group(g) => collect_frame_text(&g.frame, out),
+            _ => {}
+        }
+    }
+}

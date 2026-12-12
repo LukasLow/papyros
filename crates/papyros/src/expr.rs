@@ -1,0 +1,967 @@
+//! Ausdrücke `{…}`: konsequent Python-artige Syntax → Typst-Ausdruck.
+//!
+//! - Logik & Vergleiche: `and`, `or`, `not`, `in`, `not in`, `==`, `!=`, `<`, `<=`, `>`, `>=`
+//! - Bedingung: `a if bedingung else b`
+//! - Arithmetik: `+`, `-`, `*`, `/`, `//`, `%`, `**`
+//! - Datenstrukturen: Listen `[1, 2]`, Comprehensions `[x * 2 for x in xs if x > 0]`,
+//!   Dicts `{"a": 1, "b": 2}`, Index & Slices `xs[-1]`, `xs[1:3]`
+//! - Strings & f-Strings: `"hallo"`, `f"Summe: {x | eur}"`
+//! - Builtins: `len`, `sum`, `min`, `max`, `abs`, `round`, `int`, `float`, `str`, `bool`,
+//!   `sorted`, `reversed`, `range`, `enumerate`, `any`, `all`, `sqrt`, `sin`, `cos`, `tan`,
+//!   `floor`, `ceil`, `log`, `ln`, `exp`, `pow`, `pi`
+//! - Filter: `x | eur`, `x | currency("USD")`, `x | num(2)`, `x | date("DD.MM.YYYY")`
+//! - Konstanten: `True`/`true`, `False`/`false`, `None`/`none`, `#e63946`, Längen (`2.5cm`, `50%`)
+
+/// Rust-String → Typst-String-Literal.
+pub fn quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+pub const FILTERS: &[&str] =
+    &["eur", "currency", "num", "percent", "date", "upper", "lower", "round", "default", "join", "str"];
+
+pub fn translate(src: &str) -> Result<String, String> {
+    let src = src.trim();
+    if src.is_empty() {
+        return Err("leerer Ausdruck".into());
+    }
+    let toks = tokenize(src)?;
+    let mut p = Parser { toks, pos: 0 };
+    let out = p.parse_filtered()?;
+    if !p.at_eof() {
+        let tok = p.peek_text();
+        return Err(unexpected_hint(tok));
+    }
+    Ok(out)
+}
+
+fn unexpected_hint(tok: &str) -> String {
+    match tok {
+        "&&" => "`&&` gibt es nicht – nutze `and`".into(),
+        "||" => "`||` gibt es nicht – nutze `or`".into(),
+        "!" => "`!` gibt es nicht – nutze `not`".into(),
+        "===" => "`===` gibt es nicht – nutze `==`".into(),
+        "!==" => "`!==` gibt es nicht – nutze `!=`".into(),
+        "?" => "`a ? b : c` gibt es nicht – nutze Python-Syntax `b if a else c`".into(),
+        other => format!("unerwartetes Token `{other}` im Ausdruck"),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Ident(String),
+    Number(String), // Zahl oder Länge (42, 3.14, 2.5cm, 50%)
+    Str(String),    // roher Inhalt (unquoted)
+    FStr(String),   // Inhalt eines f"..."-Strings
+    Color(String),  // #e63946
+    Op(String),     // ==, !=, <=, >=, **, //, =>, +, -, *, /, %, <, >, |, =, etc.
+    LParen,
+    RParen,
+    LBracket,
+    RBracket,
+    LBrace,
+    RBrace,
+    Comma,
+    Colon,
+    Dot,
+}
+
+impl Tok {
+    fn display(&self) -> &str {
+        match self {
+            Tok::Ident(s) | Tok::Number(s) | Tok::Str(s) | Tok::FStr(s) | Tok::Color(s) | Tok::Op(s) => s,
+            Tok::LParen => "(",
+            Tok::RParen => ")",
+            Tok::LBracket => "[",
+            Tok::RBracket => "]",
+            Tok::LBrace => "{",
+            Tok::RBrace => "}",
+            Tok::Comma => ",",
+            Tok::Colon => ":",
+            Tok::Dot => ".",
+        }
+    }
+}
+
+fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
+    let c: Vec<char> = src.chars().collect();
+    let mut out = vec![];
+    let mut i = 0;
+    while i < c.len() {
+        let ch = c[i];
+        if ch.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        // f-String: f"..." oder f'...'
+        if (ch == 'f' || ch == 'F') && i + 1 < c.len() && (c[i + 1] == '"' || c[i + 1] == '\'') {
+            let q = c[i + 1];
+            i += 2;
+            let s = read_string(&c, &mut i, q)?;
+            out.push(Tok::FStr(s));
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            i += 1;
+            let s = read_string(&c, &mut i, ch)?;
+            out.push(Tok::Str(s));
+            continue;
+        }
+        if ch == '#' {
+            let start = i;
+            i += 1;
+            while i < c.len() && c[i].is_ascii_hexdigit() {
+                i += 1;
+            }
+            let hex: String = c[start..i].iter().collect();
+            if matches!(hex.len(), 4 | 5 | 7 | 9) {
+                out.push(Tok::Color(hex));
+                continue;
+            }
+            return Err(format!("ungültige Farbe `{hex}` (erwartet z. B. #e63946)"));
+        }
+        if ch.is_ascii_digit() {
+            let start = i;
+            while i < c.len() && c[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i < c.len() && c[i] == '.' && i + 1 < c.len() && c[i + 1].is_ascii_digit() {
+                i += 1;
+                while i < c.len() && c[i].is_ascii_digit() {
+                    i += 1;
+                }
+            }
+            // Wissenschaftliche Notation: 1e-3, 1.5e6
+            if i < c.len() && (c[i] == 'e' || c[i] == 'E') {
+                let save = i;
+                i += 1;
+                if i < c.len() && (c[i] == '+' || c[i] == '-') {
+                    i += 1;
+                }
+                if i < c.len() && c[i].is_ascii_digit() {
+                    while i < c.len() && c[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                } else {
+                    i = save;
+                }
+            }
+            // Optionale Einheit (cm, mm, pt, em, fr, deg, %)
+            if i < c.len() && (c[i].is_ascii_alphabetic() || c[i] == '%') {
+                if c[i] == '%' {
+                    i += 1;
+                } else {
+                    while i < c.len() && c[i].is_ascii_alphabetic() {
+                        i += 1;
+                    }
+                }
+            }
+            out.push(Tok::Number(c[start..i].iter().collect()));
+            continue;
+        }
+        if ch.is_alphabetic() || ch == '_' {
+            let start = i;
+            while i < c.len() && (c[i].is_alphanumeric() || c[i] == '_') {
+                i += 1;
+            }
+            out.push(Tok::Ident(c[start..i].iter().collect()));
+            continue;
+        }
+        let multi = ["===", "!==", "&&", "||", "==", "!=", "<=", ">=", "**", "//", "=>"]
+            .into_iter()
+            .find(|op| {
+                let oc: Vec<char> = op.chars().collect();
+                c[i..].starts_with(&oc)
+            });
+        if let Some(op) = multi {
+            out.push(Tok::Op(op.to_string()));
+            i += op.len();
+            continue;
+        }
+        let tok = match ch {
+            '(' => Tok::LParen,
+            ')' => Tok::RParen,
+            '[' => Tok::LBracket,
+            ']' => Tok::RBracket,
+            '{' => Tok::LBrace,
+            '}' => Tok::RBrace,
+            ',' => Tok::Comma,
+            ':' => Tok::Colon,
+            '.' => Tok::Dot,
+            other => Tok::Op(other.to_string()),
+        };
+        out.push(tok);
+        i += 1;
+    }
+    Ok(out)
+}
+
+fn read_string(c: &[char], i: &mut usize, q: char) -> Result<String, String> {
+    let mut s = String::new();
+    while *i < c.len() && c[*i] != q {
+        if c[*i] == '\\' && *i + 1 < c.len() {
+            *i += 1;
+            match c[*i] {
+                'n' => s.push('\n'),
+                'r' => s.push('\r'),
+                't' => s.push('\t'),
+                '\\' => s.push('\\'),
+                '"' => s.push('"'),
+                '\'' => s.push('\''),
+                other => {
+                    s.push('\\');
+                    s.push(other);
+                }
+            }
+            *i += 1;
+            continue;
+        }
+        s.push(c[*i]);
+        *i += 1;
+    }
+    if *i >= c.len() {
+        return Err("String wird nicht geschlossen".into());
+    }
+    *i += 1;
+    Ok(s)
+}
+
+struct Parser {
+    toks: Vec<Tok>,
+    pos: usize,
+}
+
+impl Parser {
+    fn at_eof(&self) -> bool {
+        self.pos >= self.toks.len()
+    }
+
+    fn peek(&self) -> Option<&Tok> {
+        self.toks.get(self.pos)
+    }
+
+    fn peek_n(&self, n: usize) -> Option<&Tok> {
+        self.toks.get(self.pos + n)
+    }
+
+    fn peek_text(&self) -> &str {
+        self.peek().map_or("<Ende>", Tok::display)
+    }
+
+    fn next(&mut self) -> Option<Tok> {
+        let t = self.toks.get(self.pos).cloned();
+        if t.is_some() {
+            self.pos += 1;
+        }
+        t
+    }
+
+    fn is_ident(&self, kw: &str) -> bool {
+        matches!(self.peek(), Some(Tok::Ident(s)) if s == kw)
+    }
+
+    fn eat_ident(&mut self, kw: &str) -> bool {
+        if self.is_ident(kw) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn is_op(&self, op: &str) -> bool {
+        matches!(self.peek(), Some(Tok::Op(s)) if s == op)
+    }
+
+    fn eat_op(&mut self, op: &str) -> bool {
+        if self.is_op(op) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, expected: &Tok) -> Result<(), String> {
+        if self.peek() == Some(expected) {
+            self.pos += 1;
+            Ok(())
+        } else {
+            Err(format!("`{}` erwartet, gefunden `{}`", expected.display(), self.peek_text()))
+        }
+    }
+
+    /// Oberste Ebene: Ausdruck mit optionaler Filter-Kette `x | num(2) | upper`.
+    fn parse_filtered(&mut self) -> Result<String, String> {
+        let mut value = self.parse_expr()?;
+        while self.eat_op("|") {
+            let name = match self.next() {
+                Some(Tok::Ident(n)) => n,
+                other => return Err(format!("Filtername nach `|` erwartet, gefunden `{}`", other.as_ref().map_or("<Ende>", Tok::display))),
+            };
+            if !FILTERS.contains(&name.as_str()) {
+                let hint = crate::diag::suggest(&name, FILTERS.iter().copied())
+                    .map(|s| format!(" – meintest du `{s}`?"))
+                    .unwrap_or_default();
+                return Err(format!("unbekannter Filter `{name}`{hint} (verfügbar: {})", FILTERS.join(", ")));
+            }
+            let args = if self.peek() == Some(&Tok::LParen) {
+                self.pos += 1;
+                let a = self.parse_call_args()?;
+                self.expect(&Tok::RParen)?;
+                a
+            } else {
+                vec![]
+            };
+            value = if args.is_empty() {
+                format!("__pp_f_{name}({value})")
+            } else {
+                format!("__pp_f_{name}({value}, {})", args.join(", "))
+            };
+        }
+        Ok(value)
+    }
+
+    fn parse_expr(&mut self) -> Result<String, String> {
+        // Python-Lambda: `lambda x: x * x` oder `lambda x, y: x + y`
+        if self.eat_ident("lambda") {
+            let mut params = vec![];
+            if self.peek() != Some(&Tok::Colon) {
+                loop {
+                    match self.next() {
+                        Some(Tok::Ident(p)) => params.push(p),
+                        other => return Err(format!("Parametername in `lambda` erwartet, gefunden `{}`", other.as_ref().map_or("<Ende>", Tok::display))),
+                    }
+                    if self.peek() == Some(&Tok::Comma) {
+                        self.pos += 1;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            self.expect(&Tok::Colon)?;
+            let body = self.parse_expr()?;
+            return Ok(format!("(({}) => {body})", params.join(", ")));
+        }
+        // Arrow-Lambda als Komfort-Fallback: `x => expr`
+        if matches!(self.peek(), Some(Tok::Ident(_))) && matches!(self.peek_n(1), Some(Tok::Op(s)) if s == "=>") {
+            let Some(Tok::Ident(p)) = self.next() else { unreachable!() };
+            self.pos += 1; // =>
+            let body = self.parse_expr()?;
+            return Ok(format!("({p} => {body})"));
+        }
+
+        let left = self.parse_or()?;
+        // Python-Bedingungsausdruck: `a if bedingung else b`
+        if self.eat_ident("if") {
+            let cond = self.parse_or()?;
+            if !self.eat_ident("else") {
+                return Err("`if`-Ausdruck braucht ein `else` (Beispiel: `\"ja\" if ok else \"nein\"`)".into());
+            }
+            let els = self.parse_expr()?;
+            return Ok(format!("(if __pp_truthy({cond}) {{ {left} }} else {{ {els} }})"));
+        }
+        Ok(left)
+    }
+
+    fn parse_or(&mut self) -> Result<String, String> {
+        let mut left = self.parse_and()?;
+        while self.eat_ident("or") {
+            let right = self.parse_and()?;
+            left = format!("({left} or {right})");
+        }
+        Ok(left)
+    }
+
+    fn parse_and(&mut self) -> Result<String, String> {
+        let mut left = self.parse_not()?;
+        while self.eat_ident("and") {
+            let right = self.parse_not()?;
+            left = format!("({left} and {right})");
+        }
+        Ok(left)
+    }
+
+    fn parse_not(&mut self) -> Result<String, String> {
+        if self.eat_ident("not") {
+            let inner = self.parse_not()?;
+            return Ok(format!("(not __pp_truthy({inner}))"));
+        }
+        if self.is_op("!") {
+            return Err("`!` gibt es nicht – nutze `not`".into());
+        }
+        self.parse_comparison()
+    }
+
+    fn parse_comparison(&mut self) -> Result<String, String> {
+        let first = self.parse_add()?;
+        let mut ops: Vec<(&'static str, String)> = vec![];
+        loop {
+            let op = match self.peek() {
+                Some(Tok::Op(s)) if s == "==" => {
+                    self.pos += 1;
+                    "=="
+                }
+                Some(Tok::Op(s)) if s == "!=" => {
+                    self.pos += 1;
+                    "!="
+                }
+                Some(Tok::Op(s)) if s == "<" => {
+                    self.pos += 1;
+                    "<"
+                }
+                Some(Tok::Op(s)) if s == "<=" => {
+                    self.pos += 1;
+                    "<="
+                }
+                Some(Tok::Op(s)) if s == ">" => {
+                    self.pos += 1;
+                    ">"
+                }
+                Some(Tok::Op(s)) if s == ">=" => {
+                    self.pos += 1;
+                    ">="
+                }
+                Some(Tok::Ident(s)) if s == "in" => {
+                    self.pos += 1;
+                    "in"
+                }
+                Some(Tok::Ident(s)) if s == "not" && matches!(self.peek_n(1), Some(Tok::Ident(s2)) if s2 == "in") => {
+                    self.pos += 2;
+                    "not in"
+                }
+                Some(Tok::Op(s)) if s == "===" => return Err("`===` gibt es nicht – nutze `==`".into()),
+                Some(Tok::Op(s)) if s == "!==" => return Err("`!==` gibt es nicht – nutze `!=`".into()),
+                _ => break,
+            };
+            let rhs = self.parse_add()?;
+            ops.push((op, rhs));
+        }
+        if ops.is_empty() {
+            return Ok(first);
+        }
+        if ops.len() == 1 {
+            let (op, rhs) = &ops[0];
+            return Ok(format!("({first} {op} {rhs})"));
+        }
+        // Verkettete Vergleiche: `0 < x <= 10` → `((0 < x) and (x <= 10))`
+        let mut parts = vec![];
+        let mut prev = first;
+        for (op, rhs) in ops {
+            parts.push(format!("({prev} {op} {rhs})"));
+            prev = rhs;
+        }
+        Ok(format!("({})", parts.join(" and ")))
+    }
+
+    fn parse_add(&mut self) -> Result<String, String> {
+        let mut left = self.parse_mul()?;
+        loop {
+            if self.eat_op("+") {
+                let right = self.parse_mul()?;
+                left = format!("({left} + {right})");
+            } else if self.eat_op("-") {
+                let right = self.parse_mul()?;
+                left = format!("({left} - {right})");
+            } else {
+                break;
+            }
+        }
+        Ok(left)
+    }
+
+    fn parse_mul(&mut self) -> Result<String, String> {
+        let mut left = self.parse_unary()?;
+        loop {
+            if self.eat_op("*") {
+                let right = self.parse_unary()?;
+                left = format!("({left} * {right})");
+            } else if self.eat_op("/") {
+                let right = self.parse_unary()?;
+                left = format!("({left} / {right})");
+            } else if self.eat_op("//") {
+                let right = self.parse_unary()?;
+                left = format!("std.calc.floor({left} / {right})");
+            } else if self.eat_op("%") {
+                let right = self.parse_unary()?;
+                left = format!("std.calc.rem({left}, {right})");
+            } else {
+                break;
+            }
+        }
+        Ok(left)
+    }
+
+    fn parse_unary(&mut self) -> Result<String, String> {
+        if self.eat_op("-") {
+            let inner = self.parse_unary()?;
+            return Ok(format!("(-{inner})"));
+        }
+        if self.eat_op("+") {
+            return self.parse_unary();
+        }
+        self.parse_power()
+    }
+
+    fn parse_power(&mut self) -> Result<String, String> {
+        let base = self.parse_postfix()?;
+        if self.eat_op("**") {
+            let exp = self.parse_unary()?;
+            return Ok(format!("std.calc.pow({base}, {exp})"));
+        }
+        Ok(base)
+    }
+
+    fn parse_postfix(&mut self) -> Result<String, String> {
+        let mut expr = self.parse_primary()?;
+        loop {
+            match self.peek() {
+                Some(Tok::Dot) => {
+                    self.pos += 1;
+                    let field = match self.next() {
+                        Some(Tok::Ident(f)) => f,
+                        other => return Err(format!("Feldname nach `.` erwartet, gefunden `{}`", other.as_ref().map_or("<Ende>", Tok::display))),
+                    };
+                    // Methodenaufruf vs. Feldzugriff
+                    if self.peek() == Some(&Tok::LParen) {
+                        self.pos += 1;
+                        let args = self.parse_call_args()?;
+                        self.expect(&Tok::RParen)?;
+                        expr = translate_method(&expr, &field, &args);
+                    } else if field == "length" {
+                        return Err("`.length` gibt es in Python-Syntax nicht – nutze `len(...)`".into());
+                    } else {
+                        expr = format!("{expr}.{field}");
+                    }
+                }
+                Some(Tok::LParen) => {
+                    self.pos += 1;
+                    let args = self.parse_call_args()?;
+                    self.expect(&Tok::RParen)?;
+                    expr = format!("{expr}({})", args.join(", "));
+                }
+                Some(Tok::LBracket) => {
+                    self.pos += 1;
+                    expr = self.parse_index_or_slice(expr)?;
+                    self.expect(&Tok::RBracket)?;
+                }
+                _ => break,
+            }
+        }
+        Ok(expr)
+    }
+
+    fn parse_index_or_slice(&mut self, target: String) -> Result<String, String> {
+        // `x[:b]`
+        if self.peek() == Some(&Tok::Colon) {
+            self.pos += 1;
+            let end = if self.peek() == Some(&Tok::RBracket) {
+                "none".to_string()
+            } else {
+                self.parse_expr()?
+            };
+            return Ok(format!("__pp_slice({target}, none, {end})"));
+        }
+        let first = self.parse_expr()?;
+        if self.peek() == Some(&Tok::Colon) {
+            self.pos += 1;
+            let end = if self.peek() == Some(&Tok::RBracket) {
+                "none".to_string()
+            } else {
+                self.parse_expr()?
+            };
+            return Ok(format!("__pp_slice({target}, {first}, {end})"));
+        }
+        Ok(format!("__pp_at({target}, {first})"))
+    }
+
+    fn parse_call_args(&mut self) -> Result<Vec<String>, String> {
+        let mut args = vec![];
+        if self.peek() == Some(&Tok::RParen) {
+            return Ok(args);
+        }
+        loop {
+            if self.peek() == Some(&Tok::RParen) {
+                break;
+            }
+            // Keyword-Argument: `digits=2` → `digits: 2`
+            if matches!(self.peek(), Some(Tok::Ident(_))) && matches!(self.peek_n(1), Some(Tok::Op(s)) if s == "=") {
+                let Some(Tok::Ident(k)) = self.next() else { unreachable!() };
+                self.pos += 1; // =
+                let v = self.parse_expr()?;
+                args.push(format!("{k}: {v}"));
+            } else {
+                args.push(self.parse_expr()?);
+            }
+            if self.peek() == Some(&Tok::Comma) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        Ok(args)
+    }
+
+    fn parse_primary(&mut self) -> Result<String, String> {
+        let Some(tok) = self.next() else {
+            return Err("Ausdruck unerwartet zu Ende".into());
+        };
+        match tok {
+            Tok::Number(n) => Ok(n),
+            Tok::Color(hex) => Ok(format!("std.rgb(\"{hex}\")")),
+            Tok::Str(s) => Ok(quote(&s)),
+            Tok::FStr(s) => translate_fstring(&s),
+            Tok::Ident(name) => {
+                // Builtin-Funktionsaufruf (nur wenn direkt `(` folgt)
+                if self.peek() == Some(&Tok::LParen)
+                    && let Some(call) = self.try_builtin_call(&name)?
+                {
+                    return Ok(call);
+                }
+                Ok(match name.as_str() {
+                    "True" | "true" => "true".into(),
+                    "False" | "false" => "false".into(),
+                    "None" | "none" | "null" => "none".into(),
+                    "pi" => "std.calc.pi".into(),
+                    _ => name,
+                })
+            }
+            Tok::LParen => {
+                if self.peek() == Some(&Tok::RParen) {
+                    self.pos += 1;
+                    return Ok("()".into());
+                }
+                let first = self.parse_expr()?;
+                if self.peek() == Some(&Tok::Comma) {
+                    let mut items = vec![first];
+                    while self.peek() == Some(&Tok::Comma) {
+                        self.pos += 1;
+                        if self.peek() == Some(&Tok::RParen) {
+                            break;
+                        }
+                        items.push(self.parse_expr()?);
+                    }
+                    self.expect(&Tok::RParen)?;
+                    if items.len() == 1 {
+                        return Ok(format!("({},)", items[0]));
+                    }
+                    return Ok(format!("({})", items.join(", ")));
+                }
+                self.expect(&Tok::RParen)?;
+                Ok(format!("({first})"))
+            }
+            Tok::LBracket => self.parse_list(),
+            Tok::LBrace => self.parse_dict(),
+            other => Err(unexpected_hint(other.display())),
+        }
+    }
+
+    /// Python-Liste `[a, b]` oder List Comprehension `[expr for x in xs (if cond)]`.
+    fn parse_list(&mut self) -> Result<String, String> {
+        if self.peek() == Some(&Tok::RBracket) {
+            self.pos += 1;
+            return Ok("()".into());
+        }
+        let first = self.parse_expr()?;
+        // List Comprehension: `[expr for x in iter]` / `[expr for i, x in iter if cond]`
+        if self.eat_ident("for") {
+            let mut vars = vec![];
+            loop {
+                match self.next() {
+                    Some(Tok::Ident(v)) => vars.push(v),
+                    other => return Err(format!("Variablenname nach `for` erwartet, gefunden `{}`", other.as_ref().map_or("<Ende>", Tok::display))),
+                }
+                if self.peek() == Some(&Tok::Comma) {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+            if !self.eat_ident("in") {
+                return Err("`in` erwartet in List Comprehension (Beispiel: `[x * 2 for x in liste]`)".into());
+            }
+            let iter = self.parse_or()?;
+            let cond = if self.eat_ident("if") { Some(self.parse_or()?) } else { None };
+            self.expect(&Tok::RBracket)?;
+            let param = if vars.len() == 1 {
+                vars[0].clone()
+            } else {
+                format!("({})", vars.join(", "))
+            };
+            let base = format!("__pp_iter({iter})");
+            return Ok(match cond {
+                Some(c) => format!("{base}.filter({param} => __pp_truthy({c})).map({param} => {first})"),
+                None => format!("{base}.map({param} => {first})"),
+            });
+        }
+        let mut items = vec![first];
+        while self.peek() == Some(&Tok::Comma) {
+            self.pos += 1;
+            if self.peek() == Some(&Tok::RBracket) {
+                break;
+            }
+            items.push(self.parse_expr()?);
+        }
+        self.expect(&Tok::RBracket)?;
+        if items.len() == 1 {
+            Ok(format!("({},)", items[0]))
+        } else {
+            Ok(format!("({})", items.join(", ")))
+        }
+    }
+
+    /// Python-Dict `{"a": 1, "b": 2}` oder `{a: 1, b: 2}`.
+    fn parse_dict(&mut self) -> Result<String, String> {
+        if self.peek() == Some(&Tok::RBrace) {
+            self.pos += 1;
+            return Ok("(:)".into());
+        }
+        let mut pairs = vec![];
+        loop {
+            if self.peek() == Some(&Tok::RBrace) {
+                break;
+            }
+            let key = match self.next() {
+                Some(Tok::Str(s)) => quote(&s),
+                Some(Tok::Ident(id)) => quote(&id),
+                other => return Err(format!("Dict-Schlüssel erwartet, gefunden `{}`", other.as_ref().map_or("<Ende>", Tok::display))),
+            };
+            self.expect(&Tok::Colon)?;
+            let val = self.parse_expr()?;
+            pairs.push(format!("{key}: {val}"));
+            if self.peek() == Some(&Tok::Comma) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        self.expect(&Tok::RBrace)?;
+        Ok(format!("({})", pairs.join(", ")))
+    }
+
+    fn try_builtin_call(&mut self, name: &str) -> Result<Option<String>, String> {
+        let is_builtin = matches!(
+            name,
+            "len"
+                | "sum"
+                | "min"
+                | "max"
+                | "abs"
+                | "round"
+                | "int"
+                | "float"
+                | "str"
+                | "bool"
+                | "sorted"
+                | "reversed"
+                | "range"
+                | "enumerate"
+                | "any"
+                | "all"
+                | "sqrt"
+                | "sin"
+                | "cos"
+                | "tan"
+                | "asin"
+                | "acos"
+                | "atan"
+                | "floor"
+                | "ceil"
+                | "log"
+                | "ln"
+                | "exp"
+                | "pow"
+        );
+        if !is_builtin {
+            return Ok(None);
+        }
+        self.expect(&Tok::LParen)?;
+        let args = self.parse_call_args()?;
+        self.expect(&Tok::RParen)?;
+        let one = |fn_name: &str| -> Result<&str, String> {
+            args.first().map(String::as_str).ok_or_else(|| format!("`{fn_name}()` braucht ein Argument"))
+        };
+        let out = match name {
+            "len" => format!("__pp_len({})", one("len")?),
+            "sum" => format!("__pp_sum({})", one("sum")?),
+            "min" => format!("__pp_min({})", args.join(", ")),
+            "max" => format!("__pp_max({})", args.join(", ")),
+            "abs" => format!("std.calc.abs({})", one("abs")?),
+            "round" => match args.as_slice() {
+                [x] => format!("std.calc.round({x})"),
+                [x, d] => format!("std.calc.round({x}, digits: {d})"),
+                _ => return Err("`round(x)` oder `round(x, stellen)` erwartet".into()),
+            },
+            "int" => format!("std.int({})", one("int")?),
+            "float" => format!("__pp_num({})", one("float")?),
+            "str" => format!("__pp_str({})", one("str")?),
+            "bool" => format!("__pp_truthy({})", one("bool")?),
+            "sorted" => format!("__pp_iter({}).sorted()", one("sorted")?),
+            "reversed" => format!("__pp_iter({}).rev()", one("reversed")?),
+            "range" => format!("std.range({})", args.join(", ")),
+            "enumerate" => format!("__pp_iter({}).enumerate()", one("enumerate")?),
+            "any" => format!("__pp_iter({}).any(__pp_truthy)", one("any")?),
+            "all" => format!("__pp_iter({}).all(__pp_truthy)", one("all")?),
+            "sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "floor" | "ceil" | "log" | "ln" | "exp" | "pow" => {
+                format!("std.calc.{name}({})", args.join(", "))
+            }
+            _ => unreachable!(),
+        };
+        Ok(Some(out))
+    }
+}
+
+fn translate_method(target: &str, method: &str, args: &[String]) -> String {
+    match method {
+        "upper" if args.is_empty() => format!("std.upper({target})"),
+        "lower" if args.is_empty() => format!("std.lower({target})"),
+        "strip" if args.is_empty() => format!("{target}.trim()"),
+        "startswith" if args.len() == 1 => format!("{target}.starts-with({})", args[0]),
+        "endswith" if args.len() == 1 => format!("{target}.ends-with({})", args[0]),
+        "join" if args.len() == 1 => format!("__pp_iter({}).map(__pp_str).join({target})", args[0]),
+        "get" if args.len() == 1 => format!("{target}.at(std.str({}), default: none)", args[0]),
+        "get" if args.len() == 2 => format!("{target}.at(std.str({}), default: {})", args[0], args[1]),
+        "keys" if args.is_empty() => format!("{target}.keys()"),
+        "values" if args.is_empty() => format!("{target}.values()"),
+        "items" if args.is_empty() => format!("{target}.pairs()"),
+        _ => format!("{target}.{method}({})", args.join(", ")),
+    }
+}
+
+/// Python f-String: `f"Hallo {name}, {betrag | eur}!"` → `"Hallo " + __pp_str(name) + ", " + __pp_str(__pp_f_eur(betrag)) + "!"`
+fn translate_fstring(src: &str) -> Result<String, String> {
+    let c: Vec<char> = src.chars().collect();
+    let mut parts: Vec<String> = vec![];
+    let mut lit = String::new();
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '{' {
+            if i + 1 < c.len() && c[i + 1] == '{' {
+                lit.push('{');
+                i += 2;
+                continue;
+            }
+            if !lit.is_empty() {
+                parts.push(quote(&lit));
+                lit.clear();
+            }
+            i += 1;
+            let start = i;
+            let mut depth = 1i32;
+            while i < c.len() && depth > 0 {
+                match c[i] {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    q @ ('"' | '\'') => {
+                        i += 1;
+                        while i < c.len() && c[i] != q {
+                            if c[i] == '\\' {
+                                i += 1;
+                            }
+                            i += 1;
+                        }
+                    }
+                    _ => {}
+                }
+                if depth > 0 {
+                    i += 1;
+                }
+            }
+            if depth != 0 {
+                return Err("`{` im f-String wird nicht mit `}` geschlossen".into());
+            }
+            let inner: String = c[start..i].iter().collect();
+            i += 1; // }
+            let translated = translate(&inner)?;
+            parts.push(format!("__pp_str({translated})"));
+        } else if c[i] == '}' {
+            if i + 1 < c.len() && c[i + 1] == '}' {
+                lit.push('}');
+                i += 2;
+            } else {
+                return Err("einzelnes `}` im f-String (für wörtliches `}` schreibe `}}`)".into());
+            }
+        } else {
+            lit.push(c[i]);
+            i += 1;
+        }
+    }
+    if !lit.is_empty() {
+        parts.push(quote(&lit));
+    }
+    if parts.is_empty() {
+        Ok("\"\"".into())
+    } else if parts.len() == 1 {
+        Ok(parts.remove(0))
+    } else {
+        Ok(format!("({})", parts.join(" + ")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::translate;
+
+    fn t(src: &str) -> String {
+        translate(src).unwrap()
+    }
+
+    #[test]
+    fn python_grundlagen() {
+        assert_eq!(t("kunde.name"), "kunde.name");
+        assert_eq!(t("a and not b"), "(a and (not __pp_truthy(b)))");
+        assert_eq!(t("a != b"), "(a != b)");
+        assert_eq!(t("p.menge * p.preis | eur"), "__pp_f_eur((p.menge * p.preis))");
+        assert_eq!(t("d | date('DD.MM.YYYY')"), "__pp_f_date(d, \"DD.MM.YYYY\")");
+        assert_eq!(t("'ja' if x else 'nein'"), "(if __pp_truthy(x) { \"ja\" } else { \"nein\" })");
+        assert_eq!(t("len(liste)"), "__pp_len(liste)");
+        assert_eq!(t("sum([p.menge * p.preis for p in posten])"), "__pp_sum(__pp_iter(posten).map(p => (p.menge * p.preis)))");
+        assert_eq!(t("[x * 2 for x in xs if x > 0]"), "__pp_iter(xs).filter(x => __pp_truthy((x > 0))).map(x => (x * 2))");
+        assert_eq!(t("{\"a\": 1, \"b\": x}"), "(\"a\": 1, \"b\": x)");
+        assert_eq!(t("{a: 1, b: 2}"), "(\"a\": 1, \"b\": 2)");
+        assert_eq!(t("xs[-1]"), "__pp_at(xs, (-1))");
+        assert_eq!(t("xs[1:3]"), "__pp_slice(xs, 1, 3)");
+        assert_eq!(t("x ** 2"), "std.calc.pow(x, 2)");
+        assert_eq!(t("sqrt(pi)"), "std.calc.sqrt(std.calc.pi)");
+        assert_eq!(t("f'Hallo {name}!'"), "(\"Hallo \" + __pp_str(name) + \"!\")");
+        assert_eq!(t("farbe == #e63946"), "(farbe == std.rgb(\"#e63946\"))");
+        assert!(translate("x | euro").unwrap_err().contains("eur"));
+        assert!(translate("a && b").unwrap_err().contains("and"));
+        assert!(translate("x ? 1 : 2").unwrap_err().contains("if"));
+        assert!(translate("xs.length").unwrap_err().contains("len("));
+    }
+
+    #[test]
+    fn python_edgecases() {
+        // Verkettete Vergleiche, Slicing, Comprehensions mit Tuple-Unpacking, f-Strings mit {{ }}
+        assert_eq!(t("0 < x <= 10"), "((0 < x) and (x <= 10))");
+        assert_eq!(t("xs[:2]"), "__pp_slice(xs, none, 2)");
+        assert_eq!(t("xs[1:]"), "__pp_slice(xs, 1, none)");
+        assert_eq!(t("x not in liste"), "(x not in liste)");
+        assert_eq!(t("a // b"), "std.calc.floor(a / b)");
+        assert_eq!(t("a % b"), "std.calc.rem(a, b)");
+        assert_eq!(t("f'{{literal}} {x | num(1)}'"), "(\"{literal} \" + __pp_str(__pp_f_num(x, 1)))");
+        assert_eq!(t("[i + x for i, x in enumerate(xs)]"), "__pp_iter(__pp_iter(xs).enumerate()).map((i, x) => (i + x))");
+        assert_eq!(t("lambda a, b: a + b"), "((a, b) => (a + b))");
+        assert_eq!(t("price | currency('USD')"), "__pp_f_currency(price, \"USD\")");
+        assert!(translate("").is_err());
+        assert!(translate("\"unterminated").is_err());
+        assert!(translate("a if b").unwrap_err().contains("else"));
+        assert!(translate("a || b").unwrap_err().contains("or"));
+        assert!(translate("!a").unwrap_err().contains("not"));
+    }
+}

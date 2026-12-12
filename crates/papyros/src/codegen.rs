@@ -1,0 +1,1934 @@
+//! Übersetzung des Syntaxbaums in Typst-Code.
+//!
+//! Alle eingebauten Typst-Funktionen werden als `std.…` angesprochen, damit
+//! Props oder Daten mit Namen wie `page` oder `image` nichts kaputt machen.
+
+use std::collections::{BTreeMap, HashMap};
+
+use akku::json::Value as Json;
+
+use crate::ast::{Align, AttrValue, Block, Element, Inline, Item};
+use crate::compiler::{Component, PrsFile, Unit, join, norm_key};
+use crate::css::{self, Display, Rule, Selector, Styled, Wrapper};
+use crate::diag::{Diagnostic, suggest};
+use crate::expr::{quote, translate};
+use crate::front::{self, Prop, Ty};
+
+const PRELUDE: &str = include_str!("prelude.typ");
+
+pub const BUILTIN_ELEMENTS: &[&str] = &["cmp", "slot", "br", "hr", "Include", "Header", "Footer"];
+
+pub struct Generated {
+    pub code: String,
+    /// (Byte-Offset im Code, Datei, Zeile)
+    pub marks: Vec<(usize, String, usize)>,
+    pub warnings: Vec<Diagnostic>,
+}
+
+pub struct Input<'a> {
+    pub unit: &'a Unit,
+    pub files: &'a BTreeMap<String, Vec<u8>>,
+    pub data: Option<&'a Json>,
+    pub today: Option<(i32, u8, u8)>,
+}
+
+struct Ctx<'a> {
+    file: &'a PrsFile,
+    comp: Option<&'a Component>,
+    pre_line: bool,
+    /// Innerhalb einer flex-Zeile: Blöcke nicht auf volle Breite ziehen.
+    in_flex: bool,
+    skip_first_header: bool,
+    skip_first_footer: bool,
+}
+
+struct Gen<'a> {
+    out: String,
+    marks: Vec<(usize, String, usize)>,
+    unit: &'a Unit,
+    files: &'a BTreeMap<String, Vec<u8>>,
+    comps: HashMap<String, &'a Component>,
+    errors: Vec<Diagnostic>,
+    warnings: Vec<Diagnostic>,
+    /// Globale Klassen: Name → (Deklarationen, Datei)
+    global_classes: Vec<(String, Vec<css::Decl>, String)>,
+    global_class_elements: Vec<(String, String, Vec<css::Decl>, String)>,
+    theme_vars: css::Vars,
+    page_margin: Option<[String; 4]>,
+    used_cite: bool,
+    used_bibliography: bool,
+}
+
+pub fn generate(input: Input) -> Result<Generated, Vec<Diagnostic>> {
+    let unit = input.unit;
+    let mut g = Gen {
+        out: String::with_capacity(16 * 1024),
+        marks: vec![],
+        unit,
+        files: input.files,
+        comps: unit.components.iter().map(|c| (norm_key(&c.name), c)).collect(),
+        errors: vec![],
+        warnings: vec![],
+        global_classes: vec![],
+        global_class_elements: vec![],
+        theme_vars: css::default_vars(),
+        page_margin: None,
+        used_cite: false,
+        used_bibliography: false,
+    };
+    g.program(input.data, input.today);
+    if g.errors.is_empty() {
+        Ok(Generated { code: g.out, marks: g.marks, warnings: g.warnings })
+    } else {
+        Err(g.errors)
+    }
+}
+
+/// Text für Typst-Markup escapen.
+fn escape(s: &str, at_start: bool) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    let chars: Vec<char> = s.chars().collect();
+    let mut only_digits = at_start;
+    for (i, &c) in chars.iter().enumerate() {
+        let prev_ws = if i == 0 { at_start } else { chars[i - 1].is_whitespace() };
+        let next = chars.get(i + 1).copied();
+        match c {
+            '\\' | '#' | '*' | '_' | '`' | '$' | '<' | '>' | '@' | '[' | ']' | '~' | '{' | '}' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '/' if prev_ws || matches!(next, Some('/' | '*')) => out.push_str("\\/"),
+            '-' | '+' | '=' if prev_ws => {
+                out.push('\\');
+                out.push(c);
+            }
+            '.' | ')' if only_digits && i > 0 => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+        if !c.is_ascii_digit() {
+            only_digits = false;
+        }
+    }
+    out
+}
+
+fn typst_ident_ok(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_') && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
+fn label_ok(label: &str) -> bool {
+    !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+}
+
+fn args(list: &[(String, String)]) -> String {
+    // Spätere Einträge überschreiben frühere
+    let mut seen: Vec<(String, String)> = vec![];
+    for (k, v) in list {
+        if let Some(e) = seen.iter_mut().find(|(sk, _)| sk == k) {
+            e.1 = v.clone();
+        } else {
+            seen.push((k.clone(), v.clone()));
+        }
+    }
+    seen.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join(", ")
+}
+
+fn cite_style(name: &str) -> String {
+    match name {
+        "apa" => "apa",
+        "ieee" => "ieee",
+        "iso-690" | "iso690" | "din-1505" | "din" => "iso-690-author-date",
+        "iso-690-numeric" => "iso-690-numeric",
+        "harvard" => "harvard-cite-them-right",
+        "chicago" => "chicago-author-date",
+        "chicago-notes" => "chicago-notes",
+        "mla" => "mla",
+        other => other,
+    }
+    .to_string()
+}
+
+impl<'a> Gen<'a> {
+    fn mark(&mut self, file: &PrsFile, line: usize) {
+        if line > 0 {
+            self.marks.push((self.out.len(), file.path.clone(), line));
+        }
+    }
+
+    fn w(&mut self, s: &str) {
+        self.out.push_str(s);
+    }
+
+    fn err(&mut self, file: &PrsFile, line: usize, msg: impl Into<String>) {
+        self.errors.push(Diagnostic::error(msg).at(&file.path, line));
+    }
+
+    fn expr(&mut self, file: &PrsFile, line: usize, e: &str) -> String {
+        match translate(e) {
+            Ok(t) => t,
+            Err(msg) => {
+                self.err(file, line, format!("Ausdruck `{e}`: {msg}"));
+                "none".into()
+            }
+        }
+    }
+
+    /// Projektpfad prüfen und als absoluten Pfad liefern.
+    fn resolve_path(&mut self, file: &PrsFile, line: usize, src: &str) -> String {
+        if src.starts_with("http://") || src.starts_with("https://") {
+            self.err(file, line, format!("`{src}`: Dateien aus dem Netz werden nicht geladen – lege die Datei ins Projekt"));
+            return "\"\"".into();
+        }
+        let path = join(&file.dir, src);
+        if !self.files.contains_key(&path) {
+            let hint = suggest(&path, self.files.keys().map(String::as_str));
+            let mut d = Diagnostic::error(format!("Datei `{path}` nicht gefunden")).at(&file.path, line);
+            if let Some(h) = hint {
+                d = d.hint(format!("meintest du `{h}`?"));
+            }
+            self.errors.push(d);
+        }
+        quote(&format!("/{path}"))
+    }
+
+    // ── Programm ──────────────────────────────────────────────────
+
+    fn program(&mut self, data: Option<&Json>, today: Option<(i32, u8, u8)>) {
+        let unit = self.unit;
+        let entry = unit.entry.clone();
+
+        let lang = entry.front.lang.clone().unwrap_or_else(|| "de".into());
+        self.w(&format!("#let __pp_lang = {}\n", quote(&lang)));
+        self.w(PRELUDE);
+        self.w("\n");
+
+        // meta aus dem Dokument-Kopf
+        let mut meta: Vec<(String, Json)> = vec![];
+        for (k, v) in &entry.front.meta {
+            if matches!(k.as_str(), "props" | "use") {
+                continue;
+            }
+            meta.retain(|(mk, _)| mk != k);
+            meta.push((k.clone(), v.clone()));
+        }
+        let meta_parts: Vec<String> = meta.iter().map(|(k, v)| format!("{}: {}", quote(k), front::json_to_typst(v))).collect();
+        self.w(&format!("#let meta = ({})\n", if meta_parts.is_empty() { ":".to_string() } else { meta_parts.join(", ") }));
+        if let Some((y, m, d)) = today {
+            self.w(&format!("#let today = std.datetime(year: {y}, month: {m}, day: {d})\n"));
+        }
+        let bibs: Vec<String> = unit.bibs.iter().map(|b| quote(&format!("/{b}"))).collect();
+        self.w(&format!("#let __pp_bib = ({})\n", if bibs.is_empty() { String::new() } else { format!("{},", bibs.join(", ")) }));
+        let style = match entry.front.citation_style.as_deref() {
+            Some(s) if s.ends_with(".csl") => quote(&format!("/{}", join(&entry.dir, s))),
+            Some(s) => quote(&cite_style(s)),
+            None => quote("apa"),
+        };
+        self.w(&format!("#let __pp_cite_style = {style}\n"));
+
+        // Globale Klassen und Theme-Variablen sammeln (CSS-Dateien, Dokument)
+        let mut global_rules: Vec<(Rule, String)> = unit.global_css.clone();
+        global_rules.extend(entry.rules.iter().cloned().map(|r| (r, entry.path.clone())));
+        for (r, f) in &global_rules {
+            match &r.selector {
+                Selector::Root => css::collect_vars(&r.decls, &mut self.theme_vars),
+                Selector::Class(c) => self.global_classes.push((c.clone(), r.decls.clone(), f.clone())),
+                Selector::ClassElement(c, e) => self.global_class_elements.push((c.clone(), e.clone(), r.decls.clone(), f.clone())),
+                _ => {}
+            }
+        }
+        let mut theme_entries = vec![];
+        for (k, v) in &self.theme_vars {
+            let resolved = css::resolve_vars(v, &self.theme_vars).unwrap_or_else(|_| v.clone());
+            let name = k.trim_start_matches("--");
+            theme_entries.push(format!("{}: {}", quote(name), quote(&resolved)));
+        }
+        self.w(&format!(
+            "#let __pp_theme = ({})\n#let __pp_var(name, default) = __pp_theme.at(name, default: default)\n#let __pp_color(name, default) = std.rgb(__pp_theme.at(name, default: default))\n",
+            if theme_entries.is_empty() { ":".to_string() } else { theme_entries.join(", ") }
+        ));
+
+        // Seitenränder vorab bestimmen (für position: fixed)
+        for (r, f) in &global_rules {
+            if r.selector == Selector::Page(None) {
+                let resolve = |_: &str| Ok(String::new());
+                if let Ok(s) = css::compute_page(&r.decls, f, &self.theme_vars, &resolve)
+                    && s.page_margin.is_some()
+                {
+                    self.page_margin = s.page_margin;
+                }
+            }
+        }
+
+        // Komponenten
+        for comp in &unit.components {
+            self.component_def(comp);
+        }
+
+        // Daten
+        self.data_bindings(&entry, data);
+
+        // Globale Einstellungen
+        let lang = entry.front.lang.clone().unwrap_or_else(|| "de".into());
+        self.w(&format!("#set std.text(lang: {})\n", quote(&lang)));
+        let mut doc_args = vec![];
+        if let Some(t) = &entry.front.title {
+            doc_args.push(format!("title: {}", quote(t)));
+        }
+        if let Some(a) = &entry.front.author {
+            doc_args.push(format!("author: {}", quote(a)));
+        }
+        if !doc_args.is_empty() {
+            self.w(&format!("#set std.document({})\n", doc_args.join(", ")));
+        }
+        if let Some(n) = &entry.front.numbering {
+            self.w(&format!("#set std.heading(numbering: {})\n", quote(n)));
+        }
+
+        // Globale Styles
+        let (skip_first_header, skip_first_footer) = self.page_rules(&global_rules);
+        for (r, path) in &global_rules {
+            let file = self.file_for(path);
+            if let Some(file) = file {
+                self.element_rule(&file, r, None);
+            } else {
+                // .css-Datei: Pseudo-Datei für Fehlermeldungen
+                let pseudo = pseudo_file(path);
+                self.element_rule(&pseudo, r, None);
+            }
+        }
+
+        // Inhalt
+        let ctx = Ctx { file: &entry, comp: None, pre_line: false, in_flex: false, skip_first_header, skip_first_footer };
+        self.blocks(&ctx, &entry.body.blocks);
+
+        if self.used_bibliography && unit.bibs.is_empty() {
+            self.errors.push(
+                Diagnostic::error("<Bibliography/> ohne Literaturdatei")
+                    .in_file(&entry.path)
+                    .hint("füge im Kopf `use: literatur.bib` hinzu (BibTeX oder Hayagriva-YAML)"),
+            );
+        }
+        if self.used_cite && !self.used_bibliography {
+            if unit.bibs.is_empty() {
+                self.errors.push(
+                    Diagnostic::error("Zitate ohne Literaturdatei")
+                        .in_file(&entry.path)
+                        .hint("füge im Kopf `use: literatur.bib` hinzu (BibTeX oder Hayagriva-YAML)"),
+                );
+            } else {
+                self.w("\n#std.bibliography(__pp_bib, style: __pp_cite_style)\n");
+            }
+        }
+    }
+
+    fn file_for(&self, path: &str) -> Option<std::rc::Rc<PrsFile>> {
+        if self.unit.entry.path == path {
+            return Some(self.unit.entry.clone());
+        }
+        if let Some(c) = self.unit.components.iter().find(|c| c.file.path == path) {
+            return Some(c.file.clone());
+        }
+        if let Some(i) = self.unit.includes.get(path) {
+            return Some(i.clone());
+        }
+        None
+    }
+
+    fn data_bindings(&mut self, entry: &PrsFile, data: Option<&Json>) {
+        let mut problems = vec![];
+        let obj = match data {
+            Some(Json::Object(o)) => Some(o),
+            Some(Json::Null) | None => None,
+            Some(other) => {
+                self.errors.push(Diagnostic::error(format!("Daten müssen ein JSON-Objekt sein, gefunden {}", other.type_name())));
+                return;
+            }
+        };
+        let props = &entry.front.props;
+        if props.is_empty() {
+            if let Some(o) = obj {
+                for (k, v) in o.iter() {
+                    if typst_ident_ok(k) {
+                        self.w(&format!("#let {k} = {}\n", front::json_to_typst(v)));
+                    }
+                }
+            }
+        } else {
+            for p in props {
+                let value = obj.and_then(|o| o.get(&p.name));
+                let code = match value {
+                    Some(v) => front::value_to_typst(v, &p.ty, &p.name, &mut problems),
+                    None => match &p.default {
+                        Some(d) => self.expr(entry, p.line, d),
+                        None if p.required => {
+                            let msg = if data.is_none() {
+                                format!("Pflichtfeld `{}` fehlt – keine Daten angegeben", p.name)
+                            } else {
+                                format!("Feld `{}` fehlt in den Daten (erwartet {})", p.name, p.ty.name())
+                            };
+                            self.errors.push(
+                                Diagnostic::error(msg)
+                                    .at(&entry.path, p.line)
+                                    .hint("Daten mit `--data datei.json` oder im Kopf `data: beispiel.json` angeben, oder einen Standardwert setzen: `name: typ = wert`"),
+                            );
+                            "none".into()
+                        }
+                        None => "none".into(),
+                    },
+                };
+                self.w(&format!("#let {} = {code}\n", p.name));
+            }
+            if let Some(o) = obj {
+                for (k, _) in o.iter() {
+                    if !props.iter().any(|p| p.name == k) {
+                        let hint = suggest(k, props.iter().map(|p| p.name.as_str()));
+                        let mut d = Diagnostic::warning(format!("Datenfeld `{k}` ist in props nicht deklariert und wird ignoriert")).in_file(&entry.path);
+                        if let Some(h) = hint {
+                            d = d.hint(format!("meintest du `{h}`?"));
+                        }
+                        self.warnings.push(d);
+                    }
+                }
+            }
+        }
+        for p in problems {
+            self.errors.push(Diagnostic::error(format!("Daten: {p}")).in_file(&entry.path));
+        }
+        let all = obj.map_or("(:)".to_string(), |o| front::json_to_typst(&Json::Object(o.clone())));
+        self.w(&format!("#let data = {all}\n"));
+    }
+
+    fn page_rules(&mut self, rules: &[(Rule, String)]) -> (bool, bool) {
+        let mut page_args: Vec<(String, String)> = vec![];
+        let mut margin: Option<[String; 4]> = None;
+        let mut left: Option<[String; 4]> = None;
+        let mut right: Option<[String; 4]> = None;
+        let mut bg: Option<(String, String)> = None;
+        let mut skip_first_header = false;
+        let mut skip_first_footer = false;
+        for (r, path) in rules {
+            let Selector::Page(pseudo) = &r.selector else { continue };
+            let file = self.file_for(path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(path)));
+            let files = self.files;
+            let dir = file.dir.clone();
+            let resolve = |u: &str| -> Result<String, String> {
+                let p = join(&dir, u);
+                if files.contains_key(&p) { Ok(quote(&format!("/{p}"))) } else { Err(format!("Datei `{p}` nicht gefunden")) }
+            };
+            let vars = self.vars_for(&file);
+            match css::compute_page(&r.decls, path, &vars, &resolve) {
+                Ok(s) => match pseudo.as_deref() {
+                    None => {
+                        page_args.extend(s.page);
+                        if s.page_margin.is_some() {
+                            margin = s.page_margin;
+                        }
+                        if s.page_background_image.is_some() {
+                            bg = s.page_background_image;
+                        }
+                        if s.page_hide_header {
+                            page_args.push(("header".into(), "none".into()));
+                        }
+                        if s.page_hide_footer {
+                            page_args.push(("footer".into(), "none".into()));
+                        }
+                    }
+                    Some("left") => left = s.page_margin,
+                    Some("right") => right = s.page_margin,
+                    Some("first") => {
+                        if s.page_hide_header {
+                            skip_first_header = true;
+                        }
+                        if s.page_hide_footer {
+                            skip_first_footer = true;
+                        }
+                    }
+                    Some(other) => self.err(&file, r.line, format!("`@page :{other}` wird noch nicht unterstützt")),
+                },
+                Err(mut e) => self.errors.append(&mut e),
+            }
+        }
+        if let Some([t, r, b, l]) = &margin {
+            page_args.push(("margin".into(), format!("(top: {t}, right: {r}, bottom: {b}, left: {l})")));
+        }
+        if let Some(rm) = right.or(left.clone().map(|[t, r, b, l]| [t, l, b, r])) {
+            let [t, r, b, l] = rm;
+            page_args.push(("binding".into(), "left".into()));
+            page_args.push(("margin".into(), format!("(top: {t}, bottom: {b}, inside: {l}, outside: {r})")));
+        }
+        if let Some((src, fit)) = bg {
+            let fit = if fit == "contain" { "contain" } else { "cover" };
+            page_args.push(("background".into(), format!("std.image({src}, width: 100%, height: 100%, fit: {})", quote(fit))));
+        }
+        if !page_args.is_empty() {
+            self.w(&format!("#set std.page({})\n", args(&page_args)));
+        }
+        (skip_first_header, skip_first_footer)
+    }
+
+    /// Element-/Root-Regel als show/set ausgeben. `class_scope`: nur Regeln für diese Klasse.
+    fn element_rule(&mut self, file: &PrsFile, rule: &Rule, class_scope: Option<&str>) {
+        let elem = match (&rule.selector, class_scope) {
+            (Selector::Root, None) => None,
+            (Selector::Element(e), None) => Some(e.clone()),
+            (Selector::ClassElement(c, e), Some(scope)) if c == scope => Some(e.clone()),
+            _ => return,
+        };
+        let styled = match self.compute(file, &rule.decls) {
+            Some(s) => s,
+            None => return,
+        };
+        self.mark(file, rule.line);
+        let Some(elem) = elem else {
+            // body / :root
+            if !styled.text.is_empty() {
+                self.w(&format!("#set std.text({})\n", args(&styled.text)));
+            }
+            if !styled.par.is_empty() {
+                self.w(&format!("#set std.par({})\n", args(&styled.par)));
+            }
+            if let Some(a) = &styled.align {
+                self.w(&format!("#set std.align({a})\n"));
+            }
+            for wr in &styled.wrappers {
+                self.w(&format!("#show: it => {}\n", wrap_expr(wr, "it")));
+            }
+            if styled.pre_line {
+                self.err(file, rule.line, "white-space bei body wird nicht unterstützt – nutze es an <cmp>");
+            }
+            return;
+        };
+        let selectors: Vec<String> = match elem.as_str() {
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => vec![format!("std.heading.where(level: {})", &elem[1..])],
+            "p" => vec!["std.par".into()],
+            "strong" | "b" => vec!["std.strong".into()],
+            "em" | "i" => vec!["std.emph".into()],
+            "a" => vec!["std.link".into()],
+            "code" => vec!["std.raw.where(block: false)".into()],
+            "pre" => vec!["std.raw.where(block: true)".into()],
+            "table" | "th" | "td" => vec!["std.table".into()],
+            "li" => vec!["std.list".into(), "std.enum".into()],
+            "ul" => vec!["std.list".into()],
+            "ol" => vec!["std.enum".into()],
+            "blockquote" => vec!["std.quote".into()],
+            "img" => vec!["std.image".into()],
+            "figure" => vec!["std.figure".into()],
+            "figcaption" => vec!["std.figure.caption".into()],
+            "sup" => vec!["std.super".into()],
+            "sub" => vec!["std.sub".into()],
+            "hr" => vec!["std.line".into()],
+            _ => vec![],
+        };
+        let is_heading = elem.starts_with('h') && elem.len() == 2 && elem != "hr";
+        for sel in selectors {
+            if styled.display == Display::None {
+                self.w(&format!("#show {sel}: none\n"));
+                continue;
+            }
+            if !styled.text.is_empty() {
+                self.w(&format!("#show {sel}: set std.text({})\n", args(&styled.text)));
+            }
+            if elem == "table" || elem == "th" || elem == "td" {
+                let mut t = vec![];
+                for (k, v) in &styled.block {
+                    match k.as_str() {
+                        "stroke" => t.push(("stroke".to_string(), v.clone())),
+                        "inset" => t.push(("inset".to_string(), v.clone())),
+                        "fill" if elem == "th" => {
+                            t.push(("fill".to_string(), format!("(x, y) => if y == 0 {{ {v} }}")));
+                        }
+                        "fill" => t.push(("fill".to_string(), v.clone())),
+                        _ => {}
+                    }
+                }
+                if let Some(a) = &styled.align {
+                    t.push(("align".into(), a.clone()));
+                }
+                if !t.is_empty() {
+                    self.w(&format!("#set std.table({})\n", args(&t)));
+                }
+                if let Some(w) = &styled.width {
+                    self.w(&format!("#show std.table: it => std.block(width: {w}, it)\n"));
+                }
+                continue;
+            }
+            if elem == "p" {
+                let mut par = styled.par.clone();
+                if let Some([t, _, b, _]) = &styled.margin {
+                    par.push(("spacing".into(), format!("calc.max({t}, {b})")));
+                }
+                if !par.is_empty() {
+                    self.w(&format!("#set std.par({})\n", args(&par)));
+                }
+                if let Some(a) = &styled.align {
+                    self.w(&format!("#show std.par: set std.align({a})\n"));
+                }
+                continue;
+            }
+            if !styled.par.is_empty() {
+                self.w(&format!("#show {sel}: set std.par({})\n", args(&styled.par)));
+            }
+            if let Some(a) = &styled.align {
+                self.w(&format!("#show {sel}: set std.align({a})\n"));
+            }
+            let mut block_args = styled.block.clone();
+            if let Some(w) = &styled.width {
+                block_args.push(("width".into(), w.clone()));
+            }
+            if let Some([t, _, b, _]) = &styled.margin {
+                if is_heading {
+                    self.w(&format!("#show {sel}: set std.block(above: {t}, below: {b})\n"));
+                } else {
+                    block_args.push(("above".into(), t.clone()));
+                    block_args.push(("below".into(), b.clone()));
+                }
+            }
+            let mut body = "it".to_string();
+            for wr in &styled.wrappers {
+                body = wrap_expr(wr, &body);
+            }
+            if !block_args.is_empty() {
+                body = format!("std.block({}, {body})", args(&block_args));
+            }
+            let mut stmts = vec![];
+            if let Some(b) = &styled.break_before {
+                stmts.push(pagebreak(b));
+            }
+            stmts.push(body.clone());
+            if let Some(b) = &styled.break_after {
+                stmts.push(pagebreak(b));
+            }
+            if body != "it" || stmts.len() > 1 {
+                self.w(&format!("#show {sel}: it => {{ {} }}\n", stmts.join("; ")));
+            }
+        }
+    }
+
+    fn vars_for(&self, file: &PrsFile) -> css::Vars {
+        let has_local = file.rules.iter().any(|r| r.selector == Selector::Root && r.decls.iter().any(|d| d.prop.starts_with("--")));
+        if !has_local {
+            return self.theme_vars.clone();
+        }
+        let mut vars = self.theme_vars.clone();
+        for r in &file.rules {
+            if r.selector == Selector::Root {
+                css::collect_vars(&r.decls, &mut vars);
+            }
+        }
+        vars
+    }
+
+    fn compute(&mut self, file: &PrsFile, decls: &[css::Decl]) -> Option<Styled> {
+        let files = self.files;
+        let dir = file.dir.clone();
+        let vars = self.vars_for(file);
+        let resolve = |u: &str| -> Result<String, String> {
+            let p = join(&dir, u);
+            if files.contains_key(&p) { Ok(quote(&format!("/{p}"))) } else { Err(format!("Datei `{p}` nicht gefunden")) }
+        };
+        match css::compute(decls, &file.path, &vars, &resolve) {
+            Ok(s) => Some(s),
+            Err(mut e) => {
+                self.errors.append(&mut e);
+                None
+            }
+        }
+    }
+
+    // ── Komponenten ───────────────────────────────────────────────
+
+    fn component_def(&mut self, comp: &'a Component) {
+        let file = &comp.file;
+        self.mark(file, 1);
+        let mut params = vec![];
+        for p in &file.front.props {
+            if !typst_ident_ok(&p.name) {
+                self.err(file, p.line, format!("Prop-Name `{}` ist ungültig (nur Buchstaben, Ziffern, - und _)", p.name));
+                continue;
+            }
+            let default = match &p.default {
+                Some(d) => {
+                    let e = self.expr(file, p.line, d);
+                    if matches!(p.ty, Ty::Path) { format!("__pp_resolve({}, {e})", quote(&file.dir)) } else { e }
+                }
+                None => "none".into(),
+            };
+            params.push(format!("{}: {default}", p.name));
+        }
+        params.push("__slots: (:)".into());
+        params.push("__body: none".into());
+        self.w(&format!("#let __c_{}({}) = [", comp.name, params.join(", ")));
+        self.w("#let slots = __slots;");
+        // Objekt-Props: fehlende optionale Felder mit Standardwerten auffüllen
+        for p in &file.front.props {
+            if let Some(code) = self.shape(file, &p.name, &p.ty, &p.name) {
+                self.w(&format!("#let {} = {code};", p.name));
+            }
+        }
+        // Optionen aus dem Komponenten-Kopf (z. B. numbering, lang)
+        if let Some(l) = &file.front.lang {
+            self.w(&format!("#set std.text(lang: {});", quote(l)));
+        }
+        if let Some(n) = &file.front.numbering {
+            self.w(&format!("#set std.heading(numbering: {});", quote(n)));
+        }
+        // Scoped Styles inkl. @page (gilt genau innerhalb dieser Komponente und ihres <slot/>)
+        let page_rules: Vec<(Rule, String)> = file
+            .rules
+            .iter()
+            .filter(|r| matches!(r.selector, Selector::Page(_)))
+            .map(|r| (r.clone(), file.path.clone()))
+            .collect();
+        let (skip_first_header, skip_first_footer) = if !page_rules.is_empty() {
+            self.page_rules(&page_rules)
+        } else {
+            (false, false)
+        };
+        for r in &file.rules {
+            if !matches!(r.selector, Selector::Page(_)) {
+                self.element_rule(file, r, None);
+            }
+        }
+        let ctx = Ctx { file, comp: Some(comp), pre_line: false, in_flex: false, skip_first_header, skip_first_footer };
+        self.blocks(&ctx, &file.body.blocks);
+        self.w("]\n");
+    }
+
+    /// Typst-Code, der ein Objekt/eine Objektliste gemäß Schema normalisiert.
+    fn shape(&mut self, file: &PrsFile, var: &str, ty: &Ty, name: &str) -> Option<String> {
+        let obj = |g: &mut Self, v: &str, fields: &[Prop]| {
+            let defaults: Vec<String> = fields
+                .iter()
+                .filter(|f| !f.required)
+                .map(|f| {
+                    let d = f.default.as_deref().map_or("none".to_string(), |d| g.expr(file, f.line, d));
+                    format!("{}: {d}", quote(&f.name))
+                })
+                .collect();
+            let required: Vec<String> = fields.iter().filter(|f| f.required).map(|f| quote(&f.name)).collect();
+            format!(
+                "__pp_obj({v}, ({}), ({}), {})",
+                if defaults.is_empty() { ":".to_string() } else { defaults.join(", ") },
+                if required.is_empty() { String::new() } else { format!("{},", required.join(", ")) },
+                quote(name)
+            )
+        };
+        match ty {
+            Ty::Object(fields) if !fields.is_empty() => Some(obj(self, var, fields)),
+            Ty::List(inner) => match inner.as_ref() {
+                Ty::Object(fields) if !fields.is_empty() => {
+                    let item = obj(self, "__x", fields);
+                    Some(format!("if {var} == none {{ none }} else {{ __pp_iter({var}).map(__x => {item}) }}"))
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn component_call(&mut self, ctx: &Ctx, el: &Element, comp: &Component) {
+        let props = &comp.file.front.props;
+        let mut call_args = vec![];
+        for a in &el.attrs {
+            let akey = norm_key(&a.name);
+            if matches!(akey.as_str(), "class" | "style" | "slot") {
+                continue;
+            }
+            let Some(p) = props.iter().find(|p| norm_key(&p.name) == akey) else {
+                let hint = suggest(&a.name, props.iter().map(|p| p.name.as_str()));
+                let known = props.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+                let mut d = Diagnostic::error(format!("<{}> hat kein Attribut `{}`", el.name, a.name)).at(&ctx.file.path, a.line);
+                d = match hint {
+                    Some(h) => d.hint(format!("meintest du `{h}`?")),
+                    None if known.is_empty() => d.hint(format!("<{}> erwartet keine Attribute", el.name)),
+                    None => d.hint(format!("erlaubt: {known}")),
+                };
+                self.errors.push(d);
+                continue;
+            };
+            let v = self.attr_value(ctx, el, a, p);
+            call_args.push(format!("{}: {v}", p.name));
+        }
+        for p in props {
+            if p.required && el.attr(&p.name).is_none() {
+                self.err(
+                    ctx.file,
+                    el.line,
+                    format!("<{}> braucht das Attribut `{}` ({}), deklariert in {}", el.name, p.name, p.ty.name(), comp.file.path),
+                );
+            }
+        }
+        // Slots (Schlüssel normalisiert, damit slot="Inside-Left" und slot="inside-left" gleich sind)
+        let mut named: Vec<(String, &Block)> = vec![];
+        let mut rest: Vec<Block> = vec![];
+        for child in &el.children {
+            if let Block::Item(item) = child
+                && let Item::Element(ch) = item.as_ref()
+                && let Some(slot) = ch.attr_str("slot")
+            {
+                named.push((norm_key(slot), child));
+                continue;
+            }
+            rest.push(child.clone());
+        }
+        if matches!(norm_key(&el.name).as_str(), "bibliography" | "literaturverzeichnis") {
+            self.used_bibliography = true;
+        }
+        self.w(&format!("__c_{}(", comp.name));
+        for a in &call_args {
+            self.w(a);
+            self.w(", ");
+        }
+        if !named.is_empty() {
+            self.w("__slots: (");
+            for (name, block) in named {
+                self.w(&format!("{}: [", quote(&name)));
+                if let Block::Item(item) = block
+                    && let Item::Element(ch) = item.as_ref()
+                {
+                    // Slot-Element ohne das slot-Attribut ausgeben
+                    let mut ch = ch.clone();
+                    ch.attrs.retain(|a| norm_key(&a.name) != "slot");
+                    if ch.name.eq_ignore_ascii_case("cmp") && ch.attrs.is_empty() {
+                        self.children(ctx, &ch.children, true);
+                    } else {
+                        self.element_markup(ctx, &ch);
+                    }
+                }
+                self.w("], ");
+            }
+            self.w("), ");
+        }
+        if !rest.is_empty() {
+            self.w("__body: [");
+            self.children(ctx, &rest, el.block);
+            self.w("]");
+        }
+        self.w(")");
+    }
+
+    fn attr_value(&mut self, ctx: &Ctx, el: &Element, a: &crate::ast::Attr, p: &Prop) -> String {
+        let file = ctx.file;
+        match &a.value {
+            AttrValue::Flag => {
+                if matches!(p.ty, Ty::Bool | Ty::Any) {
+                    "true".into()
+                } else {
+                    self.err(file, a.line, format!("`{}` braucht einen Wert ({})", a.name, p.ty.name()));
+                    "none".into()
+                }
+            }
+            AttrValue::Expr(e) => {
+                let t = self.expr(file, a.line, e);
+                if matches!(p.ty, Ty::Path) { format!("__pp_resolve({}, ({t}))", quote(&file.dir)) } else { format!("({t})") }
+            }
+            AttrValue::Str(s) => {
+                let bad = |g: &mut Self, what: &str| {
+                    g.err(file, a.line, format!("<{}>: `{}` erwartet {what}, gefunden \"{s}\"", el.name, a.name));
+                    "none".to_string()
+                };
+                match &p.ty {
+                    Ty::String | Ty::Any | Ty::List(_) | Ty::Object(_) => quote(s),
+                    Ty::Content => format!("[{}]", escape(s, true)),
+                    Ty::Path => self.resolve_path(file, a.line, s),
+                    Ty::Number => match s.trim().replace(',', ".").parse::<f64>() {
+                        Ok(n) => format!("{n:?}"),
+                        Err(_) => bad(self, "eine Zahl"),
+                    },
+                    Ty::Int => match s.trim().parse::<i64>() {
+                        Ok(n) => n.to_string(),
+                        Err(_) => bad(self, "eine ganze Zahl"),
+                    },
+                    Ty::Bool => match s.trim() {
+                        "true" | "ja" => "true".into(),
+                        "false" | "nein" => "false".into(),
+                        _ => bad(self, "true oder false"),
+                    },
+                    Ty::Length => css::length(s).unwrap_or_else(|_| bad(self, "eine Länge wie 3cm")),
+                    Ty::Color => css::color(s).unwrap_or_else(|_| bad(self, "eine Farbe wie #e63946")),
+                    Ty::Date => match front::parse_date(s) {
+                        Some((y, m, d)) => format!("std.datetime(year: {y}, month: {m}, day: {d})"),
+                        None => bad(self, "ein Datum JJJJ-MM-TT"),
+                    },
+                }
+            }
+        }
+    }
+
+    // ── Blöcke ────────────────────────────────────────────────────
+
+    fn blocks(&mut self, ctx: &Ctx, blocks: &[Block]) {
+        for b in blocks {
+            self.block(ctx, b);
+            self.w("\n\n");
+        }
+    }
+
+    /// Inhalt eines Elements: inline (ein Absatz → nur Inlines) oder als Blöcke.
+    fn children(&mut self, ctx: &Ctx, children: &[Block], block: bool) {
+        if !block && let [Block::Paragraph { body, .. }] = children {
+            self.inlines(ctx, body, true);
+            return;
+        }
+        if let [Block::Paragraph { body, .. }] = children
+            && !block
+        {
+            self.inlines(ctx, body, true);
+            return;
+        }
+        for (i, b) in children.iter().enumerate() {
+            if i > 0 {
+                self.w("\n\n");
+            }
+            self.block(ctx, b);
+        }
+    }
+
+    fn block(&mut self, ctx: &Ctx, b: &Block) {
+        match b {
+            Block::Heading { level, body, label, line } => {
+                self.mark(ctx.file, *line);
+                self.w(&format!("#std.heading(level: {level})["));
+                self.inlines(ctx, body, true);
+                self.w("]");
+                if let Some(l) = label {
+                    if label_ok(l) {
+                        self.w(&format!(" <{l}>"));
+                    } else {
+                        self.err(ctx.file, *line, format!("ungültiges Label `{l}`"));
+                    }
+                }
+            }
+            Block::Paragraph { body, line } => {
+                self.mark(ctx.file, *line);
+                self.inlines(ctx, body, true);
+            }
+            Block::List { ordered, start, items, line } => {
+                self.mark(ctx.file, *line);
+                if *ordered {
+                    self.w(&format!("#std.enum(start: {start}, tight: true"));
+                } else {
+                    self.w("#std.list(tight: true");
+                }
+                for item in items {
+                    self.w(", [");
+                    self.children(ctx, item, false);
+                    self.w("]");
+                }
+                self.w(");");
+            }
+            Block::Quote { body, line } => {
+                self.mark(ctx.file, *line);
+                self.w("#std.quote(block: true)[");
+                self.children(ctx, body, true);
+                self.w("];");
+            }
+            Block::Code { lang, text, line } => {
+                self.mark(ctx.file, *line);
+                let lang = lang.as_ref().map(|l| format!(", lang: {}", quote(l))).unwrap_or_default();
+                self.w(&format!("#std.raw(block: true{lang}, {});", quote(text)));
+            }
+            Block::Math { tex, label, line } => {
+                self.mark(ctx.file, *line);
+                self.w(&format!("$ {tex} $"));
+                if let Some(l) = label
+                    && label_ok(l)
+                {
+                    self.w(&format!(" <{l}>"));
+                }
+            }
+            Block::Table { aligns, header, rows, line } => {
+                self.mark(ctx.file, *line);
+                let cols = header.len().max(rows.iter().map(Vec::len).max().unwrap_or(0)).max(1);
+                let al: Vec<&str> = (0..cols)
+                    .map(|i| match aligns.get(i) {
+                        Some(Align::Center) => "center",
+                        Some(Align::Right) => "right",
+                        _ => "left",
+                    })
+                    .collect();
+                self.w(&format!("#std.table(columns: {cols}, align: ({},), std.table.header(", al.join(", ")));
+                for (i, c) in header.iter().enumerate() {
+                    if i > 0 {
+                        self.w(", ");
+                    }
+                    self.w("[#std.strong[");
+                    self.inlines(ctx, c, true);
+                    self.w("]]");
+                }
+                self.w(")");
+                for row in rows {
+                    for i in 0..cols {
+                        self.w(", [");
+                        if let Some(c) = row.get(i) {
+                            self.inlines(ctx, c, true);
+                        }
+                        self.w("]");
+                    }
+                }
+                self.w(");");
+            }
+            Block::Rule { line } => {
+                self.mark(ctx.file, *line);
+                self.w("#std.line(length: 100%);");
+            }
+            Block::Item(item) => self.item(ctx, item, true),
+        }
+    }
+
+    fn inlines(&mut self, ctx: &Ctx, inlines: &[Inline], at_start: bool) {
+        let mut start = at_start;
+        for i in inlines {
+            self.inline(ctx, i, start);
+            start = matches!(i, Inline::LineBreak) || (matches!(i, Inline::SoftBreak) && ctx.pre_line);
+        }
+    }
+
+    fn inline(&mut self, ctx: &Ctx, i: &Inline, at_start: bool) {
+        match i {
+            Inline::Text(t) => {
+                let e = escape(t, at_start);
+                self.w(&e);
+            }
+            Inline::Strong(b) => {
+                self.w("#std.strong[");
+                self.inlines(ctx, b, true);
+                self.w("];");
+            }
+            Inline::Emph(b) => {
+                self.w("#std.emph[");
+                self.inlines(ctx, b, true);
+                self.w("];");
+            }
+            Inline::Code(c) => self.w(&format!("#std.raw({});", quote(c))),
+            Inline::Math(m) => self.w(&format!("${m}$")),
+            Inline::Link { url, body } => {
+                self.w(&format!("#std.link({})[", quote(url)));
+                self.inlines(ctx, body, true);
+                self.w("];");
+            }
+            Inline::Image { src, alt, width } => {
+                let path = self.resolve_path(ctx.file, 0, src);
+                let mut a = format!("{path}, alt: {}", quote(alt));
+                if let Some(w) = width {
+                    match css::length(w) {
+                        Ok(l) => a.push_str(&format!(", width: {l}")),
+                        Err(e) => self.err(ctx.file, 0, e),
+                    }
+                }
+                self.w(&format!("#std.box(std.image({a}));"));
+            }
+            Inline::Cite(cites) => {
+                self.used_cite = true;
+                for (key, supp) in cites {
+                    match supp {
+                        Some(s) => self.w(&format!("#std.cite(std.label({}), supplement: [{}]);", quote(key), escape(s, true))),
+                        None => self.w(&format!("#std.cite(std.label({}));", quote(key))),
+                    }
+                }
+            }
+            Inline::Ref(label) => self.w(&format!("#std.ref(std.label({}));", quote(label))),
+            Inline::Footnote(body) => {
+                self.w("#std.footnote[");
+                self.inlines(ctx, body, true);
+                self.w("];");
+            }
+            Inline::FootnoteRef(id) => match ctx.file.body.footnotes.get(id) {
+                Some(body) => {
+                    let body = body.clone();
+                    self.w("#std.footnote[");
+                    self.inlines(ctx, &body, true);
+                    self.w("];");
+                }
+                None => self.err(ctx.file, 0, format!("Fußnote [^{id}] hat keine Definition `[^{id}]: …`")),
+            },
+            Inline::LineBreak => self.w("#std.linebreak();"),
+            Inline::SoftBreak => {
+                if ctx.pre_line {
+                    self.w("#std.linebreak();");
+                } else {
+                    self.w(" ");
+                }
+            }
+            Inline::Item(item) => self.item(ctx, item, false),
+        }
+    }
+
+    fn item(&mut self, ctx: &Ctx, item: &Item, block: bool) {
+        match item {
+            Item::Element(el) => {
+                self.mark(ctx.file, el.line);
+                self.element_markup(ctx, el);
+            }
+            Item::Expr { expr, line } => {
+                self.mark(ctx.file, *line);
+                let e = self.expr(ctx.file, *line, expr);
+                self.w(&format!("#({e});"));
+            }
+            Item::Let { name, expr, line } => {
+                self.mark(ctx.file, *line);
+                if !typst_ident_ok(name) {
+                    self.err(ctx.file, *line, format!("ungültiger Name `{name}`"));
+                    return;
+                }
+                let e = self.expr(ctx.file, *line, expr);
+                self.w(&format!("#let {name} = ({e});"));
+            }
+            Item::Svg { source, attrs, line } => {
+                self.mark(ctx.file, *line);
+                self.svg(ctx, source, attrs, *line, block);
+            }
+            Item::Raw { code, line } => {
+                self.mark(ctx.file, *line);
+                self.w(code);
+                if block {
+                    self.w("\n");
+                }
+            }
+            Item::If { branches, otherwise, line } => {
+                self.mark(ctx.file, *line);
+                for (i, (cond, body)) in branches.iter().enumerate() {
+                    let c = self.expr(ctx.file, *line, cond);
+                    if i == 0 {
+                        self.w(&format!("#if __pp_truthy({c}) ["));
+                    } else {
+                        self.w(&format!(" else if __pp_truthy({c}) ["));
+                    }
+                    self.children(ctx, body, block);
+                    self.w("]");
+                }
+                if let Some(o) = otherwise {
+                    self.w(" else [");
+                    self.children(ctx, o, block);
+                    self.w("]");
+                }
+                self.w(";");
+            }
+            Item::Each { list, item: var, index, body, line } => {
+                self.mark(ctx.file, *line);
+                let l = self.expr(ctx.file, *line, list);
+                if !typst_ident_ok(var) || index.as_ref().is_some_and(|i| !typst_ident_ok(i)) {
+                    self.err(ctx.file, *line, "ungültiger Variablenname in {#each}");
+                    return;
+                }
+                match index {
+                    Some(i) => self.w(&format!("#for ({i}, {var}) in __pp_iter({l}).enumerate() [")),
+                    None => self.w(&format!("#for {var} in __pp_iter({l}) [")),
+                }
+                self.children(ctx, body, block);
+                self.w("];");
+            }
+        }
+    }
+
+    /// Element als Markup (`#…;`) ausgeben.
+    fn element_markup(&mut self, ctx: &Ctx, el: &Element) {
+        let lower = el.name.to_ascii_lowercase();
+        match lower.as_str() {
+            "cmp" => {
+                if let Some(AttrValue::Expr(class_expr)) = el.attr("class").map(|a| &a.value) {
+                    let class_expr = class_expr.clone();
+                    self.w("#");
+                    self.boxed_dynamic_class(ctx, el, &class_expr, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| g.children(ctx, &el.children, inner_block));
+                    self.w(";");
+                    return;
+                }
+                let Some(styled) = self.element_style(ctx, el) else { return };
+                if styled.display == Display::None {
+                    return;
+                }
+                self.w("#");
+                self.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| g.children(ctx, &el.children, inner_block));
+                self.w(";");
+            }
+            "slot" => self.slot(ctx, el),
+            "br" => self.w("#std.linebreak();"),
+            "hr" => self.w("#std.line(length: 100%);"),
+            "include" => self.include(ctx, el),
+            "header" | "footer" => {
+                let key = if lower == "header" { "header" } else { "footer" };
+                let Some(styled) = self.element_style(ctx, el) else { return };
+                let skip_first = el.attr("skip-first").is_some() || if lower == "header" { ctx.skip_first_header } else { ctx.skip_first_footer };
+                self.w(&format!("#set std.page({key}: "));
+                if skip_first {
+                    self.w("context if std.counter(std.page).get().first() > 1 ");
+                }
+                self.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| g.children(ctx, &el.children, inner_block));
+                self.w(")");
+            }
+            _ => {
+                let key = norm_key(&el.name);
+                let Some(comp) = self.comps.get(&key).copied() else {
+                    self.unknown_element(ctx, el);
+                    return;
+                };
+                let styled_wrapper = el.attr("class").is_some() || el.attr("style").is_some();
+                if styled_wrapper {
+                    let Some(styled) = self.element_style(ctx, el) else { return };
+                    self.w("#");
+                    self.boxed(ctx, el, &styled, &|g: &mut Gen, ctx: &Ctx, _| {
+                        g.w("#");
+                        g.component_call(ctx, el, comp);
+                        g.w(";");
+                    });
+                    self.w(";");
+                } else {
+                    self.w("#");
+                    self.component_call(ctx, el, comp);
+                    self.w(";");
+                }
+            }
+        }
+    }
+
+    /// `<svg>` inline oder aus Datei; `currentColor` folgt der Textfarbe.
+    fn svg(&mut self, ctx: &Ctx, source: &str, attrs: &[crate::ast::Attr], line: usize, block: bool) {
+        let el = Element { name: "svg".into(), attrs: attrs.to_vec(), children: vec![], self_closing: true, block, line };
+        // src={ausdruck}: Datei erst zur Laufzeit lesen
+        let dynamic_src = match el.attr("src").map(|a| &a.value) {
+            Some(AttrValue::Expr(e)) => Some(self.expr(ctx.file, line, e)),
+            _ => None,
+        };
+        let mut svg = if let Some(e) = &dynamic_src {
+            format!("\u{0}{e}")
+        } else if source.is_empty() {
+            let Some(src) = el.attr_str("src") else {
+                self.err(ctx.file, line, "<svg/> braucht Inhalt oder src=\"datei.svg\"");
+                return;
+            };
+            let path = join(&ctx.file.dir, src);
+            match self.files.get(&path).map(|b| String::from_utf8_lossy(b).to_string()) {
+                Some(s) => s,
+                None => {
+                    self.resolve_path(ctx.file, line, src);
+                    return;
+                }
+            }
+        } else {
+            source.to_string()
+        };
+        let source_code = if let Some(e) = svg.strip_prefix('\u{0}') {
+            format!("std.read(__pp_resolve({}, ({e})))", quote(&ctx.file.dir))
+        } else {
+            // XML-Deklaration entfernen, xmlns ergänzen
+            if let Some(start) = svg.find("<svg") {
+                svg = svg[start..].to_string();
+            }
+            svg = strip_root_attrs(&svg, &["width", "height", "class", "style", "src"]);
+            if !svg.contains("xmlns=") {
+                svg = svg.replacen("<svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"", 1);
+            }
+            quote(&svg)
+        };
+        let size = |name: &str, g: &mut Self| -> Option<String> {
+            if let Some(AttrValue::Expr(e)) = el.attr(name).map(|a| &a.value) {
+                return Some(format!("({})", g.expr(ctx.file, line, e)));
+            }
+            let v = el.attr_str(name)?;
+            let v = if v.chars().all(|c| c.is_ascii_digit() || c == '.') { format!("{v}px") } else { v.to_string() };
+            match css::length(&v) {
+                Ok(l) => Some(l),
+                Err(e) => {
+                    g.err(ctx.file, line, format!("<svg {name}>: {e}"));
+                    None
+                }
+            }
+        };
+        let w = size("width", self);
+        let h = size("height", self);
+        let mut img_args = vec![];
+        if let Some(w) = &w {
+            img_args.push(format!("width: {w}"));
+        }
+        if let Some(h) = &h {
+            img_args.push(format!("height: {h}"));
+        }
+        if w.is_none() && h.is_none() {
+            img_args.push("height: 1em".into());
+        }
+        let img = format!(
+            "context std.box(baseline: 12%, std.image(std.bytes({}.replace(\"currentColor\", __pp_fill()).replace(\"currentcolor\", __pp_fill())), format: \"svg\", {}))",
+            source_code,
+            img_args.join(", ")
+        );
+        // Klassen/Style wie bei <cmp> (Farbe, Abstände, Position …); Größe steuern width/height
+        let mut styled_el = el.clone();
+        styled_el.attrs.retain(|a| !matches!(a.name.as_str(), "width" | "height" | "src" | "viewBox" | "xmlns" | "fill" | "stroke"));
+        let has_style = styled_el.attr("class").is_some() || styled_el.attr("style").is_some();
+        if !has_style {
+            self.w(&format!("#{img};"));
+            return;
+        }
+        let Some(mut styled) = self.element_style(ctx, &styled_el) else { return };
+        if styled.display == Display::Default && !block {
+            styled.display = Display::Inline;
+        }
+        self.w("#");
+        self.boxed(ctx, &styled_el, &styled, &|g: &mut Gen, _ctx: &Ctx, _| g.w(&format!("#{img};")));
+        self.w(";");
+    }
+
+    fn unknown_element(&mut self, ctx: &Ctx, el: &Element) {
+        let mut names: Vec<&str> = self.comps.values().map(|c| c.name.as_str()).collect();
+        names.extend(BUILTIN_ELEMENTS);
+        let mut d = Diagnostic::error(format!("unbekannte Komponente <{}>", el.name)).at(&ctx.file.path, el.line);
+        if let Some(s) = suggest(&el.name, names.iter().copied()) {
+            d = d.hint(format!("meintest du <{s}>?"));
+        }
+        let wanted = norm_key(&el.name);
+        let file_match = self.files.keys().find(|k| {
+            k.to_lowercase().ends_with(".prs") && norm_key(&crate::compiler::component_name(k)) == wanted
+        });
+        if let Some(f) = file_match {
+            d = d.hint(format!("die Datei `{f}` gibt es – füge sie im Kopf hinzu: `use: {f}`"));
+        } else if let Some((std_path, _)) = crate::stdlib::FILES
+            .iter()
+            .find(|(p, _)| norm_key(&crate::compiler::component_name(p)) == wanted)
+        {
+            let short = std_path.strip_suffix(".prs").unwrap_or(std_path);
+            d = d.hint(format!("<{}> gibt es in der Standardbibliothek – füge im Kopf hinzu: `use: {short}`", el.name));
+        }
+        self.errors.push(d);
+    }
+
+    fn slot(&mut self, ctx: &Ctx, el: &Element) {
+        if ctx.comp.is_none() {
+            self.err(ctx.file, el.line, "<slot/> ist nur in Komponenten erlaubt");
+            return;
+        }
+        match el.attr_str("name") {
+            Some(name) => {
+                self.w(&format!("#if {q} in __slots {{ __slots.at({q}) }} else [", q = quote(&norm_key(name))));
+                self.children(ctx, &el.children, el.block);
+                self.w("];");
+            }
+            None => {
+                self.w("#if __body != none { __body } else [");
+                self.children(ctx, &el.children, el.block);
+                self.w("];");
+            }
+        }
+    }
+
+    fn include(&mut self, ctx: &Ctx, el: &Element) {
+        let Some(src) = el.attr_str("src") else {
+            self.err(ctx.file, el.line, "<Include> braucht src=\"…\"");
+            return;
+        };
+        let full = join(&ctx.file.dir, src);
+        let full_lower = full.to_lowercase();
+        let mut paths: Vec<String> = match akku::fs::GlobMatcher::new(&full_lower) {
+            Ok(m) => self.unit.includes.keys().filter(|k| m.is_match(&k.to_lowercase())).cloned().collect(),
+            Err(_) => vec![full],
+        };
+        paths.sort();
+        for p in paths {
+            let Some(file) = self.unit.includes.get(&p).cloned() else { continue };
+            self.w("#[\n");
+            for r in &file.rules {
+                self.element_rule(&file, r, None);
+            }
+            let ictx = Ctx { file: &file, comp: None, pre_line: false, in_flex: false, skip_first_header: ctx.skip_first_header, skip_first_footer: ctx.skip_first_footer };
+            self.blocks(&ictx, &file.body.blocks);
+            self.w("]\n\n");
+        }
+    }
+
+    /// Stil eines Elements aus Klassen + style-Attribut.
+    fn element_style(&mut self, ctx: &Ctx, el: &Element) -> Option<Styled> {
+        let mut decls = vec![];
+        if let Some(classes) = el.attr_str("class") {
+            for cls in classes.split_whitespace() {
+                let mut found = false;
+                for (c, d, _) in &self.global_classes {
+                    if c == cls {
+                        decls.extend(d.iter().cloned());
+                        found = true;
+                    }
+                }
+                for r in &ctx.file.rules {
+                    if r.selector == Selector::Class(cls.to_string()) {
+                        decls.extend(r.decls.iter().cloned());
+                        found = true;
+                    }
+                    if matches!(&r.selector, Selector::ClassElement(c, _) if c == cls) {
+                        found = true;
+                    }
+                }
+                if self.global_class_elements.iter().any(|(c, ..)| c == cls) {
+                    found = true;
+                }
+                if !found {
+                    let mut known: Vec<&str> = self.global_classes.iter().map(|(c, ..)| c.as_str()).collect();
+                    known.extend(ctx.file.rules.iter().filter_map(|r| match &r.selector {
+                        Selector::Class(c) => Some(c.as_str()),
+                        _ => None,
+                    }));
+                    let mut d = Diagnostic::error(format!("Klasse `.{cls}` ist nicht definiert")).at(&ctx.file.path, el.line);
+                    if let Some(s) = suggest(cls, known) {
+                        d = d.hint(format!("meintest du `.{s}`?"));
+                    } else {
+                        d = d.hint(format!("lege sie in <style> an: .{cls} {{ … }}"));
+                    }
+                    self.errors.push(d);
+                }
+            }
+        }
+        if let Some(a) = el.attr("style") {
+            match &a.value {
+                AttrValue::Str(s) => decls.extend(css::parse_decls(s, a.line)),
+                _ => self.err(ctx.file, a.line, "style=\"…\" erwartet CSS als Text"),
+            }
+        }
+        self.compute(ctx.file, &decls)
+    }
+
+    /// `<cmp class="box {expr}">` oder `<cmp class={expr}>`: Klassen zur Laufzeit aus Kaskade mischen.
+    fn boxed_dynamic_class(&mut self, ctx: &Ctx, el: &Element, class_expr: &str, content: &dyn Fn(&mut Gen, &Ctx, bool)) {
+        let expr_code = self.expr(ctx.file, el.line, class_expr);
+        let inline_decls = match el.attr("style").map(|a| &a.value) {
+            Some(AttrValue::Str(s)) => css::parse_decls(s, el.line),
+            Some(_) => {
+                self.err(ctx.file, el.line, "style=\"…\" erwartet CSS als Text");
+                vec![]
+            }
+            None => vec![],
+        };
+        let inline = self.compute(ctx.file, &inline_decls).unwrap_or_default();
+        let is_block = match inline.display {
+            Display::Inline => false,
+            Display::Block | Display::Grid | Display::Flex => true,
+            _ => el.block,
+        };
+        let inner_ctx = Ctx {
+            file: ctx.file,
+            comp: ctx.comp,
+            pre_line: inline.pre_line || ctx.pre_line,
+            in_flex: ctx.in_flex,
+            skip_first_header: ctx.skip_first_header,
+            skip_first_footer: ctx.skip_first_footer,
+        };
+
+        // Alle im Scope definierten Klassen in Kaskaden-Reihenfolge (global → lokal) sammeln
+        let mut class_rules: Vec<(String, Styled)> = vec![];
+        for (name, decls, path) in self.global_classes.clone() {
+            let file = self.file_for(&path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(&path)));
+            if let Some(st) = self.compute(&file, &decls) {
+                class_rules.push((name, st));
+            }
+        }
+        for r in &ctx.file.rules {
+            if let Selector::Class(name) = &r.selector
+                && let Some(st) = self.compute(ctx.file, &r.decls)
+            {
+                class_rules.push((name.clone(), st));
+            }
+        }
+
+        let box_dict = |st: &Styled| -> Vec<(String, String)> {
+            let mut b = st.block.clone();
+            if let Some(w) = &st.width {
+                b.push(("width".into(), w.clone()));
+            }
+            if let Some(h) = &st.height {
+                b.push(("height".into(), h.clone()));
+            }
+            if is_block {
+                if let Some([t, _, bot, _]) = &st.margin {
+                    b.push(("above".into(), t.clone()));
+                    b.push(("below".into(), bot.clone()));
+                }
+            } else {
+                b.retain(|(k, _)| k != "breakable");
+            }
+            b
+        };
+
+        self.w("{\n");
+        self.w(&format!("let __cls = __pp_str(({expr_code})).split(\" \").filter(s => s != \"\")\n"));
+        self.w("let __t = (:)\nlet __p = (:)\nlet __a = none\nlet __b = (:)\n");
+        for (name, st) in &class_rules {
+            let b = box_dict(st);
+            if st.text.is_empty() && st.par.is_empty() && st.align.is_none() && b.is_empty() {
+                continue;
+            }
+            self.w(&format!("if {} in __cls {{\n", quote(name)));
+            if !st.text.is_empty() {
+                self.w(&format!("  __t += ({})\n", args(&st.text)));
+            }
+            if !st.par.is_empty() {
+                self.w(&format!("  __p += ({})\n", args(&st.par)));
+            }
+            if let Some(a) = &st.align {
+                self.w(&format!("  __a = {a}\n"));
+            }
+            if !b.is_empty() {
+                self.w(&format!("  __b += ({})\n", args(&b)));
+            }
+            self.w("}\n");
+        }
+        // Inline-Style überschreibt Klassen
+        if !inline.text.is_empty() {
+            self.w(&format!("__t += ({})\n", args(&inline.text)));
+        }
+        if !inline.par.is_empty() {
+            self.w(&format!("__p += ({})\n", args(&inline.par)));
+        }
+        if let Some(a) = &inline.align {
+            self.w(&format!("__a = {a}\n"));
+        }
+        let inline_b = box_dict(&inline);
+        if !inline_b.is_empty() {
+            self.w(&format!("__b += ({})\n", args(&inline_b)));
+        }
+        self.w("let c = [#set std.text(..__t);#set std.par(..__p);#if __a != none { set std.align(__a) };");
+        content(self, &inner_ctx, is_block);
+        self.w("]\n");
+        if is_block {
+            if !ctx.in_flex {
+                self.w("if __b.len() > 0 and \"width\" not in __b { __b.insert(\"width\", 100%) }\n");
+            }
+            self.w("c = std.block(..__b, c)\n");
+        } else {
+            self.w("if __b.len() > 0 { c = std.box(..__b, c) }\n");
+        }
+        self.w("c\n}");
+    }
+
+    /// Gestylten Container als Typst-Code-Block `{ … }` ausgeben.
+    fn boxed(&mut self, ctx: &Ctx, el: &Element, s: &Styled, content: &dyn Fn(&mut Gen, &Ctx, bool)) {
+        let is_block = match s.display {
+            Display::Inline => false,
+            Display::Block | Display::Grid | Display::Flex => true,
+            _ => el.block || el.name.eq_ignore_ascii_case("header") || el.name.eq_ignore_ascii_case("footer"),
+        };
+        let in_flex = ctx.in_flex || (s.display == Display::Flex && !s.flex_column);
+        let inner_ctx = Ctx { file: ctx.file, comp: ctx.comp, pre_line: s.pre_line || ctx.pre_line, in_flex, skip_first_header: ctx.skip_first_header, skip_first_footer: ctx.skip_first_footer };
+        self.w("{\n");
+        match s.display {
+            Display::Grid | Display::Flex => {
+                self.w("let cells = (");
+                self.cells(&inner_ctx, &el.children);
+                self.w(")\n");
+                let gap_c = s.col_gap.clone().unwrap_or_else(|| "0pt".into());
+                let gap_r = s.row_gap.clone().unwrap_or_else(|| "0pt".into());
+                let align = s.align_items.clone().unwrap_or_else(|| "top".into());
+                if s.display == Display::Grid {
+                    let cols = s.grid_columns.clone().unwrap_or_else(|| "(1fr,)".into());
+                    self.w(&format!(
+                        "let c = std.grid(columns: {cols}, column-gutter: {gap_c}, row-gutter: {gap_r}, align: {align}, ..cells)\n"
+                    ));
+                } else if s.flex_column {
+                    let map = match s.align_items.as_deref() {
+                        Some("horizon") => ".map(x => std.align(center, x))",
+                        Some("bottom") => ".map(x => std.align(right, x))",
+                        _ => "",
+                    };
+                    self.w(&format!("let c = std.stack(dir: ttb, spacing: {gap_r}, ..cells{map})\n"));
+                } else {
+                    let (cols, cells) = match s.justify.as_deref() {
+                        Some("end") => ("(1fr, ..((auto,) * cells.len()))", "([], ..cells)"),
+                        Some("center") => ("(1fr, ..((auto,) * cells.len()), 1fr)", "([], ..cells, [])"),
+                        Some("between") => ("((auto,) * cells.len()).intersperse(1fr)", "cells.intersperse([])"),
+                        Some("around") => ("(1fr, ..((auto,) * cells.len()).intersperse(1fr), 1fr)", "([], ..cells.intersperse([]), [])"),
+                        _ => ("(auto,) * cells.len()", "cells"),
+                    };
+                    self.w(&format!("let c = std.grid(columns: {cols}, column-gutter: {gap_c}, align: {align}, ..{cells})\n"));
+                }
+            }
+            _ => {
+                self.w("let c = [");
+                content(self, &inner_ctx, is_block);
+                self.w("]\n");
+            }
+        }
+
+        // Textstile und Klassen-Nachfahren-Regeln
+        let mut sets = String::new();
+        if !s.text.is_empty() {
+            sets.push_str(&format!("#set std.text({});", args(&s.text)));
+        }
+        if !s.par.is_empty() {
+            sets.push_str(&format!("#set std.par({});", args(&s.par)));
+        }
+        if let Some(a) = &s.align {
+            sets.push_str(&format!("#set std.align({a});"));
+        } else if s.center_block {
+            sets.push_str("#set std.align(start);");
+        }
+        let classes: Vec<String> = el.attr_str("class").map(|c| c.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+        let has_desc = classes.iter().any(|c| {
+            self.global_class_elements.iter().any(|(gc, ..)| gc == c)
+                || ctx.file.rules.iter().any(|r| matches!(&r.selector, Selector::ClassElement(rc, _) if rc == c))
+        });
+        if !sets.is_empty() || has_desc {
+            self.w("c = [");
+            self.w(&sets);
+            for cls in &classes {
+                let global: Vec<(String, String, Vec<css::Decl>, String)> =
+                    self.global_class_elements.iter().filter(|(c, ..)| c == cls).cloned().collect();
+                for (c, e, decls, path) in global {
+                    let rule = Rule { selector: Selector::ClassElement(c, e), decls, line: 0 };
+                    let file = self.file_for(&path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(&path)));
+                    self.w("\n");
+                    self.element_rule(&file, &rule, Some(cls));
+                }
+                let local: Vec<Rule> =
+                    ctx.file.rules.iter().filter(|r| matches!(&r.selector, Selector::ClassElement(c, _) if c == cls)).cloned().collect();
+                for rule in local {
+                    self.w("\n");
+                    self.element_rule(ctx.file, &rule, Some(cls));
+                }
+            }
+            self.w("#c]\n");
+        }
+        let is_transform = |w: &Wrapper| matches!(w, Wrapper::Rotate(_) | Wrapper::Scale(_));
+        for wr in s.wrappers.iter().filter(|w| !is_transform(w)) {
+            self.w(&format!("c = {}\n", wrap_expr(wr, "c")));
+        }
+        if let Some((n, gap)) = &s.columns {
+            let gap = gap.as_ref().map(|g| format!(", gutter: {g}")).unwrap_or_default();
+            self.w(&format!("c = std.columns({n}{gap}, c)\n"));
+        }
+
+        // Box
+        let mut box_args = s.block.clone();
+        if let Some(w) = &s.width {
+            box_args.push(("width".into(), w.clone()));
+        }
+        if let Some(h) = &s.height {
+            box_args.push(("height".into(), h.clone()));
+        }
+        let (mt, mr, mb, ml) = match &s.margin {
+            Some([t, r, b, l]) => (Some(t.clone()), r.clone(), Some(b.clone()), l.clone()),
+            None => (None, "0pt".into(), None, "0pt".into()),
+        };
+        if is_block {
+            if let Some(t) = &mt {
+                box_args.push(("above".into(), t.clone()));
+            }
+            if let Some(b) = &mb {
+                box_args.push(("below".into(), b.clone()));
+            }
+        } else {
+            box_args.retain(|(k, _)| k != "breakable");
+        }
+        if let Some((src, fit)) = &s.background_image {
+            let inset = box_args.iter().find(|(k, _)| k == "inset").map(|(_, v)| v.clone());
+            let (it, ir, ib, il) = inset_sides(inset.as_deref());
+            let height = if s.height.is_some() { format!("100% + {it} + {ib}") } else { "auto".into() };
+            let fit = if fit == "contain" { "contain" } else { "cover" };
+            box_args.push(("clip".into(), "true".into()));
+            self.w(&format!(
+                "c = {{ std.place(top + left, dx: -({il}), dy: -({it}), std.image({src}, width: 100% + {il} + {ir}, height: {height}, fit: {})); c }}\n",
+                quote(fit)
+            ));
+        }
+        // Wie in CSS: gestylte Blöcke füllen die Breite (außer frei platziert, zentriert oder in einer flex-Zeile);
+        // ungestylte Wrapper bleiben auto, damit auto-Spalten im Grid Nachbar-fr-Spalten nicht verdrängen.
+        let fill_width = !box_args.is_empty() || s.background_image.is_some() || s.align.is_some();
+        if is_block && fill_width && s.width.is_none() && s.position.is_none() && !s.center_block && !ctx.in_flex {
+            box_args.push(("width".into(), "100%".into()));
+        }
+        if !box_args.is_empty() {
+            let f = if is_block { "std.block" } else { "std.box" };
+            self.w(&format!("c = {f}({}, c)\n", args(&box_args)));
+        } else if is_block {
+            self.w("c = std.block(c)\n");
+        }
+        if is_block && (mr != "0pt" || ml != "0pt") {
+            self.w(&format!("c = std.pad(left: {ml}, right: {mr}, c)\n"));
+        }
+        for wr in s.wrappers.iter().filter(|w| is_transform(w)) {
+            self.w(&format!("c = {}\n", wrap_expr(wr, "c")));
+        }
+        if s.center_block {
+            self.w("c = std.align(center, c)\n");
+        }
+        if let Some(pos) = &s.position {
+            let v = if pos.bottom.is_some() && pos.top.is_none() { "bottom" } else { "top" };
+            let h = if pos.right.is_some() && pos.left.is_none() { "right" } else { "left" };
+            let mut dx = match (&pos.left, &pos.right) {
+                (Some(l), _) => l.clone(),
+                (None, Some(r)) => format!("-({r})"),
+                _ => "0pt".into(),
+            };
+            let mut dy = match (&pos.top, &pos.bottom) {
+                (Some(t), _) => t.clone(),
+                (None, Some(b)) => format!("-({b})"),
+                _ => "0pt".into(),
+            };
+            if pos.fixed {
+                match &self.page_margin {
+                    Some([t, r, b, l]) => {
+                        dx = if h == "left" { format!("({dx}) - ({l})") } else { format!("({dx}) + ({r})") };
+                        dy = if v == "top" { format!("({dy}) - ({t})") } else { format!("({dy}) + ({b})") };
+                    }
+                    None => self.warnings.push(
+                        Diagnostic::warning("position: fixed braucht feste Seitenränder in @page { margin: … } – wird wie absolute behandelt")
+                            .at(&ctx.file.path, el.line),
+                    ),
+                }
+            }
+            self.w(&format!("c = std.place({v} + {h}, dx: {dx}, dy: {dy}, c)\n"));
+        }
+        if let Some(b) = &s.break_before {
+            self.w(&format!("{}\n", pagebreak(b)));
+        }
+        self.w("c\n");
+        if let Some(b) = &s.break_after {
+            self.w(&format!("{}\n", pagebreak(b)));
+        }
+        self.w("}");
+    }
+
+    /// Kinder eines Grid/Flex-Containers als Array-Elemente.
+    fn cells(&mut self, ctx: &Ctx, children: &[Block]) {
+        for child in children {
+            // Wie in CSS: in einer Zeile wird jedes Element eine Zelle,
+            // zusammenhängender Text dazwischen eine eigene (anonyme) Zelle.
+            if let Block::Paragraph { body, line } = child {
+                let is_cell_item = |i: &Inline| match i {
+                    Inline::Item(it) => matches!(it.as_ref(), Item::Element(_) | Item::If { .. } | Item::Each { .. } | Item::Svg { .. }),
+                    _ => false,
+                };
+                let items = body.iter().filter(|i| is_cell_item(i)).count();
+                let has_text = body.iter().any(|i| !is_cell_item(i) && !matches!(i, Inline::Text(t) if t.trim().is_empty()) && !matches!(i, Inline::SoftBreak));
+                if items > 1 || (items == 1 && has_text) {
+                    let mut blocks: Vec<Block> = vec![];
+                    let mut run: Vec<Inline> = vec![];
+                    let flush = |run: &mut Vec<Inline>, blocks: &mut Vec<Block>| {
+                        let meaningful = run.iter().any(|i| !matches!(i, Inline::SoftBreak) && !matches!(i, Inline::Text(t) if t.trim().is_empty()));
+                        if meaningful {
+                            if let Some(Inline::Text(t)) = run.first_mut() {
+                                *t = t.trim_start().to_string();
+                            }
+                            if let Some(Inline::Text(t)) = run.last_mut() {
+                                *t = t.trim_end().to_string();
+                            }
+                            blocks.push(Block::Paragraph { body: std::mem::take(run), line: *line });
+                        }
+                        run.clear();
+                    };
+                    for i in body {
+                        if is_cell_item(i) {
+                            flush(&mut run, &mut blocks);
+                            if let Inline::Item(it) = i {
+                                blocks.push(Block::Item(it.clone()));
+                            }
+                        } else {
+                            run.push(i.clone());
+                        }
+                    }
+                    flush(&mut run, &mut blocks);
+                    self.cells(ctx, &blocks);
+                    continue;
+                }
+            }
+            match child {
+                Block::Item(item) => match item.as_ref() {
+                    Item::Each { list, item: var, index, body, line } => {
+                        self.mark(ctx.file, *line);
+                        let l = self.expr(ctx.file, *line, list);
+                        match index {
+                            Some(i) => self.w(&format!("..for ({i}, {var}) in __pp_iter({l}).enumerate() {{ ")),
+                            None => self.w(&format!("..for {var} in __pp_iter({l}) {{ ")),
+                        }
+                        self.cell_body(ctx, body);
+                        self.w(" }, ");
+                    }
+                    Item::If { branches, otherwise, line } => {
+                        self.mark(ctx.file, *line);
+                        self.w("..");
+                        for (i, (cond, body)) in branches.iter().enumerate() {
+                            let c = self.expr(ctx.file, *line, cond);
+                            if i > 0 {
+                                self.w(" else ");
+                            }
+                            self.w(&format!("if __pp_truthy({c}) {{ "));
+                            self.cell_body(ctx, body);
+                            self.w(" }");
+                        }
+                        self.w(" else { ");
+                        match otherwise {
+                            Some(o) => self.cell_body(ctx, o),
+                            None => self.w("()"),
+                        }
+                        self.w(" }, ");
+                    }
+                    Item::Let { line, .. } => {
+                        self.err(ctx.file, *line, "{@let} direkt in einem grid/flex-Container ist nicht erlaubt – setze es davor");
+                    }
+                    Item::Element(el) => {
+                        let span = if el.name.eq_ignore_ascii_case("cmp") { self.element_style(ctx, el) } else { None };
+                        let colspan = span.as_ref().and_then(|s| s.colspan.clone());
+                        let rowspan = span.as_ref().and_then(|s| s.rowspan.clone());
+                        if colspan.is_some() || rowspan.is_some() {
+                            let mut a = vec![];
+                            if let Some(c) = colspan {
+                                a.push(format!("colspan: {c}"));
+                            }
+                            if let Some(r) = rowspan {
+                                a.push(format!("rowspan: {r}"));
+                            }
+                            self.w(&format!("std.grid.cell({})[", a.join(", ")));
+                        } else {
+                            self.w("[");
+                        }
+                        self.block(ctx, child);
+                        self.w("], ");
+                    }
+                    _ => {
+                        self.w("[");
+                        self.block(ctx, child);
+                        self.w("], ");
+                    }
+                },
+                _ => {
+                    self.w("[");
+                    self.block(ctx, child);
+                    self.w("], ");
+                }
+            }
+        }
+    }
+
+    /// Körper eines each/if in einem Container: Lets + Zellen-Array.
+    fn cell_body(&mut self, ctx: &Ctx, body: &[Block]) {
+        for b in body {
+            if let Block::Item(item) = b
+                && let Item::Let { name, expr, line } = item.as_ref()
+            {
+                let e = self.expr(ctx.file, *line, expr);
+                self.w(&format!("let {name} = ({e}); "));
+            }
+        }
+        self.w("(");
+        let cells: Vec<Block> = body.iter().filter(|b| !matches!(b, Block::Item(i) if matches!(i.as_ref(), Item::Let { .. }))).cloned().collect();
+        self.cells(ctx, &cells);
+        self.w(")");
+    }
+}
+
+/// Attribute aus dem `<svg …>`-Wurzeltag entfernen (Größe steuert papyros).
+fn strip_root_attrs(svg: &str, remove: &[&str]) -> String {
+    let Some(start) = svg.find("<svg") else { return svg.to_string() };
+    let bytes = svg.as_bytes();
+    let mut i = start + 4;
+    let mut kept = String::from("<svg");
+    loop {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            return svg.to_string();
+        }
+        if bytes[i] == b'>' || (bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'>')) {
+            break;
+        }
+        let name_start = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'=' | b'>' | b'/') {
+            i += 1;
+        }
+        let name = &svg[name_start..i];
+        let mut attr_end = i;
+        if bytes.get(i) == Some(&b'=') {
+            i += 1;
+            if let Some(&q) = bytes.get(i).filter(|q| **q == b'"' || **q == b'\'') {
+                let close = svg[i + 1..].find(q as char).map_or(bytes.len(), |e| i + 1 + e);
+                i = close + 1;
+            } else {
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                    i += 1;
+                }
+            }
+            attr_end = i.min(bytes.len());
+        }
+        if !remove.contains(&name) {
+            kept.push(' ');
+            kept.push_str(&svg[name_start..attr_end]);
+        }
+    }
+    format!("{kept}{}", &svg[i..])
+}
+
+fn inset_sides(inset: Option<&str>) -> (String, String, String, String) {
+    let zero = || "0pt".to_string();
+    let Some(i) = inset else { return (zero(), zero(), zero(), zero()) };
+    let get = |k: &str| {
+        i.split(',').find_map(|p| p.trim().trim_matches(['(', ')']).strip_prefix(&format!("{k}:")).map(|v| v.trim().to_string()))
+    };
+    (get("top").unwrap_or_else(zero), get("right").unwrap_or_else(zero), get("bottom").unwrap_or_else(zero), get("left").unwrap_or_else(zero))
+}
+
+fn wrap_expr(w: &Wrapper, inner: &str) -> String {
+    match w {
+        Wrapper::Upper => format!("std.upper({inner})"),
+        Wrapper::Lower => format!("std.lower({inner})"),
+        Wrapper::Underline => format!("std.underline({inner})"),
+        Wrapper::Strike => format!("std.strike({inner})"),
+        Wrapper::Overline => format!("std.overline({inner})"),
+        Wrapper::SmallCaps => format!("std.smallcaps({inner})"),
+        Wrapper::Rotate(a) => format!("std.rotate({}, reflow: true, {inner})", angle(a)),
+        Wrapper::Scale(f) => format!("std.scale({f}, reflow: true, {inner})"),
+        Wrapper::Hide => format!("std.hide({inner})"),
+    }
+}
+
+fn angle(a: &str) -> String {
+    let a = a.trim();
+    if let Some(t) = a.strip_suffix("turn").and_then(|n| n.parse::<f64>().ok()) {
+        return format!("{}deg", t * 360.0);
+    }
+    a.to_string()
+}
+
+fn pagebreak(kind: &str) -> String {
+    match kind {
+        "even" => "std.pagebreak(weak: true, to: \"even\")".into(),
+        "odd" => "std.pagebreak(weak: true, to: \"odd\")".into(),
+        _ => "std.pagebreak(weak: true)".into(),
+    }
+}
+
+fn pseudo_file(path: &str) -> PrsFile {
+    PrsFile {
+        path: path.to_string(),
+        dir: crate::compiler::dir_of(path),
+        front: Default::default(),
+        body: crate::parse::Body { blocks: vec![], styles: vec![], footnotes: HashMap::new() },
+        rules: vec![],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typst_escaping_und_ident() {
+        assert_eq!(escape("a # b $ c * d _ e <f> @g", false), r"a \# b \$ c \* d \_ e \<f\> \@g");
+        assert_eq!(escape("- liste", true), r"\- liste");
+        assert_eq!(escape("1. punkt", true), r"1\. punkt");
+        assert_eq!(escape("+ plus", true), r"\+ plus");
+        assert!(typst_ident_ok("mein_feld"));
+        assert!(typst_ident_ok("mein-feld"));
+        assert!(!typst_ident_ok("123abc"));
+        assert!(!typst_ident_ok("a b"));
+        assert!(label_ok("kap-einleitung"));
+        assert!(!label_ok("a b"));
+    }
+
+    #[test]
+    fn strip_svg_attrs() {
+        let svg = r#"<svg width="24" height="24" class="icon" viewBox="0 0 24 24"><path/></svg>"#;
+        let out = strip_root_attrs(svg, &["width", "height", "class"]);
+        assert!(!out.contains("width="));
+        assert!(!out.contains("class="));
+        assert!(out.contains("viewBox=\"0 0 24 24\""));
+    }
+}

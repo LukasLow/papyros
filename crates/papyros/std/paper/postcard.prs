@@ -1,0 +1,13 @@
+---
+# Postkarte (DIN A6 quer, 148 × 105 mm).
+props:
+  margin: length = 8mm
+---
+<style>
+@page {
+  size: 148mm 105mm;
+  margin: {margin};
+}
+</style>
+
+<slot/>

@@ -1,0 +1,33 @@
+---
+# Bericht / Konzept / Design-Dokument (DIN A4, Kopf-/Fußzeile, Nummerierung, saubere Typografie).
+# Alles eine normale Komponente: <Report title="Mein Konzept">…</Report>
+props:
+  title: string?
+  numbering: string = "1.1"
+  font_size: length = 10.5pt
+---
+<style>
+@page { size: A4; margin: 2.4cm 2.2cm 2.4cm 2.2cm; }
+body { font-size: 10.5pt; line-height: 1.48; text-align: justify; hyphens: auto; }
+h1 { font-size: 17pt; color: var(--accent); margin-top: 0; break-before: page; }
+h2 { font-size: 13pt; color: var(--text); }
+h3 { font-size: 11pt; color: var(--muted); }
+blockquote { border-left: 1mm solid var(--accent); padding: 1mm 0 1mm 4mm; color: var(--muted); }
+</style>
+
+<typst>
+#set std.text(size: font_size)
+#set std.heading(numbering: if numbering == "" { none } else { numbering })
+#let __t = if title != none { title } else if "title" in meta { meta.title } else { "" }
+#set std.page(
+  header: context if std.counter(std.page).get().first() > 1 {
+    std.block(width: 100%, stroke: (bottom: 0.4pt + std.rgb("#cbd5e1")), inset: (bottom: 2mm),
+      std.align(std.right, std.text(size: 8.5pt, fill: __pp_color("muted", "#6b7280"), __t))
+    )
+  },
+  footer: context if std.counter(std.page).get().first() > 1 {
+    std.align(std.center, std.text(size: 8.5pt, fill: __pp_color("muted", "#6b7280"))[Seite #std.counter(std.page).display() von #std.counter(std.page).final().first()])
+  },
+)
+#__body
+</typst>

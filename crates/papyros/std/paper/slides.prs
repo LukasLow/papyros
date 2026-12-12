@@ -1,0 +1,13 @@
+---
+# Präsentation 16:9 (297 × 167 mm).
+props:
+  margin: length = 16mm
+---
+<style>
+@page {
+  size: 297mm 167mm;
+  margin: {margin};
+}
+</style>
+
+<slot/>

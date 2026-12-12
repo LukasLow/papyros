@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>papyros Spielplatz</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f4ef; --fg: #222; --panel: #fff; --line: #ddd; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1d1d1f; --fg: #eee; --panel: #2a2a2c; --line: #444; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+  header { padding: 10px 16px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); }
+  header b { font-size: 16px; }
+  main { display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+  textarea { width: 100%; height: 100%; border: 0; border-right: 1px solid var(--line); padding: 16px; resize: none; background: var(--panel); color: var(--fg); font: 13px/1.5 ui-monospace, monospace; }
+  .right { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+  #status { padding: 6px 12px; font-size: 12px; white-space: pre-wrap; }
+  #status.err { background: #5a1a1a; color: #ffd7d7; }
+  iframe { border: 0; width: 100%; height: 100%; background: #555; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header><b>papyros</b><span>Spielplatz – tippen, PDF erscheint rechts. Läuft komplett im Browser (WebAssembly).</span></header>
+<main>
+<textarea id="src" spellcheck="false">---
+props:
+  name: string = "Welt"
+---
+&lt;style&gt;
+@page { size: A5; margin: 2cm; }
+.bescheid { text-align: center; font-size: 18pt; font-weight: bold; letter-spacing: 0.2em; margin: 6mm 0; }
+.box { background: #eef4ff; padding: 3mm 4mm; border-radius: 2mm; }
+&lt;/style&gt;
+
+# Hallo {name}!
+
+&lt;cmp class="bescheid"&gt;BEWILLIGUNGSBESCHEID&lt;/cmp&gt;
+
+{#each [1, 2, 3] as n}
+- Punkt {n}: {n * 19.99 | eur}
+{/each}
+
+&lt;cmp class="box"&gt;Markdown + **Komponenten** + CSS → PDF.&lt;/cmp&gt;
+</textarea>
+<div class="right"><div id="status">lädt …</div><iframe id="pdf" title="PDF-Vorschau"></iframe></div>
+</main>
+<script type="module">
+  import init, { renderSource } from "../pkg/papyros_wasm.js";
+  const status = document.getElementById("status");
+  const src = document.getElementById("src");
+  const frame = document.getElementById("pdf");
+  await init();
+  let url, timer;
+  function update() {
+    const t = performance.now();
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const pdf = renderSource(src.value, null, today);
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+      frame.src = url;
+      status.className = ""; status.textContent = `✓ ${Math.round(performance.now() - t)} ms`;
+    } catch (e) {
+      status.className = "err"; status.textContent = e.message;
+    }
+  }
+  src.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(update, 300); });
+  update();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+/target/
+**/.out/
+crates/papyros-wasm/pkg/
+crates/papyros-wasm/pkg-node/
+/.worktree/
+/.worktrees/
+/.tmp/
+.DS_Store

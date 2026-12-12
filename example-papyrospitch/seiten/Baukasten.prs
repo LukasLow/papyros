@@ -1,0 +1,40 @@
+<style>
+.weiss { font-size: 27pt; font-weight: bold; line-height: 1.08; letter-spacing: -0.02em; margin: 0 0 6mm 0; }
+.fach { display: grid; grid-template-columns: 27mm 1fr; gap: 0 4mm; border-top: 0.3mm solid #4a4a4a; padding: 3.4mm 0; margin: 0; }
+.zwischen { font-size: 13pt; font-weight: bold; line-height: 1.2; margin: 8mm 0 4.5mm 0; }
+.abstand { margin: 0 0 5mm 0; }
+.start { position: absolute; left: 0mm; bottom: 6mm; width: 124mm; background: #ffd84d; color: #000000; border-radius: 1.5mm; padding: 5mm 6mm; }
+.ruf { font-size: 18pt; font-weight: bold; line-height: 1.1; letter-spacing: -0.01em; margin: 0 0 3mm 0; }
+.adresse { font-size: 12pt; margin: 0; }
+</style>
+
+<Seite nummer={6}>
+<cmp class="mittel">
+  <cmp class="weiss">Das meiste liegt schon<br/>im Baukasten</cmp>
+
+  <cmp class="fach"><cmp>**Papier**</cmp><cmp>A3 bis A7, DIN lang, Postkarte, Visitenkarte, Folien, Flyer und Faltblätter</cmp></cmp>
+  <cmp class="fach"><cmp>**Dokumente**</cmp><cmp>DIN-5008-Brief, Rechnung, Bericht, Hausarbeit. Rechnungen gibt es als PDF, die E-Rechnung ist geplant.</cmp></cmp>
+  <cmp class="fach"><cmp>**Bausteine**</cmp><cmp>Inhalts- und Literaturverzeichnis, Postentabelle, Bankdaten, Unterschrift, Checkliste</cmp></cmp>
+
+  <cmp class="zwischen">Direkt aus deinem Code</cmp>
+  <cmp class="abstand"><Code datei="Rust">
+```
+let daten = r#"{"name": "Welt"}"#;
+let pdf = papyros::render("# Hallo {name}", Some(daten))?;
+```
+  </Code></cmp>
+  <Code datei="JavaScript, auch im Browser">
+```
+import init, { render } from "./pkg/papyros_wasm.js";
+await init();
+const dateien = { "+document.prs": quelle };
+const pdf = render(dateien, JSON.stringify(daten));
+```
+  </Code>
+</cmp>
+
+  <cmp class="start">
+    <cmp class="ruf">Bau heute deinen ersten Brief.</cmp>
+    <cmp class="adresse">github.com/LukasLow/papyros</cmp>
+  </cmp>
+</Seite>

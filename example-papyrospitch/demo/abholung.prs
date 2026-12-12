@@ -1,0 +1,27 @@
+---
+use: std/norm/din5008-b
+output: "Abholung-{name}"
+props:
+  name: string
+  adresse: string
+  rad: string
+  preis: number
+---
+<style>
+.kopf { font-size: 24pt; padding: 16mm 0 0 0; }
+.gross { font-size: 32pt; color: #00573a; }
+</style>
+
+<din5008-b
+  sender="Rad & Kette · 12345 Musterstadt"
+  recipient={name + "\n" + adresse}
+  subject="Ihre Reparatur"
+  name="Rad & Kette">
+  <cmp slot="header" class="kopf">Rad & Kette</cmp>
+
+  Guten Tag {name},
+
+  <cmp class="gross">**Ihr {rad} ist fertig.**</cmp>
+
+  Die Reparatur kostet **{preis | eur}**.
+</din5008-b>

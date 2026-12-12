@@ -1,0 +1,9 @@
+{
+  "number": "2026-042",
+  "date": "2026-12-06",
+  "customer": { "name": "Beispiel GmbH", "street": "Hauptstraße 1", "city": "10115 Berlin", "number": "K-1001" },
+  "items": [
+    { "text": "Logo-Entwicklung", "qty": 1, "price": 1200 },
+    { "text": "Beratung", "qty": 3.5, "unit": "h", "price": 95 }
+  ]
+}

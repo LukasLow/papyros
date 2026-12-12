@@ -1,0 +1,14 @@
+---
+# DIN A5 (148 × 210 mm).
+props:
+  landscape: bool = false
+  margin: length = 15mm
+---
+<style>
+@page {
+  size: {210mm if landscape else 148mm} {148mm if landscape else 210mm};
+  margin: {margin};
+}
+</style>
+
+<slot/>

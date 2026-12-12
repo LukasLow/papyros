@@ -1,0 +1,39 @@
+{
+  "name": "papyros",
+  "displayName": "papyros",
+  "description": "Syntaxhervorhebung und Datei-Icons für papyros-Dokumente (.prs)",
+  "version": "0.1.0",
+  "publisher": "lukaslow",
+  "license": "MIT OR Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/LukasLow/papyros.git", "directory": "editors/vscode" },
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages", "Themes"],
+  "keywords": ["papyros", "prs", "pdf", "markdown", "typst"],
+  "icon": "icon.png",
+  "files": ["icons/**", "syntaxes/**", "icon.png", "language-configuration.json"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "papyros",
+        "aliases": ["papyros", "prs"],
+        "extensions": [".prs"],
+        "configuration": "./language-configuration.json",
+        "icon": { "light": "./icons/komponente.svg", "dark": "./icons/komponente.svg" }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "papyros",
+        "scopeName": "text.papyros",
+        "path": "./syntaxes/papyros.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.frontmatter": "yaml",
+          "meta.embedded.block.css": "css",
+          "meta.embedded.block.svg": "xml",
+          "meta.embedded.block.typst": "typst"
+        }
+      }
+    ],
+    "iconThemes": [{ "id": "papyros-icons", "label": "papyros", "path": "./icons/theme.json" }]
+  }
+}

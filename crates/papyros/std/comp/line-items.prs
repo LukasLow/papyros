@@ -1,0 +1,56 @@
+---
+# Positionstabelle für Rechnungen & Angebote mit automatischer Netto-/MwSt-/Brutto-Berechnung.
+# items: [{ text, qty/menge, unit/einheit?, price/preis }]
+props:
+  items: list
+  vat: number = 19
+  small_business: bool = false
+  lang: string?
+---
+<typst>
+#let __is_en = std.lower(if lang != none { lang } else { __pp_lang }).starts-with("en")
+#let __rows = __pp_iter(items)
+#let __qty(p) = __pp_num(if "qty" in p { p.qty } else if "menge" in p { p.menge } else { 1 })
+#let __price(p) = __pp_num(if "price" in p { p.price } else if "preis" in p { p.preis } else { 0 })
+#let __unit(p) = if "unit" in p and p.unit != none { p.unit } else if "einheit" in p and p.einheit != none { p.einheit } else { "" }
+#let __net = __rows.fold(0.0, (s, p) => s + __qty(p) * __price(p))
+#let __tax = if small_business { 0.0 } else { __net * vat / 100.0 }
+#let __gross = __net + __tax
+
+#std.table(
+  columns: (auto, 1fr, auto, auto, auto),
+  align: (std.right, std.left, std.right, std.right, std.right),
+  stroke: (x, y) => if y == 0 { (bottom: 0.8pt + std.black) } else { (bottom: 0.3pt + std.luma(215)) },
+  inset: (x: 6pt, y: 6pt),
+  std.table.header(
+    std.strong("Pos."),
+    std.strong(if __is_en { "Description" } else { "Leistung" }),
+    std.strong(if __is_en { "Qty" } else { "Menge" }),
+    std.strong(if __is_en { "Unit price" } else { "Einzelpreis" }),
+    std.strong(if __is_en { "Total" } else { "Gesamt" }),
+  ),
+  ..__rows.enumerate().map(((i, p)) => (
+    std.str(i + 1),
+    p.text,
+    __pp_f_num(__qty(p)) + (if __unit(p) != "" { "\u{a0}" + __unit(p) } else { "" }),
+    __pp_f_eur(__price(p)),
+    __pp_f_eur(__qty(p) * __price(p)),
+  )).flatten(),
+)
+#std.v(3mm)
+#std.align(std.right, std.grid(
+  columns: (auto, 34mm),
+  column-gutter: 8mm,
+  row-gutter: 2mm,
+  align: (std.right, std.right),
+  if __is_en { "Subtotal" } else { "Zwischensumme (netto)" }, __pp_f_eur(__net),
+  ..if small_business { () } else {
+    (if __is_en { "VAT " + std.str(vat) + " %" } else { "zzgl. " + std.str(vat) + " % MwSt." }, __pp_f_eur(__tax))
+  },
+  std.strong(if __is_en { "Total" } else { "Gesamtbetrag" }), std.strong(__pp_f_eur(__gross)),
+))
+#if small_business {
+  std.v(3mm)
+  std.text(size: 8.5pt, fill: __pp_color("muted", "#6b7280"))[Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.]
+}
+</typst>

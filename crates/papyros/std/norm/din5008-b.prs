@@ -1,0 +1,49 @@
+---
+# Geschäftsbrief nach DIN 5008 Form B (tiefgestelltes Anschriftfeld, 45 mm Briefkopf – Standard in Deutschland).
+# Slots: header (Briefkopf), info (eigener Infoblock), footer (Fußzeile), Standard = Brieftext.
+use:
+  - std/comp/german-letterwindow
+  - std/comp/fold-marks
+  - std/comp/letter-infoblock
+  - std/comp/signature
+props:
+  sender: string?
+  recipient: string
+  subject: string?
+  date: string?
+  info: object?
+  note: string?
+  greeting: string = "Mit freundlichen Grüßen"
+  name: string?
+  role: string?
+  marks: bool = true
+  font_size: length = 10.5pt
+---
+<typst>
+#set std.text(size: font_size)
+#set std.par(justify: false)
+#set std.page(
+  paper: "a4",
+  margin: (left: 25mm, right: 20mm, top: 20mm, bottom: 25mm),
+  footer: context {
+    set std.text(size: 7.5pt, fill: __pp_color("muted", "#6b7280"))
+    let total = std.counter(std.page).final().first()
+    let f = __pp_slot(__slots, "footer")
+    if f != none { f }
+    if total > 1 { std.align(std.right)[Seite #std.counter(std.page).display() von #total] }
+  },
+)
+#if marks { __c_FoldMarks(form: "B", page_left: 25mm, page_top: 20mm) }
+#let __h = __pp_slot(__slots, "header")
+#if __h != none {
+  std.place(std.top + std.left, dy: -20mm, std.block(width: 100%, height: 45mm, __h))
+}
+#__c_GermanLetterwindow(form: "B", sender: sender, recipient: recipient, note: note, positioned: true, page_left: 25mm, page_top: 20mm)
+#__c_LetterInfoblock(form: "B", date: date, info: info, positioned: true, page_left: 25mm, page_top: 20mm, __body: __pp_slot(__slots, "info"))
+#std.v(78.5mm)
+#if subject != none { std.block(below: 7.5mm, std.text(weight: "bold", subject)) }
+#__body
+#if (greeting != none and greeting != "") or name != none {
+  __c_Signature(greeting: greeting, name: name, role: role)
+}
+</typst>

@@ -1,0 +1,31 @@
+---
+# DIN-5008-Informationsblock rechts (Datum, Zeichen, Ansprechpartner, Kontakt).
+props:
+  form: string = "B"
+  date: string?
+  info: object?
+  positioned: bool = false
+  page_left: length = 25mm
+  page_top: length = 20mm
+---
+<typst>
+#let __top = if std.upper(form) == "A" { 32mm } else { 50mm }
+#let __rows = if info == none { () } else { info.pairs().filter(((k, v)) => v != none) }
+#if date != none { __rows.push(("Datum", date)) }
+#let __box = std.block(width: 75mm, spacing: 0pt, {
+  set std.text(size: 8.4pt)
+  if __body != none { __body } else {
+    std.grid(
+      columns: (auto, 1fr),
+      column-gutter: 3.5mm,
+      row-gutter: 1.4mm,
+      ..__rows.map(((k, v)) => (std.text(fill: std.rgb("#6b7280"), k), __pp_str(v))).flatten(),
+    )
+  }
+})
+#if positioned {
+  std.place(std.top + std.left, dx: 125mm - page_left, dy: __top - page_top, __box)
+} else {
+  __box
+}
+</typst>

@@ -1,0 +1,30 @@
+---
+# Hinweis-, Info-, Warn- oder Erfolgsbox mit linkem Farbbalken.
+props:
+  title: string?
+  tone: string = "info"
+---
+<style>
+.box {
+  width: 100%;
+  padding: 3.2mm 4mm;
+  margin: 3.5mm 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  break-inside: avoid;
+}
+.info { background: var(--accent-soft); border: 0.3pt solid var(--border); border-left: 1.1mm solid var(--accent); }
+.warning { background: var(--warning-soft); border: 0.3pt solid var(--border); border-left: 1.1mm solid var(--warning); }
+.danger { background: var(--danger-soft); border: 0.3pt solid var(--border); border-left: 1.1mm solid var(--danger); }
+.success { background: var(--success-soft); border: 0.3pt solid var(--border); border-left: 1.1mm solid var(--success); }
+.titel { font-weight: bold; margin-bottom: 1.5mm; }
+.t-info { color: var(--accent); }
+.t-warning { color: var(--warning); }
+.t-danger { color: var(--danger); }
+.t-success { color: var(--success); }
+</style>
+
+{@let t = tone.lower() if tone.lower() in ["info", "warning", "danger", "success"] else "info"}
+<cmp class="box {t}">
+  {#if title != None}<cmp class="titel t-{t}">{title}</cmp>{/if}
+  <slot/>
+</cmp>

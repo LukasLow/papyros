@@ -1,0 +1,160 @@
+//! Typst-Welt im Speicher: keine Datei- oder Netzwerkzugriffe.
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use typst::diag::{FileError, FileResult};
+use typst::foundations::{Bytes, Datetime, Duration};
+use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
+use typst::text::{Font, FontBook};
+use typst::utils::LazyHash;
+use typst::{Library, LibraryExt, World};
+
+/// papyros-Standardschrift: Atkinson Hyperlegible (SIL OFL, Braille Institute) – sehr gut lesbar.
+static ATKINSON: &[&[u8]] = &[
+    include_bytes!("../fonts/AtkinsonHyperlegible-Regular.ttf"),
+    include_bytes!("../fonts/AtkinsonHyperlegible-Bold.ttf"),
+    include_bytes!("../fonts/AtkinsonHyperlegible-Italic.ttf"),
+    include_bytes!("../fonts/AtkinsonHyperlegible-BoldItalic.ttf"),
+];
+
+struct EmbeddedFonts {
+    book: LazyHash<FontBook>,
+    fonts: Vec<Font>,
+}
+
+static EMBEDDED: LazyLock<EmbeddedFonts> = LazyLock::new(|| {
+    let mut book = FontBook::new();
+    let mut fonts = vec![];
+    for data in ATKINSON {
+        for font in Font::iter(Bytes::new(*data)) {
+            book.push(font.info().clone());
+            fonts.push(font);
+        }
+    }
+    for (font, info) in typst_kit::fonts::embedded() {
+        book.push(info);
+        fonts.push(font);
+    }
+    EmbeddedFonts { book: LazyHash::new(book), fonts }
+});
+
+static LIBRARY: LazyLock<LazyHash<Library>> = LazyLock::new(|| LazyHash::new(Library::default()));
+
+pub const MAIN: &str = "/.papyros/main.typ";
+
+/// Gecachter FontBook + Font-Liste für schnelle Serien-Kompilierung (JSONL).
+pub enum FontCache {
+    /// Keine eigenen Projektschriften → direkt auf den statischen Embedded-Cache zeigen (O(1)).
+    Embedded,
+    /// Eigene Projektschriften + Embedded-Schriften.
+    Custom { book: LazyHash<FontBook>, fonts: Vec<Font> },
+}
+
+impl FontCache {
+    pub fn new(files: &BTreeMap<String, Vec<u8>>, font_files: &[String]) -> Self {
+        if font_files.is_empty() {
+            return Self::Embedded;
+        }
+        let mut book = FontBook::new();
+        let mut fonts = vec![];
+        for path in font_files {
+            if let Some(data) = files.get(path) {
+                for font in Font::iter(Bytes::new(data.clone())) {
+                    book.push(font.info().clone());
+                    fonts.push(font);
+                }
+            }
+        }
+        for font in &EMBEDDED.fonts {
+            book.push(font.info().clone());
+            fonts.push(font.clone());
+        }
+        Self::Custom { book: LazyHash::new(book), fonts }
+    }
+
+    fn book(&self) -> &LazyHash<FontBook> {
+        match self {
+            Self::Embedded => &EMBEDDED.book,
+            Self::Custom { book, .. } => book,
+        }
+    }
+
+    fn font(&self, index: usize) -> Option<Font> {
+        match self {
+            Self::Embedded => EMBEDDED.fonts.get(index).cloned(),
+            Self::Custom { fonts, .. } => fonts.get(index).cloned(),
+        }
+    }
+}
+
+pub struct MemoryWorld<'a> {
+    main: Source,
+    files: &'a BTreeMap<String, Vec<u8>>,
+    fonts: &'a FontCache,
+    today: Option<(i32, u8, u8)>,
+}
+
+pub fn file_id(path: &str) -> Option<FileId> {
+    let vpath = VirtualPath::new(path).ok()?;
+    Some(RootedPath::new(VirtualRoot::Project, vpath).intern())
+}
+
+impl<'a> MemoryWorld<'a> {
+    pub fn new(source: String, files: &'a BTreeMap<String, Vec<u8>>, fonts: &'a FontCache, today: Option<(i32, u8, u8)>) -> Self {
+        let main = Source::new(file_id(MAIN).expect("gültiger Pfad"), source);
+        Self { main, files, fonts, today }
+    }
+
+    pub fn main_source(&self) -> &Source {
+        &self.main
+    }
+
+    fn lookup(&self, id: FileId) -> FileResult<&'a Vec<u8>> {
+        let rooted = id.get();
+        if !matches!(rooted.root(), VirtualRoot::Project) {
+            return Err(FileError::AccessDenied);
+        }
+        let path = rooted.vpath().get_without_slash();
+        self.files.get(path).ok_or_else(|| FileError::NotFound(path.into()))
+    }
+}
+
+impl World for MemoryWorld<'_> {
+    fn library(&self) -> &LazyHash<Library> {
+        &LIBRARY
+    }
+
+    fn book(&self) -> &LazyHash<FontBook> {
+        self.fonts.book()
+    }
+
+    fn main(&self) -> FileId {
+        self.main.id()
+    }
+
+    fn source(&self, id: FileId) -> FileResult<Source> {
+        if id == self.main.id() {
+            return Ok(self.main.clone());
+        }
+        let bytes = self.lookup(id)?;
+        let text = std::str::from_utf8(bytes).map_err(|_| FileError::InvalidUtf8)?;
+        Ok(Source::new(id, text.to_owned()))
+    }
+
+    fn file(&self, id: FileId) -> FileResult<Bytes> {
+        if id == self.main.id() {
+            return Ok(Bytes::from_string(self.main.clone()));
+        }
+        Ok(Bytes::new(self.lookup(id)?.clone()))
+    }
+
+    fn font(&self, index: usize) -> Option<Font> {
+        self.fonts.font(index)
+    }
+
+    fn today(&self, _offset: Option<Duration>) -> Option<Datetime> {
+        let (y, m, d) = self.today?;
+        Datetime::from_ymd(y, m, d)
+    }
+}

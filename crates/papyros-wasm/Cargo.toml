@@ -1,0 +1,15 @@
+[package]
+name = "papyros-wasm"
+description = "papyros als WebAssembly: Dateien + JSON rein, PDF raus."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+papyros.workspace = true
+# Muss exakt zur wasm-bindgen-CLI passen (conix: wasm-bindgen-cli 0.2.130)
+wasm-bindgen = "=0.2.130"
+js-sys = "0.3"

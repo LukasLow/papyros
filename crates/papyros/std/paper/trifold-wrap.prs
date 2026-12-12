@@ -1,0 +1,22 @@
+---
+# 6-seitiger Wickelfalz-Flyer auf DIN A4 quer (zweimal falten → DIN lang).
+#   Seite 1 (außen): flap (97 mm) | back (100 mm) | cover (100 mm)
+#   Seite 2 (innen): inside-left (100 mm) | inside-center (100 mm) | inside-right (97 mm)
+# Drucken: beidseitig, an der kurzen Kante wenden. Zuerst inside-right einschlagen, dann cover darüber.
+props:
+  marks: bool = true
+---
+<typst>
+#set std.page(paper: "a4", flipped: true, margin: 0pt, header: none, footer: none, numbering: none)
+#let __mark(x) = {
+  std.place(std.top + std.left, dx: x, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(150)))
+  std.place(std.bottom + std.left, dx: x, dy: -4mm, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(150)))
+}
+#let __side(cols, names, xs) = std.block(width: 297mm, height: 210mm, spacing: 0pt, {
+  std.grid(columns: cols, rows: 210mm, ..names.map(n => std.block(width: 100%, height: 210mm, clip: true, spacing: 0pt, __pp_slot(__slots, n))))
+  if marks { for x in xs { __mark(x) } }
+})
+#__side((97mm, 100mm, 100mm), ("flap", "back", "cover"), (97mm, 197mm))
+#std.pagebreak()
+#__side((100mm, 100mm, 97mm), ("inside-left", "inside-center", "inside-right"), (100mm, 200mm))
+</typst>

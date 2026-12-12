@@ -1,0 +1,14 @@
+---
+# US Legal (8.5 × 14 in).
+props:
+  landscape: bool = false
+  margin: length = 25mm
+---
+<style>
+@page {
+  size: {14in if landscape else 8.5in} {8.5in if landscape else 14in};
+  margin: {margin};
+}
+</style>
+
+<slot/>

@@ -1,0 +1,6 @@
+{
+  "aktenzeichen": "BF-2026-0815",
+  "datum": "2026-12-06",
+  "person": { "anrede": "Sehr geehrte Frau Muster", "name": "Erika Muster", "strasse": "Lindenweg 7", "ort": "12345 Musterhausen" },
+  "antrag": { "art": "Ausbildungsbeihilfe", "eingang": "2026-11-12", "betrag": 2400, "zeitraum": "01.01.2027 bis 31.12.2027" }
+}

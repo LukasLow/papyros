@@ -1,0 +1,9 @@
+---
+# Inhaltsverzeichnis (Table of Contents).
+props:
+  title: string = "Inhaltsverzeichnis"
+  depth: number = 3
+---
+<typst>
+#std.outline(title: title, depth: std.int(depth), indent: 1.2em)
+</typst>

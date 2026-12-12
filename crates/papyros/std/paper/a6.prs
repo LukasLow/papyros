@@ -1,0 +1,14 @@
+---
+# DIN A6 (105 × 148 mm).
+props:
+  landscape: bool = false
+  margin: length = 10mm
+---
+<style>
+@page {
+  size: {148mm if landscape else 105mm} {105mm if landscape else 148mm};
+  margin: {margin};
+}
+</style>
+
+<slot/>
