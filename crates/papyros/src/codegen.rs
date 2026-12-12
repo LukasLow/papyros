@@ -1649,7 +1649,9 @@ impl<'a> Gen<'a> {
         if !box_args.is_empty() {
             let f = if is_block { "std.block" } else { "std.box" };
             self.w(&format!("c = {f}({}, c)\n", args(&box_args)));
-        } else if is_block {
+        } else if is_block && !el.children.is_empty() {
+            // Leere Elemente nicht in einen Block packen: hinter `pagebreak(weak: true)`
+            // (z. B. `<page-break/>`) entstünde daraus eine leere Folgeseite.
             self.w("c = std.block(c)\n");
         }
         if is_block && (mr != "0pt" || ml != "0pt") {

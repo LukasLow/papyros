@@ -35,9 +35,10 @@ props:
   "Leistungsdatum": service_date if service_date != None else datum_text,
   "Steuernummer / USt-IdNr.": sender.tax_id,
 }}
-{@let kontakt = (sender.email if sender.email != None else "") + (f"\n{sender.phone}" if sender.phone != None else "")}
+{@let absender = f"{sender.name}\n{sender.street}\n{sender.city}"}
+{@let kontakt = [p for p in [sender.email, sender.phone] if p != None] | join("\n")}
 {@let bank_col = (f"{sender.bank}\n" if sender.bank != None else "") + f"IBAN {sender.iban}" + (f"\nBIC {sender.bic}" if sender.bic != None else "")}
-{@let footer_cols = [f"{sender.name}\n{sender.street}\n{sender.city}", kontakt, bank_col]}
+{@let footer_cols = [c for c in [absender, kontakt, bank_col] if c != ""]}
 
 <din5008-b
   sender={sender_line}
@@ -69,5 +70,7 @@ props:
     due_days={due_days}
   />
 
+  {#if __pp_has(__body)}
   <cmp class="zusatz"><slot/></cmp>
+  {/if}
 </din5008-b>

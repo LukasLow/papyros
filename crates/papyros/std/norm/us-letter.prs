@@ -15,18 +15,18 @@ props:
 <style>
 @page { size: letter; margin: 1in; }
 body { font-size: 10.5pt; text-align: left; }
-.sender { font-size: 9.5pt; color: var(--muted); white-space: pre-line; margin-bottom: 6mm; }
-.block { white-space: pre-line; margin-bottom: 6mm; }
+.sender { font-size: 9.5pt; color: var(--muted); margin-bottom: 6mm; }
+.block { margin-bottom: 6mm; }
 .subject { font-weight: bold; margin-bottom: 6mm; }
 </style>
 
 {#if sender != None}
-<cmp class="sender">{sender}</cmp>
+<cmp class="sender">{__pp_lines(sender)}</cmp>
 {/if}
 {#if date != None}
-<cmp class="block">{date}</cmp>
+<cmp class="block">{__pp_lines(date)}</cmp>
 {/if}
-<cmp class="block">{recipient}</cmp>
+<cmp class="block">{__pp_lines(recipient)}</cmp>
 {#if subject != None}
 <cmp class="subject">Re: {subject}</cmp>
 {/if}
