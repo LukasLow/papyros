@@ -384,9 +384,17 @@ pub fn value_to_typst(v: &Json, ty: &Ty, path: &str, errors: &mut Vec<String>) -
         (Ty::Bool, Json::Bool(b)) => b.to_string(),
         (Ty::Length, Json::String(s)) if is_length(s) => s.trim().to_string(),
         (Ty::Length, Json::Number(n)) => format!("{}pt", n.as_f64()),
-        (Ty::Color, Json::String(s)) => format!("rgb({})", quote(s.trim())),
+        // Farbwerte wie in CSS: Hex, `rgb(…)` und Farbnamen (`gray`) landen als
+        // Typst-Farbe im Code, nicht als String hinter `std.rgb(…)`.
+        (Ty::Color, Json::String(s)) => match crate::css::color(s) {
+            Ok(c) => c,
+            Err(msg) => {
+                errors.push(format!("`{path}`: {msg}"));
+                "none".into()
+            }
+        },
         (Ty::Date, Json::String(s)) => match parse_date(s) {
-            Some((y, m, d)) => format!("datetime(year: {y}, month: {m}, day: {d})"),
+            Some((y, m, d)) => format!("std.datetime(year: {y}, month: {m}, day: {d})"),
             None => {
                 errors.push(format!("`{path}`: Datum im Format JJJJ-MM-TT erwartet, gefunden {s:?}"));
                 "none".into()

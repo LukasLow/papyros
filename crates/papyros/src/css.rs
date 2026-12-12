@@ -460,7 +460,7 @@ pub fn color(v: &str) -> Result<String, String> {
     }
     if let Some(hex) = v.strip_prefix('#') {
         if matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Ok(format!("rgb({})", quote(v)));
+            return Ok(format!("std.rgb({})", quote(v)));
         }
         return Err(format!("ungültige Farbe `{v}`"));
     }
@@ -474,7 +474,7 @@ pub fn color(v: &str) -> Result<String, String> {
         let g = color_channel(nums[1], v)?;
         let b = color_channel(nums[2], v)?;
         if nums.len() == 3 {
-            return Ok(format!("rgb({r}, {g}, {b})"));
+            return Ok(format!("std.rgb({r}, {g}, {b})"));
         }
         let alpha = nums[3];
         let (num, percent) = match alpha.strip_suffix('%') {
@@ -486,7 +486,7 @@ pub fn color(v: &str) -> Result<String, String> {
         if !a.is_finite() || !(0.0..=1.0).contains(&a) {
             return Err(format!("Deckkraft in `{v}` muss zwischen 0 und 1 (bzw. 0% und 100%) liegen"));
         }
-        return Ok(format!("rgb({r}, {g}, {b}, {}%)", fmt_num((a * 100.0).round())));
+        return Ok(format!("std.rgb({r}, {g}, {b}, {}%)", fmt_num((a * 100.0).round())));
     }
     if let Some(args) = lower.strip_prefix("cmyk(").and_then(|a| a.strip_suffix(')')) {
         let nums: Vec<&str> = args.split([',', ' ', '/']).filter(|s| !s.is_empty()).collect();
@@ -506,12 +506,83 @@ pub fn color(v: &str) -> Result<String, String> {
             }
             parts.push(if percent { format!("{}%", fmt_num(x)) } else { fmt_num(x) });
         }
-        return Ok(format!("cmyk({})", parts.join(", ")));
+        return Ok(format!("std.cmyk({})", parts.join(", ")));
     }
     if let Some((_, hex)) = NAMED_COLORS.iter().find(|(n, _)| *n == lower) {
-        return Ok(format!("rgb({})", quote(hex)));
+        return Ok(format!("std.rgb({})", quote(hex)));
     }
     Err(format!("unbekannte Farbe `{v}` (erlaubt: #hex, rgb(), rgba(), cmyk(), Farbnamen)"))
+}
+
+/// Statische Farbe als `#rrggbb`/`#rrggbbaa` (bzw. `none`): `__pp_theme` speichert
+/// Strings, aus denen `__pp_color` mit `std.rgb(…)` eine Farbe macht – Farbnamen,
+/// `rgb()`/`rgba()` und `cmyk()` müssen dafür vorher zu Hex werden.
+///
+/// `None` = kein statischer Farbwert (`1.5mm`, `{ausdruck}` …) – der Wert bleibt,
+/// wie er ist.
+pub fn color_hex(v: &str) -> Option<String> {
+    let v = v.trim();
+    let lower = v.to_lowercase();
+    if matches!(lower.as_str(), "transparent" | "none") {
+        return Some("none".into());
+    }
+    if let Some(hex) = v.strip_prefix('#') {
+        if !matches!(hex.len(), 3 | 4 | 6 | 8) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        // Kurzform (`#rgb`, `#rgba`) auf die volle Länge bringen.
+        let long: String = if hex.len() <= 4 { hex.chars().flat_map(|c| [c, c]).collect() } else { hex.to_string() };
+        return Some(format!("#{}", long.to_lowercase()));
+    }
+    if let Some((_, hex)) = NAMED_COLORS.iter().find(|(n, _)| *n == lower) {
+        return Some((*hex).to_string());
+    }
+    let (func, args) = lower.strip_suffix(')')?.split_once('(')?;
+    let nums: Vec<&str> = args.split([',', ' ', '/']).filter(|s| !s.is_empty()).collect();
+    let channel = |t: &str| -> Option<f64> {
+        let (num, percent) = match t.trim().strip_suffix('%') {
+            Some(n) => (n.trim(), true),
+            None => (t.trim(), false),
+        };
+        let n: f64 = num.parse().ok()?;
+        let (max, scale) = if percent { (100.0, 2.55) } else { (255.0, 1.0) };
+        if !n.is_finite() || !(0.0..=max).contains(&n) {
+            return None;
+        }
+        Some(n * scale)
+    };
+    match (func, nums.len()) {
+        ("rgb" | "rgba", 3 | 4) => {
+            let [r, g, b] = [channel(nums[0])?, channel(nums[1])?, channel(nums[2])?];
+            let mut hex = format!("#{:02x}{:02x}{:02x}", to_byte(r), to_byte(g), to_byte(b));
+            if nums.len() == 4 {
+                // Deckkraft: 0–1 (bzw. 0–100 %) → ein Byte wie in `#rrggbbaa`.
+                let (num, percent) = match nums[3].strip_suffix('%') {
+                    Some(n) => (n.trim(), true),
+                    None => (nums[3], false),
+                };
+                let a: f64 = num.parse().ok()?;
+                let a = if percent { a / 100.0 } else { a };
+                if !a.is_finite() || !(0.0..=1.0).contains(&a) {
+                    return None;
+                }
+                hex.push_str(&format!("{:02x}", to_byte(a * 255.0)));
+            }
+            Some(hex)
+        }
+        ("cmyk", 4) => {
+            let factors: Vec<f64> = nums.iter().map(|n| channel(n).map(|c| c / 255.0)).collect::<Option<Vec<_>>>()?;
+            let k = 1.0 - factors[3];
+            let [r, g, b] = [0, 1, 2].map(|i| to_byte(255.0 * (1.0 - factors[i]) * k));
+            Some(format!("#{r:02x}{g:02x}{b:02x}"))
+        }
+        _ => None,
+    }
+}
+
+/// Kanalwert (0–255) als Byte.
+fn to_byte(x: f64) -> u8 {
+    x.round().clamp(0.0, 255.0) as u8
 }
 
 /// CSS-`line-height` in Typst-`leading` umrechnen: CSS nennt die ganze Zeilenhöhe,
@@ -588,7 +659,7 @@ fn stroke(v: &str) -> Result<String, String> {
     }
     let mut parts = vec![];
     parts.push(format!("thickness: {}", thickness.unwrap_or_else(|| "1pt".into())));
-    parts.push(format!("paint: {}", paint.unwrap_or_else(|| "black".into())));
+    parts.push(format!("paint: {}", paint.unwrap_or_else(|| "std.black".into())));
     if let Some(d) = dash {
         parts.push(format!("dash: {d}"));
     }
@@ -1306,8 +1377,8 @@ mod tests {
     fn werte() {
         assert_eq!(length("12px").unwrap(), "9pt");
         assert_eq!(length("2.5cm").unwrap(), "2.5cm");
-        assert_eq!(color("#fff").unwrap(), "rgb(\"#fff\")");
-        assert_eq!(color("rgb(10, 20, 30)").unwrap(), "rgb(10, 20, 30)");
+        assert_eq!(color("#fff").unwrap(), "std.rgb(\"#fff\")");
+        assert_eq!(color("rgb(10, 20, 30)").unwrap(), "std.rgb(10, 20, 30)");
         assert!(color("blau").is_err());
     }
 
@@ -1329,7 +1400,22 @@ mod tests {
         assert!(resolve_vars("var(--fehlt)", &vars).is_err());
         let decls = parse_decls("--local: #123456; color: var(--local); border-radius: var(--radius);", 1);
         let styled = compute(&decls, "test.prs", &vars, &|_| Ok(String::new())).unwrap();
-        assert!(styled.text.iter().any(|(k, v)| k == "fill" && v == "rgb(\"#123456\")"));
+        assert!(styled.text.iter().any(|(k, v)| k == "fill" && v == "std.rgb(\"#123456\")"));
+    }
+
+    #[test]
+    fn farben_als_hex_fuer_theme_tokens() {
+        // Theme-Tokens gehen über `std.rgb(…)`, das nur Hex versteht.
+        assert_eq!(color_hex("gray").as_deref(), Some("#808080"));
+        assert_eq!(color_hex(" #FFF ").as_deref(), Some("#ffffff"));
+        assert_eq!(color_hex("#12345678").as_deref(), Some("#12345678"));
+        assert_eq!(color_hex("rgb(10, 20, 30)").as_deref(), Some("#0a141e"));
+        assert_eq!(color_hex("rgba(255, 0, 0, 0.5)").as_deref(), Some("#ff000080"));
+        assert_eq!(color_hex("rgb(100%, 0%, 0%)").as_deref(), Some("#ff0000"));
+        assert_eq!(color_hex("cmyk(0%, 80%, 100%, 0%)").as_deref(), Some("#ff3300"));
+        // Kein Farbwert: Längen und Ausdrücke bleiben unverändert.
+        assert_eq!(color_hex("1.5mm"), None);
+        assert_eq!(color_hex("{farbe}"), None);
     }
 
     #[test]

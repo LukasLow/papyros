@@ -136,6 +136,22 @@ fn page_margin_dict(sides: &[String; 4], names: [&str; 4]) -> String {
     format!("({})", parts.join(", "))
 }
 
+/// Ausrichtung, Richtung oder Basispunkt (`left`, `center`, `top`, `ttb`, …) mit
+/// `std.`-Präfix: ein Prop oder Datenfeld gleichen Namens (`left`, `center`, …)
+/// darf den erzeugten Wert nicht überschreiben.
+fn align_kw(a: &str) -> String {
+    match a {
+        "left" | "right" | "center" | "top" | "bottom" | "horizon" | "start" | "end" | "ttb" | "btt" | "ltr" | "rtl" => format!("std.{a}"),
+        other => other.to_string(),
+    }
+}
+
+/// Theme-Wert für `__pp_theme`: Farben werden zu Hex (`std.rgb(…)` in
+/// `__pp_color` versteht nur Hex), alles andere bleibt unverändert.
+fn theme_value(v: &str) -> String {
+    css::color_hex(v).unwrap_or_else(|| v.to_string())
+}
+
 fn args(list: &[(String, String)]) -> String {
     // Spätere Einträge überschreiben frühere
     let mut seen: Vec<(String, String)> = vec![];
@@ -270,10 +286,10 @@ impl<'a> Gen<'a> {
         for (k, v) in &self.theme_vars {
             let resolved = css::resolve_vars(v, &self.theme_vars).unwrap_or_else(|_| v.clone());
             let name = k.trim_start_matches("--");
-            theme_entries.push(format!("{}: {}", quote(name), quote(&resolved)));
+            theme_entries.push(format!("{}: {}", quote(name), quote(&theme_value(&resolved))));
         }
         self.w(&format!(
-            "#let __pp_theme = ({})\n#let __pp_var(name, default) = __pp_theme.at(name, default: default)\n#let __pp_color(name, default) = std.rgb(__pp_theme.at(name, default: default))\n",
+            "#let __pp_theme = ({})\n#let __pp_var(name, default) = __pp_theme.at(name, default: default)\n#let __pp_color(name, default) = __pp_color_val(__pp_theme.at(name, default: default))\n",
             if theme_entries.is_empty() { ":".to_string() } else { theme_entries.join(", ") }
         ));
 
@@ -509,7 +525,7 @@ impl<'a> Gen<'a> {
             // `inside` ist der Bundrand: bei `binding: left` liegt der linke Rand einer
             // linken Seite außen (CSS: `@page :left { margin-left }`).
             let dict = page_margin_dict(&[t, b, l, r], ["top", "bottom", "inside", "outside"]);
-            page_args.push(("binding".into(), "left".into()));
+            page_args.push(("binding".into(), align_kw("left")));
             if dict != "()" {
                 page_args.push(("margin".into(), dict));
             }
@@ -546,7 +562,7 @@ impl<'a> Gen<'a> {
                 self.w(&format!("#set std.par({})\n", args(&styled.par)));
             }
             if let Some(a) = &styled.align {
-                self.w(&format!("#set std.align({a})\n"));
+                self.w(&format!("#set std.align({})\n", align_kw(a)));
             }
             for wr in &styled.wrappers {
                 self.w(&format!("#show: it => {}\n", wrap_expr(wr, "it")));
@@ -603,7 +619,7 @@ impl<'a> Gen<'a> {
                     }
                 }
                 if let Some(a) = &styled.align {
-                    t.push(("align".into(), a.clone()));
+                    t.push(("align".into(), align_kw(a)));
                 }
                 if !t.is_empty() {
                     self.w(&format!("#set std.table({})\n", args(&t)));
@@ -620,7 +636,7 @@ impl<'a> Gen<'a> {
                     // Beide Seiten gesetzt → Typsts `spacing`; nur eine Seite → `above`/`below`,
                     // damit die Gegenseite ihren Standard behält.
                     if styled.margin_set[0] && styled.margin_set[2] {
-                        par.push(("spacing".into(), format!("calc.max({t}, {b})")));
+                        par.push(("spacing".into(), format!("std.calc.max({t}, {b})")));
                     } else {
                         if styled.margin_set[0] {
                             p_block.push(("above".into(), t.clone()));
@@ -640,7 +656,7 @@ impl<'a> Gen<'a> {
                     self.w(&format!("#set std.par({})\n", args(&par)));
                 }
                 if let Some(a) = &styled.align {
-                    self.w(&format!("#show std.par: set std.align({a})\n"));
+                    self.w(&format!("#show std.par: set std.align({})\n", align_kw(a)));
                 }
                 if styled.center_block {
                     // Ohne feste Breite gibt es nichts zu zentrieren – volle Breite.
@@ -657,7 +673,7 @@ impl<'a> Gen<'a> {
                 self.w(&format!("#show {sel}: set std.par({})\n", args(&styled.par)));
             }
             if let Some(a) = &styled.align {
-                self.w(&format!("#show {sel}: set std.align({a})\n"));
+                self.w(&format!("#show {sel}: set std.align({})\n", align_kw(a)));
             }
             let mut block_args = styled.block.clone();
             if let Some(w) = &styled.width {
@@ -761,6 +777,22 @@ impl<'a> Gen<'a> {
         vars
     }
 
+    /// Nur die `:root`-Tokens dieser Datei – aufgelöst mit allen geltenden
+    /// Variablen, damit `var(--…)` in einem lokalen Token auf globale zeigen darf.
+    fn local_theme_vars(&self, file: &PrsFile) -> css::Vars {
+        let mut own = css::Vars::new();
+        for r in &file.rules {
+            if r.selector == Selector::Root {
+                css::collect_vars(&r.decls, &mut own);
+            }
+        }
+        if own.is_empty() {
+            return own;
+        }
+        let all = self.vars_for(file);
+        own.into_iter().map(|(k, v)| (k, theme_value(&css::resolve_vars(&v, &all).unwrap_or(v)))).collect()
+    }
+
     fn compute(&mut self, file: &PrsFile, decls: &[css::Decl]) -> Option<Styled> {
         let files = self.files;
         let dir = file.dir.clone();
@@ -802,6 +834,15 @@ impl<'a> Gen<'a> {
         params.push("__body: none".into());
         self.w(&format!("#let __c_{}({}) = [", comp.name, params.join(", ")));
         self.w("#let slots = __slots;");
+        // Komponenten-lokales `:root` gilt auch für `__pp_var`/`__pp_color(…)` im
+        // `<typst>`-Block derselben Datei – gleiche Werte wie `var(--…)` im CSS
+        // (Scoping siehe docs/DESIGN.md).
+        let local = self.local_theme_vars(file);
+        if !local.is_empty() {
+            let entries: Vec<String> =
+                local.iter().map(|(k, v)| format!("{}: {}", quote(k.trim_start_matches("--")), quote(v))).collect();
+            self.w(&format!("#let __pp_theme = __pp_theme + ({});", entries.join(", ")));
+        }
         // Objekt-Props: fehlende optionale Felder mit Standardwerten auffüllen
         for p in &file.front.props {
             if let Some(code) = self.shape(file, &p.name, &p.ty, &p.name) {
@@ -1085,9 +1126,9 @@ impl<'a> Gen<'a> {
                 let cols = header.len().max(rows.iter().map(Vec::len).max().unwrap_or(0)).max(1);
                 let al: Vec<&str> = (0..cols)
                     .map(|i| match aligns.get(i) {
-                        Some(Align::Center) => "center",
-                        Some(Align::Right) => "right",
-                        _ => "left",
+                        Some(Align::Center) => "std.center",
+                        Some(Align::Right) => "std.right",
+                        _ => "std.left",
                     })
                     .collect();
                 self.w(&format!("#std.table(columns: {cols}, align: ({},), std.table.header(", al.join(", ")));
@@ -1612,7 +1653,7 @@ impl<'a> Gen<'a> {
                 self.w(&format!("  __p += ({})\n", args(&st.par)));
             }
             if let Some(a) = &st.align {
-                self.w(&format!("  __a = {a}\n"));
+                self.w(&format!("  __a = {}\n", align_kw(a)));
             }
             if !b.is_empty() {
                 self.w(&format!("  __b += ({})\n", args(&b)));
@@ -1627,7 +1668,7 @@ impl<'a> Gen<'a> {
             self.w(&format!("__p += ({})\n", args(&inline.par)));
         }
         if let Some(a) = &inline.align {
-            self.w(&format!("__a = {a}\n"));
+            self.w(&format!("__a = {}\n", align_kw(a)));
         }
         let inline_b = box_dict(&inline);
         if !inline_b.is_empty() {
@@ -1664,7 +1705,7 @@ impl<'a> Gen<'a> {
                 self.w(")\n");
                 let gap_c = s.col_gap.clone().unwrap_or_else(|| "0pt".into());
                 let gap_r = s.row_gap.clone().unwrap_or_else(|| "0pt".into());
-                let align = s.align_items.clone().unwrap_or_else(|| "top".into());
+                let align = align_kw(&s.align_items.clone().unwrap_or_else(|| "top".into()));
                 if s.display == Display::Grid {
                     let cols = s.grid_columns.clone().unwrap_or_else(|| "(1fr,)".into());
                     self.w(&format!(
@@ -1672,11 +1713,11 @@ impl<'a> Gen<'a> {
                     ));
                 } else if s.flex_column {
                     let map = match s.align_items.as_deref() {
-                        Some("horizon") => ".map(x => std.align(center, x))",
-                        Some("bottom") => ".map(x => std.align(right, x))",
+                        Some("horizon") => ".map(x => std.align(std.center, x))",
+                        Some("bottom") => ".map(x => std.align(std.right, x))",
                         _ => "",
                     };
-                    self.w(&format!("let c = std.stack(dir: ttb, spacing: {gap_r}, ..cells{map})\n"));
+                    self.w(&format!("let c = std.stack(dir: std.ttb, spacing: {gap_r}, ..cells{map})\n"));
                 } else {
                     let (cols, cells) = match s.justify.as_deref() {
                         Some("end") => ("(1fr, ..((auto,) * cells.len()))", "([], ..cells)"),
@@ -1704,9 +1745,9 @@ impl<'a> Gen<'a> {
             sets.push_str(&format!("#set std.par({});", args(&s.par)));
         }
         if let Some(a) = &s.align {
-            sets.push_str(&format!("#set std.align({a});"));
+            sets.push_str(&format!("#set std.align({});", align_kw(a)));
         } else if s.center_block {
-            sets.push_str("#set std.align(start);");
+            sets.push_str("#set std.align(std.start);");
         }
         let classes: Vec<String> = el.attr_str("class").map(|c| c.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
         let has_desc = classes.iter().any(|c| {
@@ -1779,7 +1820,7 @@ impl<'a> Gen<'a> {
             let fit = if fit == "contain" { "contain" } else { "cover" };
             box_args.push(("clip".into(), "true".into()));
             self.w(&format!(
-                "c = {{ std.place(top + left, dx: -({il}), dy: -({it}), std.image({src}, width: 100% + {il} + {ir}, height: {height}, fit: {})); c }}\n",
+                "c = {{ std.place(std.top + std.left, dx: -({il}), dy: -({it}), std.image({src}, width: 100% + {il} + {ir}, height: {height}, fit: {})); c }}\n",
                 quote(fit)
             ));
         }
@@ -1804,7 +1845,7 @@ impl<'a> Gen<'a> {
             self.w(&format!("c = {}\n", wrap_expr(wr, "c")));
         }
         if s.center_block {
-            self.w("c = std.align(center, c)\n");
+            self.w("c = std.align(std.center, c)\n");
         }
         if let Some(pos) = &s.position {
             let v = if pos.bottom.is_some() && pos.top.is_none() { "bottom" } else { "top" };
@@ -1831,7 +1872,7 @@ impl<'a> Gen<'a> {
                     ),
                 }
             }
-            self.w(&format!("c = std.place({v} + {h}, dx: {dx}, dy: {dy}, c)\n"));
+            self.w(&format!("c = std.place({} + {}, dx: {dx}, dy: {dy}, c)\n", align_kw(v), align_kw(h)));
         }
         if let Some(b) = &s.break_before {
             self.w(&format!("{}\n", pagebreak(b)));
