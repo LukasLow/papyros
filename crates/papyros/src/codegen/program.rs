@@ -135,16 +135,13 @@ impl<'a> Gen<'a> {
 
         // Globale Styles
         let page_info = self.page_rules(&global_rules);
+        let mut scoped_rules = vec![];
         for (r, path) in &global_rules {
-            let file = self.file_for(path);
-            if let Some(file) = file {
-                self.element_rule(&file, r, None);
-            } else {
-                // .css-Datei: Pseudo-Datei für Fehlermeldungen
-                let pseudo = pseudo_file(path);
-                self.element_rule(&pseudo, r, None);
-            }
+            let file = self.file_for(path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(path)));
+            self.element_rule(&file, r, None);
+            scoped_rules.push((file, r.clone()));
         }
+        self.emit_table_rules(&scoped_rules, None, true);
 
         // Inhalt; der Platzhalter für die automatische Bibliografie steht schon
         // an der richtigen Stelle im Baum (siehe `bib_platzhalter`).

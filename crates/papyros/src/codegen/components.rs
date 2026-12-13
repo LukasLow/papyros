@@ -58,11 +58,14 @@ impl<'a> Gen<'a> {
         } else {
             PageRulesInfo { skip_first_header: false, skip_first_footer: false, bg_image: None }
         };
+        let mut scoped_rules = vec![];
         for r in &file.rules {
             if !matches!(r.selector, Selector::Page(_)) {
                 self.element_rule(file, r, None);
+                scoped_rules.push((comp.file.clone(), r.clone()));
             }
         }
+        self.emit_table_rules(&scoped_rules, None, true);
         let ctx = Ctx {
             file,
             comp: Some(comp),

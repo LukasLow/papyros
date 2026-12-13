@@ -136,7 +136,11 @@ impl<'a> Gen<'a> {
                         _ => None,
                     })
                     .collect();
-                self.w(&format!("#std.table(columns: {cols}, std.table.header("));
+                if self.has_table_cols {
+                    self.w(&format!("#std.table(columns: if __pp_table_cols != none {{ __pp_table_cols }} else {{ {cols} }}, std.table.header(repeat: __pp_table_repeat, "));
+                } else {
+                    self.w(&format!("#std.table(columns: {cols}, std.table.header(repeat: __pp_table_repeat, "));
+                }
                 // Kopfzeile auf die Spaltenzahl auffüllen – sonst fehlt der letzten
                 // Spalte die Überschrift und die Zellen verrutschen.
                 for i in 0..cols {

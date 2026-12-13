@@ -158,7 +158,7 @@ pub struct Rule {
 }
 
 pub const ELEMENTS: &[&str] = &[
-    "h1", "h2", "h3", "h4", "h5", "h6", "p", "strong", "b", "em", "i", "a", "code", "pre", "table", "th", "td", "li", "ul", "ol", "blockquote",
+    "h1", "h2", "h3", "h4", "h5", "h6", "p", "strong", "b", "em", "i", "a", "code", "pre", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "li", "ul", "ol", "blockquote",
     "img", "figure", "figcaption", "hr", "sup", "sub",
 ];
 
@@ -350,10 +350,27 @@ fn parse_selector(s: &str) -> Result<Selector, String> {
             other => Err(format!("CSS: `@page {other}` is not supported (allowed: :left, :right, :first)")),
         };
     }
-    // Pseudoklassen wie `:hover` oder verkettete Klassen wie `.a.b` können wir nicht
-    // abbilden – das muss ein Fehler sein, kein Selektor, der nie greift.
+    // Nur `:root` sowie `tr:nth-child(even|odd)` (auch nach `.klasse`) sind erlaubt;
+    // alle übrigen Pseudoklassen (wie `:hover`, `:first-child`) bleiben ein klarer Fehler.
+    let norm_row_pseudo = |tok: &str| -> Option<&'static str> {
+        let low = tok.to_ascii_lowercase();
+        let rest = low.strip_prefix("tr:nth-child(")?.strip_suffix(')')?.trim();
+        match rest {
+            "even" | "2n" => Some("tr:even"),
+            "odd" | "2n+1" => Some("tr:odd"),
+            _ => None,
+        }
+    };
     if s != ":root" && s.contains(':') {
-        return Err(format!("CSS: pseudo-classes are not supported (`{s}`) – allowed: element, .class, .class element, body, @page"));
+        let parts_check: Vec<&str> = s.split_whitespace().collect();
+        let ok_pseudo = match parts_check.as_slice() {
+            [one] => norm_row_pseudo(one).is_some(),
+            [cls, el] if cls.starts_with('.') && !cls.contains(':') => norm_row_pseudo(el).is_some(),
+            _ => false,
+        };
+        if !ok_pseudo {
+            return Err(format!("CSS: pseudo-classes are not supported (`{s}`) – allowed: element, .class, .class element, body, @page, tr:nth-child(even|odd)"));
+        }
     }
     let parts: Vec<&str> = s.split_whitespace().collect();
     let unsupported = || format!("CSS: selector `{s}` is not supported (allowed: element, .class, .class element, body, @page)");
@@ -369,6 +386,9 @@ fn parse_selector(s: &str) -> Result<Selector, String> {
         Ok(name.to_string())
     };
     let elem = |e: &str| -> Result<String, String> {
+        if let Some(pseudo) = norm_row_pseudo(e) {
+            return Ok(pseudo.to_string());
+        }
         let e = e.to_lowercase();
         if ELEMENTS.contains(&e.as_str()) {
             Ok(e)
@@ -831,6 +851,7 @@ pub struct Styled {
     /// fehlender Rand darf die Gegenseite nicht auf `0` ziehen.
     pub margin_set: [bool; 4],
     pub center_block: bool,
+    pub right_block: bool,
     pub wrappers: Vec<Wrapper>,
     pub display: Display,
     /// `white-space: nowrap` – macht Text inline, solange `display` nicht explizit gesetzt ist.
@@ -838,6 +859,10 @@ pub struct Styled {
     pub display_set: bool,
     pub grid_columns: Option<String>,
     pub grid_rows: Option<String>,
+    /// Spaltenweise Ausrichtung für Tabellen (`column-align: right left right`).
+    pub column_align: Option<String>,
+    /// Tabellenkopf bei Seitenumbruch wiederholen (`repeat-header: true|false`).
+    pub repeat_header: Option<bool>,
     pub row_gap: Option<String>,
     pub col_gap: Option<String>,
     pub justify: Option<String>,
@@ -912,7 +937,7 @@ pub const PROPERTIES: &[&str] = &[
     "column-gap", "justify-content", "align-items", "flex-direction", "flex-wrap", "position", "top", "left", "right", "bottom", "transform",
     "break-before", "break-after", "overflow",
     "break-inside", "page-break-before", "page-break-after", "page-break-inside", "columns", "column-count", "grid-column", "grid-row",
-    "size", "opacity", "visibility", "heading-numbering",
+    "size", "opacity", "visibility", "heading-numbering", "table-columns", "column-align", "repeat-header",
 ];
 
 /// Deklarationen auswerten. `url_base` löst `url(…)` relativ zur Datei auf.
@@ -1124,7 +1149,18 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                     let parts = split_ws_outside_parens(v);
                     // `auto` zentriert den Block horizontal; Typst-Ränder kennen kein `auto`.
                     if parts.iter().any(|p| p == "auto") {
-                        s.center_block = true;
+                        let (auto_r, auto_l) = match parts.as_slice() {
+                            [_] => (true, true),
+                            [_, h] => (h == "auto", h == "auto"),
+                            [_, h, _] => (h == "auto", h == "auto"),
+                            [_, r, _, l] => (r == "auto", l == "auto"),
+                            _ => (true, true),
+                        };
+                        if auto_l && !auto_r {
+                            s.right_block = true;
+                        } else {
+                            s.center_block = true;
+                        }
                         let replaced: Vec<&str> = parts.iter().map(|p| if p == "auto" { "0" } else { p.as_str() }).collect();
                         margin = sides(&replaced.join(" "))?.map(Some);
                     } else {
@@ -1132,9 +1168,22 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                     }
                 }
                 "margin-top" => margin[0] = Some(length(v)?),
-                "margin-right" => margin[1] = Some(length(v)?),
+                "margin-right" => {
+                    if v == "auto" {
+                        margin[1] = Some("0pt".into());
+                    } else {
+                        margin[1] = Some(length(v)?);
+                    }
+                }
                 "margin-bottom" => margin[2] = Some(length(v)?),
-                "margin-left" => margin[3] = Some(length(v)?),
+                "margin-left" => {
+                    if v == "auto" {
+                        s.right_block = true;
+                        margin[3] = Some("0pt".into());
+                    } else {
+                        margin[3] = Some(length(v)?);
+                    }
+                }
                 "width" => s.width = Some(length_auto(v)?),
                 "height" | "min-height" => s.height = Some(length_auto(v)?),
                 "max-width" => s.max_width = Some(length_auto(v)?),
@@ -1156,7 +1205,13 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                         _ => return Err(format!("unknown display `{v}` (allowed: block, inline, grid, flex, none)")),
                     }
                 }
-                "grid-template-columns" => s.grid_columns = Some(track_cols(v)?),
+                "grid-template-columns" | "table-columns" => s.grid_columns = Some(track_cols(v)?),
+                "column-align" => s.column_align = Some(column_aligns(v)?),
+                "repeat-header" => match v.to_ascii_lowercase().as_str() {
+                    "true" | "auto" | "yes" | "ja" => s.repeat_header = Some(true),
+                    "false" | "none" | "no" | "nein" => s.repeat_header = Some(false),
+                    _ => return Err(format!("unknown repeat-header `{v}` (allowed: true, false)")),
+                },
                 "grid-template-rows" => s.grid_rows = Some(track_cols(v)?),
                 "gap" => {
                     let parts = split_ws_outside_parens(v);
@@ -1376,6 +1431,31 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
         s.margin = Some(margin.map(|m| m.unwrap_or_else(|| "0pt".into())));
     }
     if errors.is_empty() { Ok(s) } else { Err(errors) }
+}
+
+fn column_aligns(v: &str) -> Result<String, String> {
+    let toks = split_ws_outside_parens(v);
+    if toks.is_empty() {
+        return Err("column-align requires at least one alignment (left, center, right, auto)".into());
+    }
+    let mut out = vec![];
+    for t in &toks {
+        let a = match t.as_str() {
+            "left" => "std.left",
+            "center" => "std.center",
+            "right" => "std.right",
+            "start" => "std.start",
+            "end" => "std.end",
+            "auto" => "auto",
+            other => return Err(format!("unknown column-align value `{other}` (allowed: left, center, right, start, end, auto)")),
+        };
+        out.push(a);
+    }
+    if out.len() == 1 {
+        Ok(format!("({},)", out[0]))
+    } else {
+        Ok(format!("({})", out.join(", ")))
+    }
 }
 
 fn side_dict(sides: &[Option<String>; 4]) -> String {

@@ -638,7 +638,7 @@
         },
         {
           "name": "support.variable.papyros",
-          "match": "(?<![.\\p{L}\\p{N}_-])(?:meta|data|today|lang|page|pages|page_num|page_count|calc|pi|slots)(?![\\p{L}\\p{N}_-])"
+          "match": "(?<![.\\p{L}\\p{N}_-])(?:meta|data|today|lang|doc_lang|page|pages|page_num|page_count|calc|pi|slots)(?![\\p{L}\\p{N}_-])"
         },
         {
           "name": "entity.name.function.papyros",

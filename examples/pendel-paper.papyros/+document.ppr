@@ -22,9 +22,9 @@ body { font-family: serif; font-size: 11pt; line-height: 1.4; text-align: justif
 h1 { font-size: 14pt; margin: 7mm 0 3mm 0; }
 .titel { font-size: 20pt; font-weight: bold; line-height: 1.15; text-align: center; hyphens: none; margin: 0 0 6mm 0; }
 .kurz { font-size: 10pt; padding: 0 10mm; margin: 0 0 4mm 0; }
-.tabelle { border-top: 0.8pt solid black; border-bottom: 0.8pt solid black; width: 120mm; margin: 4mm auto; padding: 1.5mm 0; break-inside: avoid; }
-.kopf { display: grid; grid-template-columns: repeat(4, 1fr); font-weight: bold; text-align: right; border-bottom: 0.4pt solid black; padding: 0 2mm 1.5mm 2mm; margin: 0 0 1.5mm 0; }
-.zeile { display: grid; grid-template-columns: repeat(4, 1fr); text-align: right; padding: 0.7mm 2mm; margin: 0; }
+.tabelle { table-columns: repeat(4, 1fr); text-align: right; width: 120mm; margin: 4mm auto; border: none; break-inside: avoid; }
+.tabelle th { border-top: 0.8pt solid black; border-bottom: 0.4pt solid black; padding: 1.5mm 2mm; }
+.tabelle td { padding: 0.7mm 2mm; }
 </style>
 
 <Footer style="text-align: center; font-size: 9pt">{page} / {pages}</Footer>
@@ -88,22 +88,26 @@ $$ T / T_0 = 1 / M(1, cos theta_0 / 2) = 1 + theta_0^2 / 16 + (11 theta_0^4) / 3
 
 Vier Schritte $a_(i+1) = (a_i + b_i)\/2$ und $b_(i+1) = sqrt(a_i b_i)$ genügen hier für alle gezeigten Stellen.
 
-<comp class="tabelle">
-  <comp class="kopf"><comp>Winkel</comp><comp>exakt</comp><comp>Reihe</comp><comp>Abweichung</comp></comp>
-  {#each [5, 10, 30, 60, 90] as w}
-  {@let t0 = w * pi / 180}
-  {@let b0 = cos(t0 / 2)}
-  {@let a1 = (1 + b0) / 2}
-  {@let b1 = sqrt(b0)}
-  {@let a2 = (a1 + b1) / 2}
-  {@let b2 = sqrt(a1 * b1)}
-  {@let a3 = (a2 + b2) / 2}
-  {@let b3 = sqrt(a2 * b2)}
-  {@let exakt = 2 / (a3 + b3)}
-  {@let reihe = 1 + t0 ** 2 / 16 + 11 * t0 ** 4 / 3072}
-  <comp class="zeile"><comp>{w}°</comp><comp>{exakt | num(6)}</comp><comp>{reihe | num(6)}</comp><comp>{exakt - 1 | percent(2)}</comp></comp>
-  {/each}
-</comp>
+<table class="tabelle">
+  <thead>
+    <tr><th>Winkel</th><th>exakt</th><th>Reihe</th><th>Abweichung</th></tr>
+  </thead>
+  <tbody>
+    {#each [5, 10, 30, 60, 90] as w}
+    {@let t0 = w * pi / 180}
+    {@let b0 = cos(t0 / 2)}
+    {@let a1 = (1 + b0) / 2}
+    {@let b1 = sqrt(b0)}
+    {@let a2 = (a1 + b1) / 2}
+    {@let b2 = sqrt(a1 * b1)}
+    {@let a3 = (a2 + b2) / 2}
+    {@let b3 = sqrt(a2 * b2)}
+    {@let exakt = 2 / (a3 + b3)}
+    {@let reihe = 1 + t0 ** 2 / 16 + 11 * t0 ** 4 / 3072}
+    <tr><td>{w}°</td><td>{exakt | num(6)}</td><td>{reihe | num(6)}</td><td>{exakt - 1 | percent(2)}</td></tr>
+    {/each}
+  </tbody>
+</table>
 
 Die letzte Spalte zeigt, um wie viel $T$ größer ist als $T_0$.
 
@@ -111,14 +115,18 @@ Die letzte Spalte zeigt, um wie viel $T$ größer ist als $T_0$.
 
 Gemessen wurde jeweils die Zeit $t$ für {schwingungen} Schwingungen bei {winkel}° Auslenkung. Aus @gl-periode folgt $g = 4 pi^2 L \/ T^2$.
 
-<comp class="tabelle">
-  <comp class="kopf"><comp>L in m</comp><comp>t in s</comp><comp>T² in s²</comp><comp>g in m/s²</comp></comp>
-  {#each messung as m, i}
-  {@let punkt = punkte[i]}
-  {@let g_wert = g_werte[i]}
-  <comp class="zeile"><comp>{m.l | num(2)}</comp><comp>{m.t | num(2)}</comp><comp>{punkt.y | num(4)}</comp><comp>{g_wert | num(3)}</comp></comp>
-  {/each}
-</comp>
+<table class="tabelle">
+  <thead>
+    <tr><th>L in m</th><th>t in s</th><th>T² in s²</th><th>g in m/s²</th></tr>
+  </thead>
+  <tbody>
+    {#each messung as m, i}
+    {@let punkt = punkte[i]}
+    {@let g_wert = g_werte[i]}
+    <tr><td>{m.l | num(2)}</td><td>{m.t | num(2)}</td><td>{punkt.y | num(4)}</td><td>{g_wert | num(3)}</td></tr>
+    {/each}
+  </tbody>
+</table>
 
 {@let g_text = g_mittel | num(3)}
 {@let s_text = streuung / sqrt(n) | num(3)}

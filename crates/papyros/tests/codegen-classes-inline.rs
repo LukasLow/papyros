@@ -184,20 +184,129 @@ fn inline_elemente_brechen_den_absatz_nicht() {
 
 #[test]
 fn th_und_td_regeln_treffen_nur_ihre_zeilen() {
-    let code = source_typst(
-        "<style>\nth { background: #dddddd; padding: 2pt; border: 1pt solid #333333; }\n\
-         td { background: #ffffff; padding: 1pt; border: 1pt solid #999999; }\n</style>\n\n\
-         | A | B |\n|---|---|\n| 1 | 2 |\n",
+    let src = "<style>\nth { background: #112233; color: #ffffff; padding: 2pt; border: 1pt solid #333333; }\n\
+         td { background: #eeeeee; color: #222222; padding: 1pt; border: 1pt solid #999999; }\n</style>\n\n\
+         | A | B |\n|---|---|\n| 1 | 2 |\n";
+    let code = source_typst(src);
+    // Kombinierte `#set std.table(...)`-Regel: `th` und `td` überschreiben sich nicht mehr!
+    assert!(
+        code.contains("fill: (x, y) => if y == 0 { std.rgb(\"#112233\") } else { std.rgb(\"#eeeeee\") }"),
+        "th+td fill kombiniert:\n{code}"
     );
-    assert!(code.contains("fill: (x, y) => if y == 0 { std.rgb(\"#dddddd\") } else { none }"), "th-fill nur im Kopf:\n{code}");
-    assert!(code.contains("inset: (x, y) => if y == 0 {"), "th-padding nur im Kopf:\n{code}");
-    assert!(code.contains("stroke: (x, y) => if y == 0 {"), "th-border nur im Kopf:\n{code}");
-    assert!(code.contains("fill: (x, y) => if y > 0 {"), "td-fill nur im Rumpf:\n{code}");
-    assert!(code.contains("inset: (x, y) => if y > 0 {"), "td-padding nur im Rumpf:\n{code}");
+    assert!(code.contains("inset: (x, y) => if y == 0 {"), "th+td padding kombiniert:\n{code}");
+    assert!(code.contains("stroke: (x, y) => if y == 0 {"), "th+td border kombiniert:\n{code}");
+    assert!(code.contains("std.table.cell.where(y: 0): set std.text("), "th-Textfarbe nur auf Kopfzeile:\n{code}");
+
+    // Im gerenderten SVG tauchen tatsächlich BEIDE Hintergrund- und Textfarben auf.
+    let svg = Project::from_source(src).render_svg(&Options::default()).unwrap().pages[0].to_lowercase();
+    assert!(svg.contains("#112233"), "th-Hintergrund muss im SVG ankommen");
+    assert!(svg.contains("#eeeeee"), "td-Hintergrund muss im SVG ankommen");
+    assert!(svg.contains("#ffffff"), "th-Textfarbe muss im SVG ankommen");
+    assert!(svg.contains("#222222"), "td-Textfarbe muss im SVG ankommen");
 
     // `text-align` auf `td` darf die Kopfzellen nicht mitzentrieren.
     let code = source_typst("<style>\ntd { text-align: right; }\n</style>\n\n| A |\n|---|\n| 1 |\n");
     assert!(code.contains("align: (x, y) => if y > 0 { std.right } else { auto }"), "{code}");
+}
+
+#[test]
+fn markdown_tabelle_spaltenbreiten_zebra_und_kopf_wiederholung() {
+    let mut rows = String::new();
+    for i in 1..=45 {
+        rows.push_str(&format!("| R{i} | Wert {i} |\n"));
+    }
+    let mk = |rep: &str| {
+        Project::from_source(&format!(
+            "<style>\n@page {{ size: A5; margin: 15mm; }}\n\
+             table {{ table-columns: 25mm 1fr; column-align: right left; repeat-header: {rep}; }}\n\
+             tr:nth-child(even) {{ background: #f1f5f9; }}\n\
+             </style>\n\n| KOPF_ID | KOPF_WERT |\n|---|---|\n{rows}"
+        ))
+    };
+    let p_rep = mk("true");
+    let pages_rep = p_rep.extract_text(&Options::default()).unwrap();
+    assert!(pages_rep.len() >= 2, "lange Tabelle braucht >=2 Seiten: {pages_rep:?}");
+    assert!(pages_rep[0].contains("KOPF_ID") && pages_rep[1].contains("KOPF_ID"), "Kopf muss auf Seite 2 wiederholt werden: {pages_rep:?}");
+    let svg = p_rep.render_svg(&Options::default()).unwrap().pages[0].to_lowercase();
+    assert!(svg.contains("#f1f5f9"), "Zebra-Streifenfarbe fehlt im SVG");
+
+    let pages_no = mk("false").extract_text(&Options::default()).unwrap();
+    assert!(pages_no.len() >= 2);
+    assert!(pages_no[0].contains("KOPF_ID") && !pages_no[1].contains("KOPF_ID"), "repeat-header: false darf auf Seite 2 nicht wiederholen: {pages_no:?}");
+}
+
+#[test]
+fn native_html_table_each_colspan_tfoot_und_wiederholter_kopf() {
+    let src = "<style>\n@page { size: A5; margin: 15mm; }\n\
+        .dat { table-columns: 18mm 1fr 22mm; column-align: right left right; border: none; padding: 4pt; }\n\
+        .dat th { background: #1e293b; color: #ffffff; border-bottom: 1pt solid #000000; }\n\
+        .dat td { border-bottom: 0.3pt solid #cbd5e1; }\n\
+        .dat tr:nth-child(even) { background: #f8fafc; }\n\
+        .sum td { font-weight: bold; }\n\
+        </style>\n\
+        <table class=\"dat\">\n\
+          <thead>\n\
+            <tr><th>NR_HDR</th><th>TEXT_HDR</th><th>BETRAG_HDR</th></tr>\n\
+          </thead>\n\
+          <tbody>\n\
+            {#each range(1, 36) as i}\n\
+            {@let val = i * 10}\n\
+            <tr><td>{i}</td><td>Eintrag {i}</td><td>{val}</td></tr>\n\
+            {/each}\n\
+          </tbody>\n\
+          <tfoot>\n\
+            <tr class=\"sum\"><td colspan={2}>GESAMT_FUSS</td><td>999</td></tr>\n\
+          </tfoot>\n\
+        </table>\n";
+    let p = Project::from_source(src);
+    let pages = p.extract_text(&Options::default()).unwrap();
+    assert!(pages.len() >= 2, "35 Zeilen auf A5 müssen umbrechen: {pages:?}");
+    assert!(pages[0].contains("NR_HDR") && pages[1].contains("NR_HDR"), "thead muss auf Seite 2 wiederholt werden: {pages:?}");
+    assert!(pages.last().unwrap().contains("GESAMT_FUSS") && pages.last().unwrap().contains("999"), "tfoot fehlt: {pages:?}");
+
+    let svg = p.render_svg(&Options::default()).unwrap().pages[0].to_lowercase();
+    assert!(svg.contains("#1e293b") && svg.contains("#f8fafc"), "th- und Zebra-Farbe fehlen im SVG");
+
+    // `<thead repeat={false}>` schaltet die Wiederholung ab.
+    let no_rep = Project::from_source(&src.replace("<thead>", "<thead repeat={false}>"));
+    let pages_no = no_rep.extract_text(&Options::default()).unwrap();
+    assert!(pages_no.len() >= 2);
+    assert!(pages_no[0].contains("NR_HDR") && !pages_no[1].contains("NR_HDR"), "repeat=false ignoriert: {pages_no:?}");
+
+    // `<tr>` außerhalb von `<table>` ergibt eine klare Fehlermeldung.
+    let bad = Project::from_source("<tr><td>Frei</td></tr>\n");
+    let err = bad.check(&Options::default()).unwrap_err().iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+    assert!(err.contains("only allowed inside <table>"), "{err}");
+}
+
+#[test]
+fn din5008_invoice_und_mehrseitige_line_items_im_strict_mode() {
+    let data = papyros::parse_json(
+        r#"{"sender":{"name":"Muster GmbH","street":"Weg 1","city":"10115 Berlin","iban":"DE00 1111"},"customer":{"name":"Kunde AG","street":"Str. 2","city":"80331 München"},"items":[{"text":"Beratung","qty":2,"unit":"Std.","price":100.0}]}"#,
+    )
+    .unwrap();
+    let inv = Project::from_source(
+        "---\nuse: std/norm/din5008-invoice\nprops:\n\
+          sender: { name: string, street: string, city: string, email: string?, phone: string?, iban: string, bic: string?, bank: string?, tax_id: string? }\n\
+          customer: { name: string, street: string, city: string, number: string? }\n\
+          items: [{ text: string, qty: number = 1, unit: string?, price: number }]\n\
+         ---\n\
+         <din5008-invoice number=\"2026-42\" date=\"2026-12-06\" sender={sender} customer={customer} items={items}/>\n",
+    );
+    // Der gesamte Rechnungs-Stack braucht jetzt kein `<typst>` mehr!
+    let opts = Options { data: Some(&data), today: Some((2026, 12, 6)), security: papyros::SecurityPolicy::strict(), ..Default::default() };
+    let pdf = inv.render(&opts).expect("din5008-invoice muss unter SecurityPolicy::strict() rendern").pdf;
+    assert!(pdf.starts_with(b"%PDF"));
+
+    // Mehrseitige Positionstabelle wiederholt den Tabellenkopf auf Seite 2.
+    let many = Project::from_source(
+        "---\nlang: de\nuse: std/comp/line-items\n---\n\
+         {@let posten = [{\"text\": f\"Leistung Nr. {i}\", \"qty\": 1, \"price\": 10.0} for i in range(1, 45)]}\n\
+         <line-items items={posten}/>\n",
+    );
+    let pages = many.extract_text(&Options::strict()).unwrap();
+    assert!(pages.len() >= 2, "44 Positionen müssen umbrechen: {pages:?}");
+    assert!(pages[0].contains("Einzelpreis") && pages[1].contains("Einzelpreis"), "Kopf der Positionstabelle fehlt auf Seite 2: {pages:?}");
 }
 
 #[test]

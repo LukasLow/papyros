@@ -35,6 +35,13 @@ const BUILTIN_TAGS: &[(&str, &str)] = &[
     ("Footer", "Running page footer (`<Footer page=\"first|rest|even|odd|all\">...</Footer>`)"),
     ("Background", "Full-page background layer from paper edge `(0, 0)` (`<Background page=\"...\">...</Background>`)"),
     ("Foreground", "Full-page foreground layer from paper edge `(0, 0)` (`<Foreground page=\"...\">...</Foreground>`)"),
+    ("table", "Native table (`<table><thead><tr><th>...</th></tr></thead><tbody>...</tbody></table>`)"),
+    ("thead", "Table header section (repeated across page breaks by default; `repeat={false}` to disable)"),
+    ("tbody", "Table body section (supports `{#each}` and `{#if}` rows)"),
+    ("tfoot", "Table footer section (optional `repeat` attribute)"),
+    ("tr", "Table row inside `<thead>`, `<tbody>`, `<tfoot>`, or `<table>`"),
+    ("th", "Table header cell (bold by default; supports `colspan`, `rowspan`, `width`)"),
+    ("td", "Table data cell (supports `colspan`, `rowspan`, `width`)"),
     ("style", "Scoped CSS stylesheet block"),
     ("typst", "Raw Typst escape hatch block"),
     ("svg", "Inline or external SVG vector graphic (`<svg src=\"icon.svg\"/>`)"),
@@ -45,6 +52,7 @@ const BUILTIN_EXPRS: &[(&str, &str)] = &[
     ("meta", "Frontmatter metadata fields"),
     ("today", "Current local date (`datetime` or `None`)"),
     ("lang", "Active document language code (e.g. `\"en\"`, `\"de\"`)"),
+    ("doc_lang", "Document-level language code (useful in components with a `lang` prop)"),
     ("page", "Formatted current page number (inside Header/Footer/layers)"),
     ("pages", "Formatted total page count (inside Header/Footer/layers)"),
     ("page_num", "Numeric current page number (int, inside Header/Footer/layers)"),
@@ -579,6 +587,13 @@ fn tag_attr_completions(tag: &str, _attr_part: &str, ctx: &DocContext) -> Vec<Js
     {
         items.push(completion_item("page", 5, Some("first | rest | even | odd | left | right | all"), None));
         items.push(completion_item("skip-first", 5, Some("bool"), None));
+    }
+    if tag.eq_ignore_ascii_case("th") || tag.eq_ignore_ascii_case("td") {
+        items.push(completion_item("colspan", 5, Some("int"), None));
+        items.push(completion_item("rowspan", 5, Some("int"), None));
+    }
+    if tag.eq_ignore_ascii_case("thead") || tag.eq_ignore_ascii_case("tfoot") {
+        items.push(completion_item("repeat", 5, Some("bool"), None));
     }
     if tag.eq_ignore_ascii_case("slot") {
         items.push(completion_item("name", 5, Some("string (named slot)"), None));

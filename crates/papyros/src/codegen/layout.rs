@@ -87,6 +87,16 @@ impl<'a> Gen<'a> {
         self.warn_flex_wrap(ctx, el, l);
         if let Some(dy) = dyn_class {
             self.dyn_values(s, dy, is_block);
+        } else if let Some(cls_str) = el.attr_str("class") {
+            let cls_list: Vec<String> = cls_str.split_whitespace().map(str::to_string).collect();
+            let (t_cols, t_rep) = self.class_table_vars(ctx, &cls_list);
+            if let Some(c) = t_cols {
+                self.has_table_cols = true;
+                self.w(&format!("let __pp_table_cols = {c}\n"));
+            }
+            if let Some(r) = t_rep {
+                self.w(&format!("let __pp_table_repeat = {r}\n"));
+            }
         }
         match l.display {
             // `flex-wrap: wrap`: die Zellen fließen als Boxen und brechen am Zeilenende um
@@ -224,7 +234,7 @@ impl<'a> Gen<'a> {
             }
             if let Some(a) = &s.align {
                 sets.push_str(&format!("#set std.align({});", align_kw(a)));
-            } else if s.center_block {
+            } else if s.center_block || s.right_block {
                 sets.push_str("#set std.align(std.start);");
             }
             classes = el.attr_str("class").map(|c| c.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
@@ -238,6 +248,7 @@ impl<'a> Gen<'a> {
             self.w("c = [");
             self.w(&sets);
             for cls in &classes {
+                let mut scoped = vec![];
                 let global: Vec<(String, String, Vec<css::Decl>, String)> =
                     fremde_elemente.iter().filter(|(c, ..)| c == cls).cloned().collect();
                 for (c, e, decls, path) in global {
@@ -245,13 +256,18 @@ impl<'a> Gen<'a> {
                     let file = self.file_for(&path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(&path)));
                     self.w("\n");
                     self.element_rule(&file, &rule, Some(cls));
+                    scoped.push((file, rule));
                 }
                 let local: Vec<Rule> =
                     ctx.file.rules.iter().filter(|r| matches!(&r.selector, Selector::ClassElement(c, _) if c == cls)).cloned().collect();
+                let local_file = self.file_for(&ctx.file.path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(&ctx.file.path)));
                 for rule in local {
                     self.w("\n");
                     self.element_rule(ctx.file, &rule, Some(cls));
+                    scoped.push((local_file.clone(), rule));
                 }
+                self.w("\n");
+                self.emit_table_rules(&scoped, Some(cls), false);
             }
             self.w("#c]\n");
         }
@@ -270,12 +286,16 @@ impl<'a> Gen<'a> {
                 }
                 gesehen.push(cls);
                 self.w(&format!("if {} in __cls {{ c = [", quote(cls)));
+                let mut scoped = vec![];
                 for (c, e, decls, path) in dy.elements.iter().filter(|(c, ..)| c == cls) {
                     let rule = Rule { selector: Selector::ClassElement(c.clone(), e.clone()), decls: decls.clone(), line: 0 };
                     let file = self.file_for(path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(path)));
                     self.w("\n");
                     self.element_rule(&file, &rule, Some(cls));
+                    scoped.push((file, rule));
                 }
+                self.w("\n");
+                self.emit_table_rules(&scoped, Some(cls), false);
                 self.w("#c] }\n");
             }
         }
@@ -301,7 +321,7 @@ impl<'a> Gen<'a> {
             if is_block {
                 // Wie in CSS füllen gestylte Blöcke die Breite (außer frei platziert,
                 // zentriert oder in einer flex-Zeile).
-                if !ctx.in_flex && s.position.is_none() && !s.center_block {
+                if !ctx.in_flex && s.position.is_none() && !s.center_block && !s.right_block {
                     self.w("if __b.len() > 0 and \"width\" not in __b { __b = __b + (width: 100%) }\n");
                 }
                 self.w("if __b.len() > 0 { c = std.block(..__b, c) }");
@@ -342,7 +362,7 @@ impl<'a> Gen<'a> {
             // Wie in CSS: gestylte Blöcke füllen die Breite (außer frei platziert, zentriert oder in einer flex-Zeile);
             // ungestylte Wrapper bleiben auto, damit auto-Spalten im Grid Nachbar-fr-Spalten nicht verdrängen.
             let fill_width = !box_args.is_empty() || s.background_image.is_some() || s.align.is_some();
-            if is_block && fill_width && s.width.is_none() && s.position.is_none() && !s.center_block && !ctx.in_flex {
+            if is_block && fill_width && s.width.is_none() && s.position.is_none() && !s.center_block && !s.right_block && !ctx.in_flex {
                 box_args.push(("width".into(), "100%".into()));
             }
             if !box_args.is_empty() {
@@ -395,7 +415,9 @@ impl<'a> Gen<'a> {
                 }
             }
         }
-        if s.center_block {
+        if s.right_block {
+            self.w("c = std.align(std.right, c)\n");
+        } else if s.center_block {
             self.w("c = std.align(std.center, c)\n");
         }
         if let Some(pos) = &s.position {

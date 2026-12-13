@@ -110,12 +110,13 @@ Three optional sections:
 - **Control flow (Svelte-like)**: `{#if ...}...{:else if ...}...{:else}...{/if}`, `{#each items as item, i}...{/each}`, `{@let total = ...}`.
 - **Named slots**: `<comp slot="header">...</comp>` as direct children of a component call; `<slot name="header"/>`, dynamic `<slot name={expr}/>`, `<slot/>`, and `has_slot()` / `has_slot("name")` inside components.
 - **Page headers, footers & layers**: `<Header>`, `<Footer>`, `<Background>`, and `<Foreground>` support per-page-type targeting via `page="first|rest|even|odd|left|right|all"` (or `skip-first`), merge cleanly within a scope, and expose `page`/`pages` (formatted) plus numeric `page_num`/`page_count`.
+- **Native tables**: both Markdown tables and HTML-style `<table>` / `<thead>` / `<tbody>` / `<tfoot>` / `<tr>` / `<th>` / `<td>` (with `{#each}`/`{#if}` rows, `colspan`/`rowspan`, repeated headers on page breaks via `repeat`, column widths via `table-columns`/`grid-template-columns` or `<th>` `width`, `column-align`, and zebra striping via `tr:nth-child(even|odd)`).
 - **Escape hatch**: `<typst>...</typst>`.
 
 ## 5. Styles, Print Scoping & Theme Tokens
 
 - Standard CSS property names (`font-size`, `margin`, `padding`, `border`, `border-radius`, `width`, `height`, `max-width`, `max-height`, `overflow`, `columns`, `break-before`, `break-inside`, `display: grid / flex`, `grid-template-columns`, `grid-template-rows`, `flex-wrap`, `position: absolute / fixed` with runtime page-edge resolution, `heading-numbering` on `body`, styled `<hr>`, `transform: rotate(...) / scale(...)`, etc.). Unknown properties raise errors.
-- Selectors: `:root`, `body`, elements (`h1`..`h6`, `p`, `table`, `li`, `a`, `code`, `blockquote`, ...), `.class`, `.class element`, `@page` (`:first`, `:left`, `:right`).
+- Selectors: `:root`, `body`, elements (`h1`..`h6`, `p`, `table`, `thead`, `tbody`, `tfoot`, `tr`, `th`, `td`, `tr:nth-child(even|odd)`, `li`, `a`, `code`, `blockquote`, ...), `.class`, `.class element`, `@page` (`:first`, `:left`, `:right`).
 - Scoping: `.class` rules inside `<style>` are file-local; `.css` files imported via `use:` are global; element rules and `@page` cascade through the subtree.
 - Built-in theme tokens (`--accent`, `--text`, `--muted`, `--surface`, `--border`, `--radius`, etc.) overrideable via `:root`.
 

@@ -48,7 +48,7 @@ impl<'a> Gen<'a> {
             "a" => vec!["std.link".into()],
             "code" => vec!["std.raw.where(block: false)".into()],
             "pre" => vec!["std.raw.where(block: true)".into()],
-            "table" | "th" | "td" => vec!["std.table".into()],
+            "table" | "thead" | "tbody" | "tfoot" | "tr" | "th" | "td" | "tr:even" | "tr:odd" => return,
             // `li` stylt die Einträge, nicht die ganze Liste (sonst wirkt `padding` auf
             // jeden Punkt doppelt bzw. auf den Listen-Block statt auf die Zeile).
             "li" => vec!["std.list.item".into(), "std.enum.item".into()],
@@ -76,53 +76,7 @@ impl<'a> Gen<'a> {
             if !styled.text.is_empty() {
                 self.w(&format!("#show {sel}: set std.text({})\n", args(&styled.text)));
             }
-            if elem == "table" || elem == "th" || elem == "td" {
-                // `th` stylt nur die Kopfzeile, `td` nur den Rumpf. Sonst überschreiben sich
-                // die `#set`-Regeln (`td` killt das `fill` von `th`) und `th`-`padding`/`border`
-                // träfe alle Zellen. Typst nimmt bei `inset` nur Längen/Dicts (kein `none`),
-                // bei `stroke`/`fill` dagegen `none`, bei `align` `auto`.
-                let zeilen = |v: &str, leer: &str| match elem.as_str() {
-                    "th" => format!("(x, y) => if y == 0 {{ {v} }} else {{ {leer} }}"),
-                    "td" => format!("(x, y) => if y > 0 {{ {v} }} else {{ {leer} }}"),
-                    _ => v.to_string(),
-                };
-                let mut t = vec![];
-                for (k, v) in &styled.block {
-                    match k.as_str() {
-                        "stroke" => t.push(("stroke".to_string(), zeilen(v, "none"))),
-                        "inset" => t.push(("inset".to_string(), zeilen(v, "(top: 0pt, right: 0pt, bottom: 0pt, left: 0pt)"))),
-                        "fill" => t.push(("fill".to_string(), zeilen(v, "none"))),
-                        _ => {}
-                    }
-                }
-                if let Some(a) = &styled.align {
-                    t.push(("align".into(), zeilen(&align_kw(a), "auto")));
-                }
-                if !t.is_empty() {
-                    self.w(&format!("#set std.table({})\n", args(&t)));
-                }
-                // `width`, `height` und `margin` brauchen einen Block um die Tabelle –
-                // Typsts `table` kennt sie nicht (und `margin` fiel bisher weg).
-                let mut tbl = vec![];
-                if let Some(w) = &styled.width {
-                    tbl.push(("width".to_string(), w.clone()));
-                }
-                if let Some(h) = &styled.height {
-                    tbl.push(("height".to_string(), h.clone()));
-                }
-                if let Some([top, _, bottom, _]) = &styled.margin {
-                    if styled.margin_set[0] {
-                        tbl.push(("above".into(), top.clone()));
-                    }
-                    if styled.margin_set[2] {
-                        tbl.push(("below".into(), bottom.clone()));
-                    }
-                }
-                if !tbl.is_empty() {
-                    self.w(&format!("#show std.table: it => std.block({}, it)\n", args(&tbl)));
-                }
-                continue;
-            }
+
             if elem == "p" {
                 let mut par = styled.par.clone();
                 let mut p_block: Vec<(String, String)> = styled.block.clone();
@@ -393,6 +347,303 @@ impl<'a> Gen<'a> {
         }
         DynClass { expr, rules, elements }
     }
+
+    /// Alle Tabellenregeln (`table`, `thead`/`th`, `tbody`/`tr`/`td`, `tr:even`, `tr:odd`)
+    /// eines Scopes gesammelt auswerten und in EINEM kombinierten `#set std.table(...)`
+    /// ausgeben, damit sich `th` und `td` in Typst nicht gegenseitig überschreiben.
+    /// Gibt zusätzlich `(__pp_table_cols, __pp_table_repeat)` zurück, falls gesetzt.
+    pub(super) fn emit_table_rules(
+        &mut self,
+        rules: &[(std::rc::Rc<PprFile>, Rule)],
+        class_scope: Option<&str>,
+        emit_let_vars: bool,
+    ) -> (Option<String>, Option<bool>) {
+        let mut tbl_decls: Vec<(std::rc::Rc<PprFile>, Vec<css::Decl>, usize)> = vec![];
+        let mut th_decls: Vec<(std::rc::Rc<PprFile>, Vec<css::Decl>, usize)> = vec![];
+        let mut td_decls: Vec<(std::rc::Rc<PprFile>, Vec<css::Decl>, usize)> = vec![];
+        let mut even_decls: Vec<(std::rc::Rc<PprFile>, Vec<css::Decl>, usize)> = vec![];
+        let mut odd_decls: Vec<(std::rc::Rc<PprFile>, Vec<css::Decl>, usize)> = vec![];
+
+        for (file, r) in rules {
+            let elem = match (&r.selector, class_scope) {
+                (Selector::Element(e), None) => e.as_str(),
+                (Selector::ClassElement(c, e), Some(scope)) if c == scope => e.as_str(),
+                _ => continue,
+            };
+            match elem {
+                "table" => tbl_decls.push((file.clone(), r.decls.clone(), r.line)),
+                "th" | "thead" => th_decls.push((file.clone(), r.decls.clone(), r.line)),
+                "td" | "tbody" | "tr" | "tfoot" => td_decls.push((file.clone(), r.decls.clone(), r.line)),
+                "tr:even" => even_decls.push((file.clone(), r.decls.clone(), r.line)),
+                "tr:odd" => odd_decls.push((file.clone(), r.decls.clone(), r.line)),
+                _ => {}
+            }
+        }
+        if tbl_decls.is_empty() && th_decls.is_empty() && td_decls.is_empty() && even_decls.is_empty() && odd_decls.is_empty() {
+            return (None, None);
+        }
+
+        let mut merge_group = |items: &[(std::rc::Rc<PprFile>, Vec<css::Decl>, usize)]| -> Option<Styled> {
+            if items.is_empty() {
+                return None;
+            }
+            let mut merged = Styled::default();
+            for (file, decls, line) in items {
+                self.mark(file, *line);
+                if let Some(st) = self.compute(file, decls) {
+                    merge_table_styled(&mut merged, &st);
+                }
+            }
+            Some(merged)
+        };
+
+        let tbl_s = merge_group(&tbl_decls);
+        let th_s = merge_group(&th_decls);
+        let td_s = merge_group(&td_decls);
+        let even_s = merge_group(&even_decls);
+        let odd_s = merge_group(&odd_decls);
+
+        let block_val = |s: Option<&Styled>, key: &str| -> Option<String> {
+            s.and_then(|st| st.block.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.clone()))
+        };
+
+        let mut set_args: Vec<(String, String)> = vec![];
+
+        // 1. stroke (Rahmen)
+        let tbl_st = block_val(tbl_s.as_ref(), "stroke");
+        let th_st = block_val(th_s.as_ref(), "stroke");
+        let td_st = block_val(td_s.as_ref(), "stroke");
+        if th_st.is_some() || td_st.is_some() {
+            if th_st.is_none() && tbl_st.is_none() {
+                let yn = td_st.unwrap();
+                set_args.push(("stroke".into(), format!("(x, y) => if y > 0 {{ {yn} }} else {{ none }}")));
+            } else {
+                let y0 = th_st.or_else(|| tbl_st.clone()).unwrap_or_else(|| "none".into());
+                let yn = td_st.or(tbl_st).unwrap_or_else(|| "none".into());
+                set_args.push(("stroke".into(), format!("(x, y) => if y == 0 {{ {y0} }} else {{ {yn} }}")));
+            }
+        } else if let Some(st) = tbl_st {
+            set_args.push(("stroke".into(), st));
+        }
+
+        // 2. inset (Innenabstand)
+        let tbl_in = block_val(tbl_s.as_ref(), "inset");
+        let th_in = block_val(th_s.as_ref(), "inset");
+        let td_in = block_val(td_s.as_ref(), "inset");
+        if th_in.is_some() || td_in.is_some() {
+            let fallback = tbl_in.unwrap_or_else(|| "5pt".into());
+            if th_in.is_none() {
+                let yn = td_in.unwrap();
+                set_args.push(("inset".into(), format!("(x, y) => if y > 0 {{ {yn} }} else {{ {fallback} }}")));
+            } else {
+                let y0 = th_in.unwrap();
+                let yn = td_in.unwrap_or(fallback);
+                set_args.push(("inset".into(), format!("(x, y) => if y == 0 {{ {y0} }} else {{ {yn} }}")));
+            }
+        } else if let Some(ins) = tbl_in {
+            set_args.push(("inset".into(), ins));
+        }
+
+        // 3. fill (Hintergrund inkl. Zebra-Streifen)
+        let tbl_fl = block_val(tbl_s.as_ref(), "fill");
+        let th_fl = block_val(th_s.as_ref(), "fill");
+        let td_fl = block_val(td_s.as_ref(), "fill");
+        let even_fl = block_val(even_s.as_ref(), "fill");
+        let odd_fl = block_val(odd_s.as_ref(), "fill");
+        if even_fl.is_some() || odd_fl.is_some() {
+            let y0 = th_fl.or_else(|| tbl_fl.clone()).unwrap_or_else(|| "none".into());
+            let body_default = td_fl.or(tbl_fl).unwrap_or_else(|| "none".into());
+            let ev = even_fl.unwrap_or_else(|| body_default.clone());
+            let od = odd_fl.unwrap_or(body_default);
+            set_args.push((
+                "fill".into(),
+                format!("(x, y) => if y == 0 {{ {y0} }} else if std.calc.rem(y, 2) == 0 {{ {ev} }} else {{ {od} }}"),
+            ));
+        } else if th_fl.is_some() || td_fl.is_some() {
+            if th_fl.is_none() && tbl_fl.is_none() {
+                let yn = td_fl.unwrap();
+                set_args.push(("fill".into(), format!("(x, y) => if y > 0 {{ {yn} }} else {{ none }}")));
+            } else {
+                let y0 = th_fl.or_else(|| tbl_fl.clone()).unwrap_or_else(|| "none".into());
+                let yn = td_fl.or(tbl_fl).unwrap_or_else(|| "none".into());
+                set_args.push(("fill".into(), format!("(x, y) => if y == 0 {{ {y0} }} else {{ {yn} }}")));
+            }
+        } else if let Some(fl) = tbl_fl {
+            set_args.push(("fill".into(), fl));
+        }
+
+        // 4. align (Spalten-Ausrichtung oder th/td/table text-align)
+        let col_al = tbl_s.as_ref().and_then(|s| s.column_align.clone());
+        let tbl_al = tbl_s.as_ref().and_then(|s| s.align.as_deref()).map(align_kw);
+        let th_al = th_s.as_ref().and_then(|s| s.align.as_deref()).map(align_kw);
+        let td_al = td_s.as_ref().and_then(|s| s.align.as_deref()).map(align_kw);
+        if let Some(cols_al) = col_al {
+            if let Some(y0) = th_al {
+                set_args.push(("align".into(), format!("(x, y) => if y == 0 {{ {y0} }} else {{ {cols_al}.at(x, default: auto) }}")));
+            } else {
+                set_args.push(("align".into(), cols_al));
+            }
+        } else if th_al.is_some() || td_al.is_some() {
+            if th_al.is_none() && tbl_al.is_none() {
+                let yn = td_al.unwrap();
+                set_args.push(("align".into(), format!("(x, y) => if y > 0 {{ {yn} }} else {{ auto }}")));
+            } else {
+                let y0 = th_al.or_else(|| tbl_al.clone()).unwrap_or_else(|| "auto".into());
+                let yn = td_al.or(tbl_al).unwrap_or_else(|| "auto".into());
+                set_args.push(("align".into(), format!("(x, y) => if y == 0 {{ {y0} }} else {{ {yn} }}")));
+            }
+        } else if let Some(al) = tbl_al {
+            set_args.push(("align".into(), al));
+        }
+
+        if !set_args.is_empty() {
+            self.w(&format!("#set std.table({})\n", args(&set_args)));
+        }
+
+        // 5. Text-Stile zielgenau für table, th (y == 0) und td (y > 0)
+        if let Some(st) = &tbl_s {
+            if !st.text.is_empty() {
+                self.w(&format!("#show std.table: set std.text({})\n", args(&st.text)));
+            }
+        }
+        if let Some(st) = &th_s {
+            if !st.text.is_empty() {
+                self.w(&format!("#show std.table.cell.where(y: 0): set std.text({})\n", args(&st.text)));
+            }
+        }
+        if let Some(st) = &td_s {
+            if !st.text.is_empty() {
+                self.w(&format!(
+                    "#show std.table.cell: it => if it.y > 0 {{ set std.text({}); it }} else {{ it }}\n",
+                    args(&st.text)
+                ));
+            }
+        }
+
+        // 6. Spaltenbreiten & Header-Wiederholung für Markdown-Tabellen
+        let cols_var = tbl_s.as_ref().and_then(|s| s.grid_columns.clone());
+        let repeat_var = tbl_s.as_ref().and_then(|s| s.repeat_header);
+        if cols_var.is_some() {
+            self.has_table_cols = true;
+        }
+        if emit_let_vars {
+            if let Some(cols) = &cols_var {
+                self.w(&format!("#let __pp_table_cols = {cols}\n"));
+            }
+            if let Some(rep) = repeat_var {
+                self.w(&format!("#let __pp_table_repeat = {rep}\n"));
+            }
+        }
+
+        // 7. Tabellen-Wrapper (width, height, margin, break-inside: avoid)
+        if let Some(st) = &tbl_s {
+            let mut tbl = vec![];
+            if let Some(w) = &st.width {
+                tbl.push(("width".to_string(), w.clone()));
+            }
+            if let Some(h) = &st.height {
+                tbl.push(("height".to_string(), h.clone()));
+            }
+            if let Some([top, _, bottom, _]) = &st.margin {
+                if st.margin_set[0] {
+                    tbl.push(("above".into(), top.clone()));
+                }
+                if st.margin_set[2] {
+                    tbl.push(("below".into(), bottom.clone()));
+                }
+            }
+            if st.block.iter().any(|(k, v)| k == "breakable" && v == "false") {
+                tbl.push(("breakable".into(), "false".into()));
+            }
+            if !tbl.is_empty() {
+                self.w(&format!("#show std.table: it => std.block({}, it)\n", args(&tbl)));
+            }
+        }
+
+        (cols_var, repeat_var)
+    }
+
+    /// Spaltenbreiten & `repeat-header` aus `.klasse table`-Regeln eines Elements ermitteln
+    /// (für lexikalisches `#let __pp_table_cols` VOR dem Element-Körper).
+    pub(super) fn class_table_vars(&mut self, ctx: &Ctx, classes: &[String]) -> (Option<String>, Option<bool>) {
+        if classes.is_empty() {
+            return (None, None);
+        }
+        let fremde = self.scoped_class_elements(ctx);
+        let mut cols = None;
+        let mut repeat = None;
+        for cls in classes {
+            for (c, e, decls, path) in &fremde {
+                if c == cls && e == "table" {
+                    let file = self.file_for(path).unwrap_or_else(|| std::rc::Rc::new(pseudo_file(path)));
+                    if let Some(st) = self.compute(&file, decls) {
+                        if st.grid_columns.is_some() {
+                            cols = st.grid_columns;
+                        }
+                        if st.repeat_header.is_some() {
+                            repeat = st.repeat_header;
+                        }
+                    }
+                }
+            }
+            for r in &ctx.file.rules {
+                if let Selector::ClassElement(c, e) = &r.selector
+                    && c == cls
+                    && e == "table"
+                    && let Some(st) = self.compute(ctx.file, &r.decls)
+                {
+                    if st.grid_columns.is_some() {
+                        cols = st.grid_columns;
+                    }
+                    if st.repeat_header.is_some() {
+                        repeat = st.repeat_header;
+                    }
+                }
+            }
+        }
+        (cols, repeat)
+    }
+}
+
+/// Führt zwei `Styled`-Werte eines Tabellen-Selektors in Kaskaden-Reihenfolge zusammen.
+pub(super) fn merge_table_styled(dst: &mut Styled, src: &Styled) {
+    dst.text.extend(src.text.iter().cloned());
+    dst.par.extend(src.par.iter().cloned());
+    dst.block.extend(src.block.iter().cloned());
+    if src.align.is_some() {
+        dst.align = src.align.clone();
+    }
+    if src.width.is_some() {
+        dst.width = src.width.clone();
+    }
+    if src.height.is_some() {
+        dst.height = src.height.clone();
+    }
+    if src.grid_columns.is_some() {
+        dst.grid_columns = src.grid_columns.clone();
+    }
+    if src.column_align.is_some() {
+        dst.column_align = src.column_align.clone();
+    }
+    if src.repeat_header.is_some() {
+        dst.repeat_header = src.repeat_header;
+    }
+    if let Some(m) = &src.margin {
+        let dm = dst.margin.get_or_insert_with(|| ["0pt".into(), "0pt".into(), "0pt".into(), "0pt".into()]);
+        for i in 0..4 {
+            if src.margin_set[i] {
+                dm[i] = m[i].clone();
+                dst.margin_set[i] = true;
+            }
+        }
+    }
+    if src.center_block {
+        dst.center_block = true;
+    }
+    if src.right_block {
+        dst.right_block = true;
+    }
+    dst.wrappers.extend(src.wrappers.iter().cloned());
 }
 
 /// Box-Argumente eines Styles: `above`/`below` gelten nur für Blöcke, `clip` auch für

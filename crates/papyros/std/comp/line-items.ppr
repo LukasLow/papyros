@@ -10,62 +10,74 @@ props:
   currency: string = "EUR"
   lang: string?
 ---
-<typst>
-#let __is_en = std.lower(if lang != none { lang } else { __pp_lang }).starts-with("en")
-#let __rows = __pp_iter(items)
-#let __qty(p) = __pp_num(if "qty" in p { p.qty } else if "menge" in p { p.menge } else { 1 })
-#let __price(p) = __pp_num(if "price" in p { p.price } else if "preis" in p { p.preis } else { 0 })
-#let __unit(p) = if "unit" in p and p.unit != none { p.unit } else if "einheit" in p and p.einheit != none { p.einheit } else { "" }
-#let __desc(p) = if "text" in p and p.text != none { p.text } else if "description" in p and p.description != none { p.description } else if "beschreibung" in p and p.beschreibung != none { p.beschreibung } else if "name" in p and p.name != none { p.name } else if "title" in p and p.title != none { p.title } else { "" }
-// Kaufmännisch runden: genau ein halber Cent geht von der Null weg (half away from zero)
-#let __round_half(x) = if x < 0 { -std.calc.floor(-x + 0.5) } else { std.calc.floor(x + 0.5) }
-#let __cent(x) = __round_half(__pp_num(x) * 100) / 100
-#let __totals = __rows.map(p => __cent(__qty(p) * __price(p)))
-#let __net = __cent(__totals.fold(0.0, (s, t) => s + t))
-#let __tax = if small_business { 0.0 } else { __cent(__net * vat / 100.0) }
-#let __gross = __net + __tax
-// MwSt-Satz ohne überflüssige Nachkommastellen: 19 → "19", 8.1 → "8,1"
-#let __vat_digits(n) = if std.calc.abs(n - std.calc.round(n)) < 0.0001 { 0 } else if std.calc.abs(n * 10 - std.calc.round(n * 10)) < 0.0001 { 1 } else { 2 }
-#let __vat_txt = __pp_f_num(vat, __vat_digits(__pp_num(vat)))
+<style>
+.items { table-columns: auto 1fr auto auto auto; column-align: right left right right right; padding: 6pt; border: none; }
+.items th { border-bottom: 0.8pt solid black; }
+.items td { border-bottom: 0.3pt solid #d7d7d7; }
+.summary { table-columns: auto 34mm; column-align: right right; column-gap: 8mm; row-gap: 2mm; padding: 0; border: none; margin: 3mm 0 0 auto; }
+.small-biz { margin: 3mm 0 0 0; font-size: 8.5pt; color: var(--muted); }
+</style>
 
-#std.table(
-  columns: (auto, 1fr, auto, auto, auto),
-  align: (std.right, std.left, std.right, std.right, std.right),
-  stroke: (x, y) => if y == 0 { (bottom: 0.8pt + std.black) } else { (bottom: 0.3pt + std.luma(215)) },
-  inset: (x: 6pt, y: 6pt),
-  std.table.header(
-    std.strong("Pos."),
-    std.strong(if __is_en { "Description" } else { "Leistung" }),
-    std.strong(if __is_en { "Qty" } else { "Menge" }),
-    std.strong(if __is_en { "Unit price" } else { "Einzelpreis" }),
-    std.strong(if __is_en { "Total" } else { "Gesamt" }),
-  ),
-  ..__rows.enumerate().map(((i, p)) => (
-    std.str(i + 1),
-    __desc(p),
-    __pp_f_num(__qty(p)) + (if __unit(p) != "" { "\u{a0}" + __unit(p) } else { "" }),
-    __pp_f_currency(__price(p), currency),
-    __pp_f_currency(__totals.at(i), currency),
-  )).flatten(),
-)
-#std.v(3mm)
-#std.align(std.right, std.grid(
-  columns: (auto, 34mm),
-  column-gutter: 8mm,
-  row-gutter: 2mm,
-  align: (std.right, std.right),
-  if __is_en { "Subtotal" } else { "Zwischensumme (netto)" }, __pp_f_currency(__net, currency),
-  ..if small_business { () } else {
-    (if __is_en { "VAT " + __vat_txt + "\u{a0}%" } else { "zzgl. " + __vat_txt + "\u{a0}% MwSt." }, __pp_f_currency(__tax, currency))
-  },
-  std.strong(if __is_en { "Total" } else { "Gesamtbetrag" }), std.strong(__pp_f_currency(__gross, currency)),
-))
-#if small_business {
-  std.v(3mm)
-  std.text(size: 8.5pt, fill: __pp_color("muted", "#6b7280"), if __is_en {
-    "In accordance with § 19 UStG (German small business regulation) no VAT is charged."
-  } else {
-    "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."
-  })
-}
-</typst>
+{@let eff_lang = lang if lang != None else doc_lang}
+{@let is_en = eff_lang.lower().startswith("en")}
+{@let round_half = lambda x: -floor(-x + 0.5) if x < 0 else floor(x + 0.5)}
+{@let cent = lambda x: round_half(float(x) * 100) / 100}
+{@let qty_of = lambda p: float(p.get("qty") if "qty" in p else (p.get("menge") if "menge" in p else 1))}
+{@let price_of = lambda p: float(p.get("price") if "price" in p else (p.get("preis") if "preis" in p else 0))}
+{@let unit_of = lambda p: p.get("unit") or p.get("einheit") or ""}
+{@let desc_of = lambda p: p.get("text") or p.get("description") or p.get("beschreibung") or p.get("name") or p.get("title") or ""}
+{@let totals = [cent(qty_of(p) * price_of(p)) for p in items]}
+{@let net = cent(sum(totals))}
+{@let tax = 0.0 if small_business else cent(net * vat / 100.0)}
+{@let gross = net + tax}
+{@let vat_digits = 0 if abs(float(vat) - round(float(vat))) < 0.0001 else (1 if abs(float(vat) * 10 - round(float(vat) * 10)) < 0.0001 else 2)}
+{@let vat_txt = vat | num(vat_digits, lang=eff_lang)}
+
+<table class="items">
+  <thead>
+    <tr>
+      <th>Pos.</th>
+      <th>{"Description" if is_en else "Leistung"}</th>
+      <th>{"Qty" if is_en else "Menge"}</th>
+      <th>{"Unit price" if is_en else "Einzelpreis"}</th>
+      <th>{"Total" if is_en else "Gesamt"}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {#each items as p, i}
+    {@let q = qty_of(p)}
+    {@let u = unit_of(p)}
+    {@let q_txt = q | num(lang=eff_lang)}
+    <tr>
+      <td>{i + 1}</td>
+      <td>{desc_of(p)}</td>
+      <td>{f"{q_txt} {u}" if u != "" else q_txt}</td>
+      <td>{price_of(p) | currency(currency, lang=eff_lang)}</td>
+      <td>{totals[i] | currency(currency, lang=eff_lang)}</td>
+    </tr>
+    {/each}
+  </tbody>
+</table>
+
+<table class="summary">
+  <tbody>
+    <tr>
+      <td>{"Subtotal" if is_en else "Zwischensumme (netto)"}</td>
+      <td>{net | currency(currency, lang=eff_lang)}</td>
+    </tr>
+    {#if not small_business}
+    <tr>
+      <td>{f"VAT {vat_txt} %" if is_en else f"zzgl. {vat_txt} % MwSt."}</td>
+      <td>{tax | currency(currency, lang=eff_lang)}</td>
+    </tr>
+    {/if}
+    <tr>
+      <td>**{"Total" if is_en else "Gesamtbetrag"}**</td>
+      <td>**{gross | currency(currency, lang=eff_lang)}**</td>
+    </tr>
+  </tbody>
+</table>
+
+{#if small_business}
+<comp class="small-biz">{"In accordance with § 19 UStG (German small business regulation) no VAT is charged." if is_en else "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."}</comp>
+{/if}

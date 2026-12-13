@@ -53,7 +53,7 @@
 
 ## Standardbibliothek & Sprachlücken (`<typst>`-Abbau)
 
-- [~] **(in progress)** **Tabellen-Styling nativ in Papyros**: Spaltenbreiten, Ausrichtung, Rahmen und wiederholte Tabellenköpfe bei Seitenumbruch nativ unterstützen, damit Komponenten wie `std/comp/line-items.ppr` und Reports ohne `<typst>` oder CSS-Grid-Workarounds auskommen. *(Basis-Review)*
+- [x] **(erledigt)** **Tabellen-Styling nativ in Papyros**: Spaltenbreiten, Ausrichtung, Rahmen und wiederholte Tabellenköpfe bei Seitenumbruch nativ unterstützen, damit Komponenten wie `std/comp/line-items.ppr` und Reports ohne `<typst>` oder CSS-Grid-Workarounds auskommen. *(Basis-Review)*
 - [x] **(erledigt)** **Seiten-Header/-Footer & Seitenkoordinaten pro Seitentyp**: Erste Seite vs. Folgeseiten sowie seitenrandbezogene Positionierung (Falzmarken, DIN-5008-Briefkopf/Anschriftfeld) nativ abbilden, um `<typst>` und Interna (`__pp_slot`, `__c_FoldMarks`) in `din5008-a/b`, `report`, `thesis` und Falzbögen abzubauen. *(Basis-Review)*
 - [~] **(in progress)** **DACH-Geschäftsdokument- & Compliance-Features**: PDF-Optionen für PDF/A & Tagged PDF (PDF/UA), EPC-QR-Code (GiroCode) sowie Perspektive ZUGFeRD/XRechnung (PDF/A-3 XML-Anhang) für `din5008-invoice`. *(Basis-Review)*
 - [x] **(erledigt)** **`<page-number format="…"/>` wirksam machen (`std/comp/page-number.ppr:7-10`)**: Typst-Scoping beheben, damit `#set std.page(numbering: format)` tatsächlich auf Folgeseiten wirkt statt im leeren Komponenten-Block verpufft. *(Runde 1)*

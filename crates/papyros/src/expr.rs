@@ -450,7 +450,8 @@ impl Parser {
             };
             // Sprachabhängige Filter bekommen `lang:` mit; die übrigen ignorieren den
             // benannten Rest (`..a`) einfach.
-            let lang = if self.lang.is_empty() { String::new() } else { format!(", lang: {}", quote(&self.lang)) };
+            let has_explicit_lang = args.iter().any(|a| a.starts_with("lang:"));
+            let lang = if self.lang.is_empty() || has_explicit_lang { String::new() } else { format!(", lang: {}", quote(&self.lang)) };
             value = if args.is_empty() {
                 format!("__pp_f_{name}({value}{lang})")
             } else {

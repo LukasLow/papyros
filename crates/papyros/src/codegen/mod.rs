@@ -34,7 +34,7 @@ use util::dedupe;
 
 const PRELUDE: &str = include_str!("../prelude.typ");
 
-pub const BUILTIN_ELEMENTS: &[&str] = &["comp", "slot", "br", "hr", "Include", "Header", "Footer", "Background", "Foreground"];
+pub const BUILTIN_ELEMENTS: &[&str] = &["comp", "slot", "br", "hr", "Include", "Header", "Footer", "Background", "Foreground", "table", "thead", "tbody", "tfoot", "tr", "th", "td"];
 
 /// Marke in `Gen::marks` für die Stelle der automatischen Bibliografie. Sie steht
 /// nie im erzeugten Code; Marks wandern durch Captures und Hoisting mit, deshalb
@@ -94,6 +94,7 @@ struct Gen<'a> {
     theme_vars: css::Vars,
     used_cite: bool,
     used_bibliography: bool,
+    has_table_cols: bool,
     /// Gerade gerenderte `<Include>`-Dateien (Zyklusschutz, Pfadkette).
     inc_stack: Vec<String>,
     /// Gerade expandierte Fußnoten als (Datei, `[^id]`) – Zyklusschutz.
@@ -176,6 +177,7 @@ pub fn generate(input: Input) -> Result<Generated, Vec<Diagnostic>> {
         theme_vars: css::default_vars(),
         used_cite: false,
         used_bibliography: false,
+        has_table_cols: false,
         inc_stack: vec![],
         fn_stack: vec![],
         security: input.security,

@@ -286,6 +286,9 @@
   } else { it }
 }
 #let lang = __pp_lang
+#let doc_lang = __pp_lang
+#let __pp_table_cols = none
+#let __pp_table_repeat = true
 // Laufzeit-Seitenränder für `position: fixed`: liest `std.page.margin` im `context`
 // und löst `auto`, relative Längen sowie `inside`/`outside` (gespiegelte Ränder) auf.
 #let __pp_resolve_len(v, basis) = {

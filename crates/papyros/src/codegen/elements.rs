@@ -45,6 +45,10 @@ impl<'a> Gen<'a> {
             "hr" => self.hr(ctx, el, pre),
             "include" => self.include(ctx, el),
             "header" | "footer" | "background" | "foreground" => self.page_slot(ctx, el, pre, &lower),
+            "table" => self.html_table(ctx, el, pre),
+            "thead" | "tbody" | "tfoot" | "tr" | "th" | "td" => {
+                self.err(ctx.file, el.line, format!("<{}> is only allowed inside <table>", el.name));
+            }
             _ => {
                 let key = norm_key(&el.name);
                 let Some(comp) = self.comps.get(&key).copied() else {
@@ -174,11 +178,14 @@ impl<'a> Gen<'a> {
             if let Some(n) = &file.front.numbering {
                 self.w(&format!("#set std.heading(numbering: {});\n", quote(n)));
             }
+            let mut scoped_rules = vec![];
             for r in &file.rules {
                 if !matches!(r.selector, Selector::Page(_)) {
                     self.element_rule(&file, r, None);
+                    scoped_rules.push((file.clone(), r.clone()));
                 }
             }
+            self.emit_table_rules(&scoped_rules, None, true);
             // `@page` aus einer Include-Datei: Set-Regeln erreichen von einem `#[…]`-
             // Block aus keine Seite – deshalb auf die umgebende Ebene heben (wie
             // Kopf-/Fußzeilen). Sie gelten dann für das ganze Dokument.
