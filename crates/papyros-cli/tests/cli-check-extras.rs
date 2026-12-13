@@ -395,3 +395,42 @@ fn strict_gilt_auch_fuer_check() {
     assert!(fehler.contains("warning"), "warning must still be printed: {fehler}");
     assert!(fehler.contains("--strict"), "die Meldung erklärt den Exit-Code: {fehler}");
 }
+
+#[test]
+fn pdf_standard_tagged_und_attach_flags_funktionieren() {
+    let w = wurzel("pdf-a3-attach");
+    let p = projekt(
+        &w,
+        "archiv",
+        "title: Archivbeleg\nlang: de\ndate: 2026-12-13\n",
+        "# Archiv\n\nInhalt für PDF/A-3b.",
+    );
+    let att = w.join("beilage.csv");
+    std::fs::write(&att, "a,b\n1,2\n").expect("csv schreiben");
+
+    let out_pdf = w.join("archiv.pdf");
+    let out = lauf(&[
+        "build",
+        p.to_str().unwrap(),
+        "-o",
+        out_pdf.to_str().unwrap(),
+        "--pdf-standard",
+        "a-3b,ua-1",
+        "--attach",
+        att.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "PDF/A-3b + PDF/UA-1 + --attach muss bauen: {}", stderr(&out));
+    let bytes = std::fs::read(&out_pdf).expect("PDF lesen");
+    let raw = String::from_utf8_lossy(&bytes);
+    assert!(raw.contains("beilage.csv"), "Anhang beilage.csv im PDF erwartet");
+    assert!(raw.contains("pdfaid:part>3</pdfaid:part>") || raw.contains("pdfaid:part=\"3\""), "PDF/A-3 XMP erwartet");
+    assert!(raw.contains("pdfuaid:part>1</pdfuaid:part>") || raw.contains("pdfuaid:part=\"1\""), "PDF/UA-1 XMP erwartet");
+
+    // --no-tagged entfernt den Strukturbaum
+    let out_untagged = w.join("untagged.pdf");
+    let out2 = lauf(&["build", p.to_str().unwrap(), "-o", out_untagged.to_str().unwrap(), "--no-tagged"]);
+    assert!(out2.status.success(), "--no-tagged muss bauen: {}", stderr(&out2));
+    let bytes2 = std::fs::read(&out_untagged).unwrap();
+    let raw2 = String::from_utf8_lossy(&bytes2);
+    assert!(!raw2.contains("/StructTreeRoot"), "--no-tagged darf kein /StructTreeRoot schreiben");
+}

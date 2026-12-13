@@ -1,0 +1,50 @@
+---
+# Drucktaugliche 2D-Matrixcode-Komponente (Vektor-SVG).
+# Unterstützt DataMatrix ECC 200, GS1-DataMatrix, Aztec Code und PDF417.
+props:
+  value: string
+  format: string = "datamatrix"
+  size: length = 24mm
+  width: length?
+  height: length?
+  color: string = "#000000"
+  background: string = "#ffffff"
+  quiet_zone: number = 2
+  ecc: number?
+  cols: number?
+  row_height: number = 3
+  gs1: bool = false
+  frame: string = "none"
+  label: string?
+---
+{@let box_w = width if width != None else size}
+<style>
+.wrap { display: block; width: {box_w}; margin: 0; break-inside: avoid; }
+.wrap-card { display: block; width: {box_w + 5mm}; padding: 2.5mm; background: var(--surface); border: 0.4pt solid var(--border); border-radius: var(--radius); margin: 0; break-inside: avoid; }
+.wrap-badge { display: block; width: {box_w + 5mm}; padding: 2.5mm; background: #ffffff; border: 0.6pt solid var(--accent); border-radius: var(--radius); margin: 0; break-inside: avoid; }
+.mc-label { font-size: 7.5pt; color: var(--muted); text-align: center; margin: 1.5mm 0 0 0; }
+.mc-label-badge { font-size: 7.8pt; font-weight: bold; color: var(--accent); text-align: center; margin: 1.5mm 0 0 0; }
+</style>
+
+{@let src = matrix_url({
+  "value": value,
+  "format": format,
+  "color": color,
+  "background": background,
+  "quiet_zone": quiet_zone,
+  "ecc": ecc,
+  "cols": cols,
+  "row_height": row_height,
+  "gs1": gs1,
+})}
+
+<comp class={"wrap-card" if frame == "card" else ("wrap-badge" if frame == "badge" else "wrap")}>
+  {#if height != None}
+  <svg src={src} width={box_w} height={height} alt={label if label != None and label != "" else "Matrixcode"}/>
+  {:else}
+  <svg src={src} width={box_w} alt={label if label != None and label != "" else "Matrixcode"}/>
+  {/if}
+  {#if label != None and label != ""}
+  <comp class={"mc-label-badge" if frame == "badge" else "mc-label"}>{label}</comp>
+  {/if}
+</comp>

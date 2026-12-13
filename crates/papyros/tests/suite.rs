@@ -61,6 +61,12 @@ mod value_parsers;
 mod vscode_grammar;
 #[path = "zip_limits.rs"]
 mod zip_limits;
+#[path = "zugferd_attach.rs"]
+mod zugferd_attach;
+#[path = "codes_barcode_matrix.rs"]
+mod codes_barcode_matrix;
+#[path = "pdf_standards.rs"]
+mod pdf_standards;
 #[path = "qr_codes.rs"]
 mod qr_codes;
 #[path = "security.rs"]

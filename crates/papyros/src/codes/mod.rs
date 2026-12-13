@@ -1,18 +1,26 @@
 //! Native vector code generators (QR-Code; extensible to Barcode & Matrixcode)
 //! served dynamically through `MemoryWorld::file()` under `/__pp_code/<kind>/<hex>.svg`.
 
+pub mod barcode;
+pub mod matrix;
 pub mod payloads;
+mod pdf417_table;
 pub mod qr;
+pub mod zugferd;
 
 use crate::Json;
 use crate::value::named_color;
 
-/// Dispatch `/__pp_code/<subpath>` virtual SVG asset requests.
+/// Dispatch `/__pp_code/<subpath>` virtual SVG/text/XML asset requests.
 pub fn render_virtual_code(subpath: &str) -> Result<Vec<u8>, String> {
     let Some((kind, file)) = subpath.split_once('/') else {
         return Err(format!("invalid code asset path `{subpath}`"));
     };
-    let hex = file.strip_suffix(".svg").unwrap_or(file);
+    let hex = file
+        .strip_suffix(".svg")
+        .or_else(|| file.strip_suffix(".txt"))
+        .or_else(|| file.strip_suffix(".xml"))
+        .unwrap_or(file);
     let raw = decode_hex(hex)?;
     let json_str = std::str::from_utf8(&raw).map_err(|_| "invalid UTF-8 in code parameters".to_string())?;
     let val = akku::json::parse(json_str).map_err(|e| format!("invalid code JSON parameters: {e}"))?;
@@ -20,8 +28,94 @@ pub fn render_virtual_code(subpath: &str) -> Result<Vec<u8>, String> {
 
     match kind {
         "qr" => render_qr_from_json(obj).map(String::into_bytes),
+        "barcode" => render_barcode_from_json(obj).map(String::into_bytes),
+        "barcode-hri" => render_barcode_hri_from_json(obj).map(String::into_bytes),
+        "matrix" => render_matrix_from_json(obj).map(String::into_bytes),
+        "zugferd" => zugferd::render_xml_from_json(obj).map(String::into_bytes),
         other => Err(format!("unknown code generator `{other}`")),
     }
+}
+
+fn render_matrix_from_json(obj: &akku::json::Object) -> Result<String, String> {
+    let value = obj
+        .get("value")
+        .and_then(Json::as_str)
+        .ok_or_else(|| "matrix code requires `value`".to_string())?;
+    let format = match obj.get("format").and_then(Json::as_str).filter(|s| !s.is_empty()) {
+        Some(f) => matrix::MatrixFormat::parse(f)?,
+        None => matrix::MatrixFormat::DataMatrix,
+    };
+    let color = match obj.get("color").and_then(Json::as_str) {
+        Some(c) if !c.is_empty() => validate_svg_color(c, false)?,
+        _ => "#000000".into(),
+    };
+    let background = match obj.get("background").and_then(Json::as_str) {
+        Some(c) if !c.is_empty() => validate_svg_color(c, true)?,
+        _ => "#ffffff".into(),
+    };
+    let quiet_zone = json_num(obj.get("quiet_zone")).map(|n| n.clamp(0.0, 16.0) as usize).unwrap_or(2);
+    let ecc = json_num(obj.get("ecc")).map(|n| n.max(0.0) as usize);
+    let cols = json_num(obj.get("cols")).map(|n| n.max(1.0) as usize);
+    let row_height = json_num(obj.get("row_height")).unwrap_or(3.0);
+    let gs1 = obj.get("gs1").and_then(Json::as_bool).unwrap_or(false);
+    let opts = matrix::MatrixOptions {
+        format,
+        color,
+        background,
+        quiet_zone,
+        ecc,
+        cols,
+        row_height,
+        gs1,
+    };
+    matrix::render_svg(value, &opts)
+}
+
+fn render_barcode_from_json(obj: &akku::json::Object) -> Result<String, String> {
+    let value = obj
+        .get("value")
+        .and_then(Json::as_str)
+        .ok_or_else(|| "barcode requires `value`".to_string())?;
+    let format = match obj.get("format").and_then(Json::as_str).filter(|s| !s.is_empty()) {
+        Some(f) => barcode::BarcodeFormat::parse(f)?,
+        None => barcode::BarcodeFormat::Code128,
+    };
+    let color = match obj.get("color").and_then(Json::as_str) {
+        Some(c) if !c.is_empty() => validate_svg_color(c, false)?,
+        _ => "#000000".into(),
+    };
+    let background = match obj.get("background").and_then(Json::as_str) {
+        Some(c) if !c.is_empty() => validate_svg_color(c, true)?,
+        _ => "#ffffff".into(),
+    };
+    let quiet_zone = json_num(obj.get("quiet_zone")).map(|n| n.clamp(0.0, 40.0) as usize).unwrap_or(10);
+    let bar_height = json_num(obj.get("bar_height")).unwrap_or(40.0);
+    let check_digit = obj.get("check_digit").and_then(Json::as_bool).unwrap_or(false);
+    let guard_drop = obj.get("guard_drop").and_then(Json::as_bool).unwrap_or(true);
+    let opts = barcode::BarcodeOptions {
+        format,
+        color,
+        background,
+        quiet_zone,
+        bar_height,
+        check_digit,
+        guard_drop,
+    };
+    barcode::render_svg(value, &opts)
+}
+
+fn render_barcode_hri_from_json(obj: &akku::json::Object) -> Result<String, String> {
+    let value = obj
+        .get("value")
+        .and_then(Json::as_str)
+        .ok_or_else(|| "barcode requires `value`".to_string())?;
+    let format = match obj.get("format").and_then(Json::as_str).filter(|s| !s.is_empty()) {
+        Some(f) => barcode::BarcodeFormat::parse(f)?,
+        None => barcode::BarcodeFormat::Code128,
+    };
+    let check_digit = obj.get("check_digit").and_then(Json::as_bool).unwrap_or(false);
+    let enc = barcode::encode(value, format, check_digit)?;
+    Ok(enc.hri)
 }
 
 fn render_qr_from_json(obj: &akku::json::Object) -> Result<String, String> {

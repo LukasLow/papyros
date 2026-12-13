@@ -46,6 +46,7 @@ const BUILTIN_TAGS: &[(&str, &str)] = &[
     ("typst", "Raw Typst escape hatch block"),
     ("svg", "Inline or external SVG vector graphic (`<svg src=\"icon.svg\"/>`)"),
     ("img", "Image element with static or dynamic `src` (`<img src={logo} width=\"20mm\" fit=\"contain\"/>`)"),
+    ("attach", "Embed a PDF file attachment (PDF/A-3 associated file / ZUGFeRD)"),
 ];
 
 const BUILTIN_EXPRS: &[(&str, &str)] = &[
@@ -505,6 +506,8 @@ fn frontmatter_completions(text: &str, line: usize, prefix: &str, ctx: &DocConte
             ("output", "Output filename template, e.g. `\"Invoice-{number}\"`"),
             ("numbering", "Heading/page numbering (`true` or `\"1.1\"`)"),
             ("citation-style", "Citation style (`apa`, `ieee`, `iso-690`, `chicago`, or `.csl` path)"),
+            ("pdf-standard", "PDF conformance standard(s), e.g. `a-2b`, `a-3b`, `ua-1`, or `[a-3b, ua-1]`"),
+            ("tagged", "Enable or disable Tagged PDF accessibility tree (`true` or `false`)"),
         ]
         .iter()
         .map(|(k, doc)| completion_item(k, 14, Some(doc), Some(&format!("{k}: "))))
@@ -578,7 +581,7 @@ fn tag_attr_completions(tag: &str, _attr_part: &str, ctx: &DocContext) -> Vec<Js
         }
     }
 
-    if tag.eq_ignore_ascii_case("Include") || tag.eq_ignore_ascii_case("svg") || tag.eq_ignore_ascii_case("img") {
+    if tag.eq_ignore_ascii_case("Include") || tag.eq_ignore_ascii_case("svg") || tag.eq_ignore_ascii_case("img") || tag.eq_ignore_ascii_case("attach") {
         items.push(completion_item("src", 5, Some("path"), None));
     }
     if tag.eq_ignore_ascii_case("Header")
@@ -588,6 +591,17 @@ fn tag_attr_completions(tag: &str, _attr_part: &str, ctx: &DocContext) -> Vec<Js
     {
         items.push(completion_item("page", 5, Some("first | rest | even | odd | left | right | all"), None));
         items.push(completion_item("skip-first", 5, Some("bool"), None));
+    }
+    if tag.eq_ignore_ascii_case("svg") {
+        items.push(completion_item("width", 5, Some("length"), None));
+        items.push(completion_item("height", 5, Some("length"), None));
+        items.push(completion_item("alt", 5, Some("string"), None));
+    }
+    if tag.eq_ignore_ascii_case("attach") {
+        items.push(completion_item("name", 5, Some("filename stored in PDF"), None));
+        items.push(completion_item("mime", 5, Some("MIME type (e.g. text/xml)"), None));
+        items.push(completion_item("relationship", 5, Some("source | data | alternative | supplement"), None));
+        items.push(completion_item("description", 5, Some("string"), None));
     }
     if tag.eq_ignore_ascii_case("img") {
         items.push(completion_item("width", 5, Some("length"), None));

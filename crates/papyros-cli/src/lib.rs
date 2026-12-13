@@ -298,6 +298,23 @@ pub fn build_project_with_security(
     strict: bool,
     security: SecurityPolicy,
 ) -> Result<Vec<(PathBuf, usize)>, Vec<Diagnostic>> {
+    build_project_with_options(path, project, data, emit_typst, format, out, strict, security, &[], None, &[])
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_project_with_options(
+    path: &Path,
+    project: &Project,
+    data: &DataSource,
+    emit_typst: bool,
+    format: &str,
+    out: Option<&str>,
+    strict: bool,
+    security: SecurityPolicy,
+    pdf_standards: &[papyros::PdfStandard],
+    tagged: Option<bool>,
+    attachments: &[papyros::Attachment],
+) -> Result<Vec<(PathBuf, usize)>, Vec<Diagnostic>> {
     let as_svg = match format.to_lowercase().as_str() {
         "pdf" => false,
         "svg" => true,
@@ -342,7 +359,14 @@ pub fn build_project_with_security(
     let mut all_errors = vec![];
     for (i, (d, idx)) in runs.iter().enumerate() {
         let name = &namen[i];
-        let opts = Options { data: *d, today: today(), security };
+        let opts = Options {
+            data: *d,
+            today: today(),
+            security,
+            pdf_standards: pdf_standards.to_vec(),
+            tagged,
+            attachments: attachments.to_vec(),
+        };
         let quelle = if as_svg {
             match prepared.render_svg(&opts) {
                 Ok(o) => {
@@ -409,15 +433,42 @@ pub fn check_all(project: &Project, data: &DataSource) -> (Vec<Diagnostic>, Vec<
 }
 
 pub fn check_all_with_security(project: &Project, data: &DataSource, security: SecurityPolicy) -> (Vec<Diagnostic>, Vec<Diagnostic>) {
+    check_all_with_options(project, data, security, &[], None)
+}
+
+pub fn check_all_with_options(
+    project: &Project,
+    data: &DataSource,
+    security: SecurityPolicy,
+    pdf_standards: &[papyros::PdfStandard],
+    tagged: Option<bool>,
+) -> (Vec<Diagnostic>, Vec<Diagnostic>) {
     let prepared = match project.prepare() {
         Ok(p) => p,
         Err(e) => return (e, vec![]),
     };
     let mut errors = vec![];
     let mut warnings = vec![];
+    let check_pdf_conformance = !pdf_standards.is_empty() || tagged.is_some();
     for (d, idx) in data.runs() {
-        match prepared.check(&Options { data: d, today: today(), security }) {
-            Ok(w) => warnings.extend(w),
+        let opts = Options {
+            data: d,
+            today: today(),
+            security,
+            pdf_standards: pdf_standards.to_vec(),
+            tagged,
+            ..Default::default()
+        };
+        match prepared.compile(&opts) {
+            Ok(doc) => {
+                warnings.extend(doc.warnings().iter().cloned());
+                if check_pdf_conformance {
+                    if let Err(mut e) = doc.to_pdf() {
+                        mit_datensatz(&mut e, idx);
+                        errors.append(&mut e);
+                    }
+                }
+            }
             Err(mut e) => {
                 mit_datensatz(&mut e, idx);
                 errors.append(&mut e);

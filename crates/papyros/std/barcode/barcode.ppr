@@ -1,0 +1,49 @@
+---
+# Drucktaugliche 1D-Barcode-Komponente (Vektor-SVG).
+# Unterstützt Code 128, EAN-13, EAN-8, Code 39, ITF (Interleaved 2 of 5), ISBN und ISSN
+# mit konfigurierbarer Breite/Höhe, Farben/Theme-Tokens, Prüfziffern und Klartextzeile (HRI).
+props:
+  value: string
+  format: string = "code128"
+  width: length = 50mm
+  height: length = 16mm
+  color: string = "#000000"
+  background: string = "#ffffff"
+  quiet_zone: number = 10
+  show_text: bool = true
+  text: string?
+  check_digit: bool = false
+  guard_drop: bool = true
+  frame: string = "none"
+  label: string?
+---
+<style>
+.wrap { display: block; width: {width}; margin: 0; break-inside: avoid; }
+.wrap-card { display: block; width: {width + 5mm}; padding: 2.5mm; background: var(--surface); border: 0.4pt solid var(--border); border-radius: var(--radius); margin: 0; break-inside: avoid; }
+.wrap-badge { display: block; width: {width + 5mm}; padding: 2.5mm; background: #ffffff; border: 0.6pt solid var(--accent); border-radius: var(--radius); margin: 0; break-inside: avoid; }
+.bc-hri { font-family: monospace; font-size: 8pt; letter-spacing: 0.08em; color: var(--text); text-align: center; margin: 1mm 0 0 0; }
+.bc-label { font-size: 7.5pt; color: var(--muted); text-align: center; margin: 1mm 0 0 0; }
+.bc-label-badge { font-size: 7.8pt; font-weight: bold; color: var(--accent); text-align: center; margin: 1mm 0 0 0; }
+</style>
+
+{@let params = {
+  "value": value,
+  "format": format,
+  "color": color,
+  "background": background,
+  "quiet_zone": quiet_zone,
+  "check_digit": check_digit,
+  "guard_drop": guard_drop,
+}}
+{@let src = barcode_url(params)}
+{@let hri = text if text != None else barcode_hri({"value": value, "format": format, "check_digit": check_digit})}
+
+<comp class={"wrap-card" if frame == "card" else ("wrap-badge" if frame == "badge" else "wrap")}>
+  <svg src={src} width={width} height={height} alt={label if label != None and label != "" else hri}/>
+  {#if show_text and hri != ""}
+  <comp class="bc-hri">{hri}</comp>
+  {/if}
+  {#if label != None and label != ""}
+  <comp class={"bc-label-badge" if frame == "badge" else "bc-label"}>{label}</comp>
+  {/if}
+</comp>

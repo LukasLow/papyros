@@ -15,8 +15,11 @@ props:
   vat: number = 19
   small_business: bool = false
   girocode: bool = false
-  sender: { name: string, street: string, city: string, email: string?, phone: string?, iban: string, bic: string?, bank: string?, tax_id: string? }
-  customer: { name: string, street: string, city: string, number: string? }
+  zugferd: any = false
+  buyer_reference: string?
+  currency: string = "EUR"
+  sender: { name: string, street: string, city: string, country: string?, contact: string?, email: string?, phone: string?, iban: string, bic: string?, bank: string?, tax_id: string? }
+  customer: { name: string, street: string, city: string, country: string?, email: string?, number: string? }
   items: [{ text: string, qty: number = 1, unit: string?, price: number }]
   intro: string = "Vielen Dank für Ihren Auftrag. Wie vereinbart berechnen wir:"
 ---
@@ -81,5 +84,28 @@ props:
 
   {#if has_slot()}
   <comp class="zusatz"><slot/></comp>
+  {/if}
+
+  {#if zugferd != False and zugferd != None and zugferd != ""}
+  <attach
+    src={zugferd_url({
+      "profile": "en16931" if zugferd == True else zugferd,
+      "number": number,
+      "date": date,
+      "service_date": service_date,
+      "due_days": due_days,
+      "vat": vat,
+      "small_business": small_business,
+      "currency": currency,
+      "buyer_reference": buyer_reference,
+      "sender": sender,
+      "customer": customer,
+      "items": items,
+    })}
+    name="factur-x.xml"
+    mime="text/xml"
+    relationship="alternative"
+    description="ZUGFeRD / Factur-X EN 16931 electronic invoice"
+  />
   {/if}
 </din5008-b>

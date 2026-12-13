@@ -34,7 +34,7 @@ use util::dedupe;
 
 const PRELUDE: &str = include_str!("../prelude.typ");
 
-pub const BUILTIN_ELEMENTS: &[&str] = &["comp", "slot", "br", "hr", "img", "Include", "Header", "Footer", "Background", "Foreground", "table", "thead", "tbody", "tfoot", "tr", "th", "td"];
+pub const BUILTIN_ELEMENTS: &[&str] = &["comp", "slot", "br", "hr", "img", "attach", "Include", "Header", "Footer", "Background", "Foreground", "table", "thead", "tbody", "tfoot", "tr", "th", "td"];
 
 /// Marke in `Gen::marks` für die Stelle der automatischen Bibliografie. Sie steht
 /// nie im erzeugten Code; Marks wandern durch Captures und Hoisting mit, deshalb

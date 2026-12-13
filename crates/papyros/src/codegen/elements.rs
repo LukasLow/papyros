@@ -44,6 +44,7 @@ impl<'a> Gen<'a> {
             "br" => self.w("#std.linebreak();"),
             "hr" => self.hr(ctx, el, pre),
             "img" => self.img_element(ctx, el, pre),
+            "attach" => self.attach_element(ctx, el),
             "include" => self.include(ctx, el),
             "header" | "footer" | "background" | "foreground" => self.page_slot(ctx, el, pre, &lower),
             "table" => self.html_table(ctx, el, pre),
@@ -300,6 +301,92 @@ impl<'a> Gen<'a> {
         }
         self.w("c
 };");
+    }
+
+    /// Natives `<attach src="..." | src={expr} name="..." mime="..." relationship="source|data|alternative|supplement" description="..."/>`.
+    /// Senkt auf Typsts `std.pdf.attach(...)` ab (PDF/A-3-Dateianhänge, ZUGFeRD/Factur-X, Beilagen).
+    fn attach_element(&mut self, ctx: &Ctx, el: &Element) {
+        let Some(src_attr) = el.attr("src") else {
+            self.err(ctx.file, el.line, "<attach/> requires src=\"...\" or src={expr}");
+            return;
+        };
+        let (src_code, is_dyn_src, static_src) = match &src_attr.value {
+            AttrValue::Str(s) => {
+                if !s.starts_with("/__pp_code/") {
+                    self.resolve_path(ctx.file, src_attr.line, s);
+                }
+                (format!("__pp_resolve({}, {})", quote(&ctx.file.dir), quote(s)), false, Some(s.as_str()))
+            }
+            AttrValue::Expr(e) => {
+                let code = self.expr(ctx.file, src_attr.line, e);
+                (format!("__pp_resolve({}, ({code}))", quote(&ctx.file.dir)), true, None)
+            }
+            AttrValue::Flag => {
+                self.err(ctx.file, src_attr.line, "<attach/> requires a `src` path");
+                return;
+            }
+        };
+
+        let name_code = match el.attr("name").map(|a| &a.value) {
+            Some(AttrValue::Str(s)) => Some(quote(s)),
+            Some(AttrValue::Expr(e)) => Some(format!("__pp_str(({}))", self.expr(ctx.file, el.line, e))),
+            _ => None,
+        };
+
+        let mut named_args = vec![];
+        if let Some(a) = el.attr("mime").or_else(|| el.attr("mime-type")).or_else(|| el.attr("mime_type")) {
+            let v = match &a.value {
+                AttrValue::Str(s) => quote(s),
+                AttrValue::Expr(e) => format!("__pp_str(({}))", self.expr(ctx.file, a.line, e)),
+                AttrValue::Flag => quote(""),
+            };
+            named_args.push(format!("mime-type: {v}"));
+        }
+        if let Some(a) = el.attr("relationship") {
+            match &a.value {
+                AttrValue::Str(s) => {
+                    let norm = s.trim().to_ascii_lowercase();
+                    if matches!(norm.as_str(), "source" | "data" | "alternative" | "supplement") {
+                        named_args.push(format!("relationship: {}", quote(&norm)));
+                    } else if !norm.is_empty() && norm != "unspecified" {
+                        self.err(
+                            ctx.file,
+                            a.line,
+                            format!("<attach relationship>: unknown value `{s}` (allowed: source, data, alternative, supplement)"),
+                        );
+                    }
+                }
+                AttrValue::Expr(e) => {
+                    named_args.push(format!("relationship: __pp_str(({}))", self.expr(ctx.file, a.line, e)));
+                }
+                AttrValue::Flag => {}
+            }
+        }
+        if let Some(a) = el.attr("description") {
+            let v = match &a.value {
+                AttrValue::Str(s) => quote(s),
+                AttrValue::Expr(e) => format!("__pp_str(({}))", self.expr(ctx.file, a.line, e)),
+                AttrValue::Flag => quote(""),
+            };
+            named_args.push(format!("description: {v}"));
+        } else if let Some(ref nc) = name_code {
+            named_args.push(format!("description: {nc}"));
+        } else if let Some(s) = static_src {
+            named_args.push(format!("description: {}", quote(s)));
+        }
+
+        let extra = if named_args.is_empty() { String::new() } else { format!(", {}", named_args.join(", ")) };
+        let call = match (name_code, is_dyn_src) {
+            (Some(nc), true) => format!(
+                "{{ let __pp_att_src = {src_code}; if __pp_att_src != none {{ std.pdf.attach({nc}, std.read(__pp_att_src, encoding: none){extra}) }} }}"
+            ),
+            (Some(nc), false) => format!("std.pdf.attach({nc}, std.read({src_code}, encoding: none){extra})"),
+            (None, true) => format!(
+                "{{ let __pp_att_src = {src_code}; if __pp_att_src != none {{ std.pdf.attach(__pp_att_src{extra}) }} }}"
+            ),
+            (None, false) => format!("std.pdf.attach({src_code}{extra})"),
+        };
+        self.w(&format!("#{call};"));
     }
 
     /// Natives `<img src="..." | src={expr} width=... height=... fit="contain|cover|stretch"/>`.

@@ -1,0 +1,24 @@
+---
+# DataMatrix ECC 200 (ISO/IEC 16022) für Post, Industrie, Pharma und Logistik.
+use: std/matrix/matrix-code
+props:
+  value: string
+  size: length = 22mm
+  color: string = "#000000"
+  background: string = "#ffffff"
+  quiet_zone: number = 2
+  gs1: bool = false
+  frame: string = "none"
+  label: string?
+---
+<matrix-code
+  value={value}
+  format="datamatrix"
+  size={size}
+  color={color}
+  background={background}
+  quiet_zone={quiet_zone}
+  gs1={gs1}
+  frame={frame}
+  label={label}
+/>

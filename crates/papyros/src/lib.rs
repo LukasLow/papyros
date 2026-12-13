@@ -36,7 +36,8 @@ pub use diag::{Diagnostic, Severity};
 pub use security::{SecurityPolicy, TypstPolicy};
 pub use world::{FontCatalog, FontInfo, font_infos};
 use typst::WorldExt;
-use typst::foundations::Bytes;
+use typst::foundations::{Bytes, NativeElement};
+use typst::introspection::Introspector;
 use typst_layout::PagedDocument;
 
 /// Ein papyros-Projekt: alle Dateien im Speicher.
@@ -48,7 +49,7 @@ pub struct Project {
 }
 
 /// Compilation options (input data, date, and security/resource policy).
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 pub struct Options<'a> {
     /// Input data for `+document.ppr` props. `None` = sample data from `data:` in frontmatter.
     pub data: Option<&'a Json>,
@@ -56,6 +57,170 @@ pub struct Options<'a> {
     pub today: Option<(i32, u8, u8)>,
     /// Security policy and resource limits (defaults to [`SecurityPolicy::permissive()`]).
     pub security: SecurityPolicy,
+    /// PDF conformance standards (e.g. `PdfStandard::A2b`, `PdfStandard::A3b`, `PdfStandard::Ua1`).
+    /// When empty, inherits `pdf-standard:` from document frontmatter (or defaults to PDF 1.7).
+    pub pdf_standards: Vec<PdfStandard>,
+    /// Explicitly enable or disable Tagged PDF (accessibility tree).
+    /// When `None`, inherits `tagged:` from frontmatter (default: `true`).
+    pub tagged: Option<bool>,
+    /// Additional files to embed into the output PDF (PDF/A-3 associated files / attachments).
+    pub attachments: Vec<Attachment>,
+}
+
+/// Relationship of an attached PDF file to the document (PDF/A-3 `AFRelationship`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AttachmentRelationship {
+    Source,
+    Data,
+    Alternative,
+    #[default]
+    Supplement,
+    Unspecified,
+}
+
+impl AttachmentRelationship {
+    pub fn as_typst_str(self) -> Option<&'static str> {
+        match self {
+            Self::Source => Some("source"),
+            Self::Data => Some("data"),
+            Self::Alternative => Some("alternative"),
+            Self::Supplement => Some("supplement"),
+            Self::Unspecified => None,
+        }
+    }
+}
+
+/// A file attached to the generated PDF (via `Options::with_attachment`).
+#[derive(Debug, Clone)]
+pub struct Attachment {
+    pub name: String,
+    pub data: Vec<u8>,
+    pub mime_type: Option<String>,
+    pub relationship: AttachmentRelationship,
+    pub description: Option<String>,
+}
+
+/// Generate a standalone UN/CEFACT CII XML string (ZUGFeRD 2.3 / Factur-X 1.07 / XRechnung 3.0)
+/// from an invoice JSON object (matching the `din5008-invoice` schema).
+pub fn zugferd_xml(invoice: &Json) -> Result<String, String> {
+    let obj = invoice
+        .as_object()
+        .ok_or_else(|| "ZUGFeRD invoice input must be a JSON object".to_string())?;
+    codes::zugferd::render_xml_from_json(obj)
+}
+
+/// Supported PDF versions, archival (PDF/A), and accessibility (PDF/UA) standards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PdfStandard {
+    V1_4,
+    V1_5,
+    V1_6,
+    V1_7,
+    V2_0,
+    A1b,
+    A1a,
+    A2b,
+    A2u,
+    A2a,
+    A3b,
+    A3u,
+    A3a,
+    A4,
+    A4f,
+    A4e,
+    Ua1,
+}
+
+impl PdfStandard {
+    /// Parse a PDF standard string (case-insensitive), e.g. `"a-2b"`, `"PDF/A-3b"`, `"ua-1"`, `"1.7"`.
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let norm = raw
+            .trim()
+            .to_ascii_lowercase()
+            .replace("pdf/", "")
+            .replace("pdf", "")
+            .replace(['_', ' '], "-");
+        let norm = norm.trim_start_matches('-');
+        match norm {
+            "1.4" | "v1.4" => Ok(Self::V1_4),
+            "1.5" | "v1.5" => Ok(Self::V1_5),
+            "1.6" | "v1.6" => Ok(Self::V1_6),
+            "1.7" | "v1.7" => Ok(Self::V1_7),
+            "2.0" | "v2.0" => Ok(Self::V2_0),
+            "a-1b" | "a1b" => Ok(Self::A1b),
+            "a-1a" | "a1a" => Ok(Self::A1a),
+            "a-2b" | "a2b" => Ok(Self::A2b),
+            "a-2u" | "a2u" => Ok(Self::A2u),
+            "a-2a" | "a2a" => Ok(Self::A2a),
+            "a-3b" | "a3b" => Ok(Self::A3b),
+            "a-3u" | "a3u" => Ok(Self::A3u),
+            "a-3a" | "a3a" => Ok(Self::A3a),
+            "a-4" | "a4" => Ok(Self::A4),
+            "a-4f" | "a4f" => Ok(Self::A4f),
+            "a-4e" | "a4e" => Ok(Self::A4e),
+            "ua-1" | "ua1" => Ok(Self::Ua1),
+            _ => Err(format!(
+                "unknown PDF standard `{raw}` (expected e.g. `1.7`, `a-2b`, `a-3b`, `a-3u`, `a-4`, `ua-1`)"
+            )),
+        }
+    }
+
+    pub fn is_pdf_a(self) -> bool {
+        matches!(
+            self,
+            Self::A1b | Self::A1a | Self::A2b | Self::A2u | Self::A2a | Self::A3b | Self::A3u | Self::A3a | Self::A4 | Self::A4f | Self::A4e
+        )
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::V1_4 => "1.4",
+            Self::V1_5 => "1.5",
+            Self::V1_6 => "1.6",
+            Self::V1_7 => "1.7",
+            Self::V2_0 => "2.0",
+            Self::A1b => "a-1b",
+            Self::A1a => "a-1a",
+            Self::A2b => "a-2b",
+            Self::A2u => "a-2u",
+            Self::A2a => "a-2a",
+            Self::A3b => "a-3b",
+            Self::A3u => "a-3u",
+            Self::A3a => "a-3a",
+            Self::A4 => "a-4",
+            Self::A4f => "a-4f",
+            Self::A4e => "a-4e",
+            Self::Ua1 => "ua-1",
+        }
+    }
+
+    fn to_typst(self) -> typst_pdf::PdfStandard {
+        match self {
+            Self::V1_4 => typst_pdf::PdfStandard::V_1_4,
+            Self::V1_5 => typst_pdf::PdfStandard::V_1_5,
+            Self::V1_6 => typst_pdf::PdfStandard::V_1_6,
+            Self::V1_7 => typst_pdf::PdfStandard::V_1_7,
+            Self::V2_0 => typst_pdf::PdfStandard::V_2_0,
+            Self::A1b => typst_pdf::PdfStandard::A_1b,
+            Self::A1a => typst_pdf::PdfStandard::A_1a,
+            Self::A2b => typst_pdf::PdfStandard::A_2b,
+            Self::A2u => typst_pdf::PdfStandard::A_2u,
+            Self::A2a => typst_pdf::PdfStandard::A_2a,
+            Self::A3b => typst_pdf::PdfStandard::A_3b,
+            Self::A3u => typst_pdf::PdfStandard::A_3u,
+            Self::A3a => typst_pdf::PdfStandard::A_3a,
+            Self::A4 => typst_pdf::PdfStandard::A_4,
+            Self::A4f => typst_pdf::PdfStandard::A_4f,
+            Self::A4e => typst_pdf::PdfStandard::A_4e,
+            Self::Ua1 => typst_pdf::PdfStandard::Ua_1,
+        }
+    }
+}
+
+impl std::fmt::Display for PdfStandard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 impl<'a> Options<'a> {
@@ -105,6 +270,26 @@ impl<'a> Options<'a> {
         self.security.max_pages = Some(max_pages);
         self
     }
+
+    pub fn with_pdf_standard(mut self, standard: PdfStandard) -> Self {
+        self.pdf_standards.push(standard);
+        self
+    }
+
+    pub fn with_pdf_standards(mut self, standards: impl IntoIterator<Item = PdfStandard>) -> Self {
+        self.pdf_standards.extend(standards);
+        self
+    }
+
+    pub fn with_tagged(mut self, tagged: bool) -> Self {
+        self.tagged = Some(tagged);
+        self
+    }
+
+    pub fn with_attachment(mut self, attachment: Attachment) -> Self {
+        self.attachments.push(attachment);
+        self
+    }
 }
 
 /// Ergebnis einer erfolgreichen Kompilierung.
@@ -134,6 +319,9 @@ pub struct CompiledDocument {
     warnings: Vec<Diagnostic>,
     /// Erzeugter Typst-Code – für `--emit-typst`, ohne ein zweites Codegen.
     source: String,
+    pdf_standards: Vec<PdfStandard>,
+    tagged: bool,
+    today: Option<(i32, u8, u8)>,
 }
 
 impl CompiledDocument {
@@ -152,10 +340,58 @@ impl CompiledDocument {
         &self.source
     }
 
-    /// PDF-Bytes aus dem bereits kompilierten Dokument.
+    /// PDF-Bytes aus dem bereits kompilierten Dokument (mit den konfigurierten PDF-Standards & Tagged-Einstellung).
     pub fn to_pdf(&self) -> Result<Vec<u8>, Vec<Diagnostic>> {
-        typst_pdf::pdf(&self.document, &typst_pdf::PdfOptions::default())
-            .map_err(|errors| errors.iter().map(|d| Diagnostic::error(d.message.to_string())).collect::<Vec<_>>())
+        self.to_pdf_with(&self.pdf_standards, self.tagged)
+    }
+
+    /// PDF-Bytes mit expliziten PDF-Standards und Tagged-PDF-Einstellung erzeugen.
+    pub fn to_pdf_with(&self, standards: &[PdfStandard], tagged: bool) -> Result<Vec<u8>, Vec<Diagnostic>> {
+        let std_list: Vec<typst_pdf::PdfStandard> = standards.iter().map(|s| s.to_typst()).collect();
+        let pdf_standards = if std_list.is_empty() {
+            typst_pdf::PdfStandards::default()
+        } else {
+            typst_pdf::PdfStandards::new(&std_list).map_err(|e| {
+                let mut d = Diagnostic::error(e.message().to_string());
+                for h in e.hints() {
+                    d = d.hint(h.to_string());
+                }
+                vec![d]
+            })?
+        };
+        let has_attach = !self
+            .document
+            .introspector()
+            .query(&typst::pdf::AttachElem::ELEM.select())
+            .is_empty();
+        let effective_ymd = self.today.or_else(|| {
+            if has_attach && standards.iter().any(|s| s.is_pdf_a()) {
+                Some((2026, 1, 1))
+            } else {
+                None
+            }
+        });
+        let timestamp = effective_ymd
+            .and_then(|(y, m, d)| typst::foundations::Datetime::from_ymd_hms(y, m, d, 0, 0, 0))
+            .map(typst_pdf::Timestamp::new_utc);
+        let pdf_opts = typst_pdf::PdfOptions {
+            standards: pdf_standards,
+            tagged,
+            timestamp,
+            ..typst_pdf::PdfOptions::default()
+        };
+        typst_pdf::pdf(&self.document, &pdf_opts).map_err(|errors| {
+            errors
+                .iter()
+                .map(|e| {
+                    let mut d = Diagnostic::error(e.message.to_string());
+                    for h in &e.hints {
+                        d = d.hint(h.v.to_string());
+                    }
+                    d
+                })
+                .collect::<Vec<_>>()
+        })
     }
 
     /// Ein SVG pro Seite.
@@ -528,8 +764,34 @@ impl<'a> Prepared<'a> {
     /// danach aus demselben Lauf ([`CompiledDocument`]).
     pub fn compile(&self, opts: &Options) -> Result<CompiledDocument, Vec<Diagnostic>> {
         let data = self.data_for(opts)?;
-        let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today, security: opts.security })?;
-        let world = world::MemoryWorld::new(generated.code.clone(), &self.files, &self.fonts, opts.today, opts.security.block_source_reads);
+        let mut generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today, security: opts.security })?;
+        // Append programmatic PDF attachments (`Options::attachments`)
+        let mut extra_attachments: Vec<Bytes> = Vec::with_capacity(opts.attachments.len());
+        for (idx, att) in opts.attachments.iter().enumerate() {
+            extra_attachments.push(Bytes::new(att.data.clone()));
+            let mut args = vec![];
+            if let Some(m) = &att.mime_type {
+                args.push(format!("mime-type: {}", expr::quote(m)));
+            }
+            if let Some(r) = att.relationship.as_typst_str() {
+                args.push(format!("relationship: {}", expr::quote(r)));
+            }
+            let desc = att.description.as_deref().unwrap_or(&att.name);
+            args.push(format!("description: {}", expr::quote(desc)));
+            generated.code.push_str(&format!(
+                "\n#std.pdf.attach({}, std.read(\"/__pp_attach/{idx}\", encoding: none), {});\n",
+                expr::quote(&att.name),
+                args.join(", ")
+            ));
+        }
+        let world = world::MemoryWorld::with_attachments(
+            generated.code.clone(),
+            &self.files,
+            &extra_attachments,
+            &self.fonts,
+            opts.today,
+            opts.security.block_source_reads,
+        );
         let warned = typst::compile::<PagedDocument>(&world);
         let mut warnings = generated.warnings.clone();
         warnings.extend(warned.warnings.iter().map(|d| map_diag(&world, &generated.marks, d, Severity::Warning)));
@@ -548,7 +810,35 @@ impl<'a> Prepared<'a> {
                 .hint("reduce document length or raise the `max_pages` limit"),
             ]);
         }
-        Ok(CompiledDocument { document, warnings, source: generated.code })
+        let mut pdf_standards = if !opts.pdf_standards.is_empty() {
+            opts.pdf_standards.clone()
+        } else {
+            self.unit.entry.front.pdf_standards.clone()
+        };
+        // Auto-enable PDF/A-3b if an e-invoice XML (ZUGFeRD / Factur-X / XRechnung) is attached
+        // and the caller did not specify another PDF/A standard.
+        let has_zugferd_attach = document
+            .introspector()
+            .query(&typst::pdf::AttachElem::ELEM.select())
+            .iter()
+            .any(|el| {
+                el.to_packed::<typst::pdf::AttachElem>().is_some_and(|a| {
+                    let p = a.path.derived.to_ascii_lowercase();
+                    p.ends_with("factur-x.xml") || p.ends_with("zugferd-invoice.xml") || p.ends_with("xrechnung.xml")
+                })
+            });
+        if has_zugferd_attach && !pdf_standards.iter().any(|s| s.is_pdf_a()) {
+            pdf_standards.push(PdfStandard::A3b);
+        }
+        let tagged = opts.tagged.or(self.unit.entry.front.tagged).unwrap_or(true);
+        Ok(CompiledDocument {
+            document,
+            warnings,
+            source: generated.code,
+            pdf_standards,
+            tagged,
+            today: opts.today,
+        })
     }
 }
 

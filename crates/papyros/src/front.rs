@@ -31,6 +31,10 @@ pub struct Front {
     pub citation_style: Option<String>,
     /// Dateiname für die Ausgabe (darf `{ausdruck}` enthalten bei Serien).
     pub output: Option<String>,
+    /// Gewünschte PDF-Konformitätsstandards (`pdf-standard: a-2b` oder `[a-3b, ua-1]`).
+    pub pdf_standards: Vec<crate::PdfStandard>,
+    /// Tagged PDF explizit ein-/ausschalten (`tagged: true | false`, Standard: `true`).
+    pub tagged: Option<bool>,
     /// Alle einfachen Kopf-Felder für `meta.…`.
     pub meta: Vec<(String, Json)>,
 }
@@ -228,6 +232,28 @@ pub fn parse(yaml: &str, base: usize, file: &str) -> Result<Front, Vec<Diagnosti
             }
             "citation-style" => front.citation_style = as_string(),
             "output" => front.output = as_string(),
+            "pdf-standard" | "pdf_standard" | "pdf-standards" | "pdf_standards" => {
+                let raw_list: Vec<String> = match v {
+                    Yaml::Sequence(items) => items.iter().filter_map(scalar_string).collect(),
+                    _ => as_string()
+                        .map(|s| s.split(',').map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).collect())
+                        .unwrap_or_default(),
+                };
+                for item in raw_list {
+                    match crate::PdfStandard::parse(&item) {
+                        Ok(std_val) => front.pdf_standards.push(std_val),
+                        Err(msg) => errors.push(
+                            Diagnostic::error(format!("`{key}:` {msg}"))
+                                .at(file, line)
+                                .hint("examples: `a-2b`, `a-3b`, `ua-1`, or `[a-3b, ua-1]`"),
+                        ),
+                    }
+                }
+            }
+            "tagged" => match v {
+                Yaml::Bool(b) => front.tagged = Some(*b),
+                _ => errors.push(Diagnostic::error("`tagged:` expects `true` or `false`").at(file, line)),
+            },
             "use" => match v {
                 Yaml::String(s) => front.uses.push((s.clone(), line)),
                 Yaml::Sequence(items) => {

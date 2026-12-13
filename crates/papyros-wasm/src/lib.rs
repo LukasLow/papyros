@@ -17,7 +17,7 @@
 //! ```
 
 use js_sys::{Array, Error as JsErrorObj, Map, Object, Reflect, Uint8Array};
-use papyros::{Diagnostic, FontCatalog, Json, Options, Project, SecurityPolicy, Severity, TypstPolicy};
+use papyros::{Diagnostic, FontCatalog, Json, Options, PdfStandard, Project, SecurityPolicy, Severity, TypstPolicy};
 use wasm_bindgen::prelude::*;
 
 /// Bytes passed from JavaScript; `None` for `null`/`undefined`.
@@ -268,12 +268,51 @@ fn parse_security_js(val: &JsValue) -> Result<SecurityPolicy, JsValue> {
     parse_security_json(&parsed).map_err(js_single_err)
 }
 
+/// Pure-Rust parser for PDF standards (`"a-2b"`, `"a-3b,ua-1"`, `["a-3b", "ua-1"]`).
+pub fn parse_pdf_standards_json(val: &Json) -> Result<Vec<PdfStandard>, String> {
+    match val {
+        Json::Null => Ok(vec![]),
+        Json::String(s) => s
+            .split(',')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(PdfStandard::parse)
+            .collect(),
+        Json::Array(items) => items
+            .iter()
+            .map(|item| {
+                let s = item.as_str().ok_or_else(|| "pdfStandards array entries must be strings".to_string())?;
+                PdfStandard::parse(s)
+            })
+            .collect(),
+        _ => Err("pdfStandards: expected string or array of strings".into()),
+    }
+}
+
+fn parse_pdf_standards_js(val: &JsValue) -> Result<Vec<PdfStandard>, JsValue> {
+    if val.is_null() || val.is_undefined() {
+        return Ok(vec![]);
+    }
+    if let Some(s) = val.as_string() {
+        return parse_pdf_standards_json(&Json::String(s)).map_err(js_single_err);
+    }
+    let json_str = js_sys::JSON::stringify(val)
+        .map_err(|_| js_single_err("pdfStandards: could not serialize value"))?
+        .as_string()
+        .ok_or_else(|| js_single_err("pdfStandards: expected string or string[]"))?;
+    let parsed = papyros::parse_json(&json_str).map_err(|e| js_err(vec![e]))?;
+    parse_pdf_standards_json(&parsed).map_err(js_single_err)
+}
+
 /// Reusable prepared papyros project: parses files and builds the `FontBook` once,
 /// then renders PDF, SVG, text, or diagnostics repeatedly with different data.
 #[wasm_bindgen]
 pub struct Prepared {
     inner: papyros::Prepared<'static>,
     security: SecurityPolicy,
+    pdf_standards: Vec<PdfStandard>,
+    tagged: Option<bool>,
+    attachments: Vec<papyros::Attachment>,
 }
 
 #[wasm_bindgen]
@@ -283,21 +322,39 @@ impl Prepared {
     #[wasm_bindgen(js_name = fromFiles)]
     pub fn from_files(files: JsValue, fonts: JsValue) -> Result<Prepared, JsValue> {
         let project = Project::from_files(collect_files(&files)).map_err(|e| js_err(vec![e]))?;
-        Ok(Prepared { inner: prepare_project(project, &fonts)?, security: SecurityPolicy::permissive() })
+        Ok(Prepared {
+            inner: prepare_project(project, &fonts)?,
+            security: SecurityPolicy::permissive(),
+            pdf_standards: vec![],
+            tagged: None,
+            attachments: vec![],
+        })
     }
 
     /// Prepare a single `.ppr` source string, optionally registering additional font buffers.
     #[wasm_bindgen(js_name = fromSource)]
     pub fn from_source(source: &str, fonts: JsValue) -> Result<Prepared, JsValue> {
         let project = Project::from_source(source);
-        Ok(Prepared { inner: prepare_project(project, &fonts)?, security: SecurityPolicy::permissive() })
+        Ok(Prepared {
+            inner: prepare_project(project, &fonts)?,
+            security: SecurityPolicy::permissive(),
+            pdf_standards: vec![],
+            tagged: None,
+            attachments: vec![],
+        })
     }
 
     /// Prepare a packed `.papyros` archive (Zip bytes), optionally registering additional font buffers.
     #[wasm_bindgen(js_name = fromZip)]
     pub fn from_zip(bytes: &[u8], fonts: JsValue) -> Result<Prepared, JsValue> {
         let project = Project::from_zip(bytes).map_err(|e| js_err(vec![e]))?;
-        Ok(Prepared { inner: prepare_project(project, &fonts)?, security: SecurityPolicy::permissive() })
+        Ok(Prepared {
+            inner: prepare_project(project, &fonts)?,
+            security: SecurityPolicy::permissive(),
+            pdf_standards: vec![],
+            tagged: None,
+            attachments: vec![],
+        })
     }
 
     /// Enable or disable the easy sandbox safe-mode preset (`SecurityPolicy::sandbox()`).
@@ -313,11 +370,69 @@ impl Prepared {
         Ok(())
     }
 
+    /// Configure PDF conformance standards (e.g. `"a-2b"`, `"a-3b,ua-1"`, `["a-3b", "ua-1"]`, or `null` to clear).
+    #[wasm_bindgen(js_name = setPdfStandards)]
+    pub fn set_pdf_standards(&mut self, standards: JsValue) -> Result<(), JsValue> {
+        self.pdf_standards = parse_pdf_standards_js(&standards)?;
+        Ok(())
+    }
+
+    /// Explicitly enable or disable Tagged PDF (`true`, `false`, or `null` to inherit frontmatter/default).
+    #[wasm_bindgen(js_name = setTagged)]
+    pub fn set_tagged(&mut self, tagged: Option<bool>) {
+        self.tagged = tagged;
+    }
+
+    /// Attach a file (PDF/A-3 associated file) to subsequent PDF renders.
+    #[wasm_bindgen(js_name = addAttachment)]
+    pub fn add_attachment(
+        &mut self,
+        name: &str,
+        data: &[u8],
+        mime_type: Option<String>,
+        relationship: Option<String>,
+        description: Option<String>,
+    ) -> Result<(), JsValue> {
+        let rel = match relationship.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            None | Some("supplement") => papyros::AttachmentRelationship::Supplement,
+            Some("source") => papyros::AttachmentRelationship::Source,
+            Some("data") => papyros::AttachmentRelationship::Data,
+            Some("alternative") => papyros::AttachmentRelationship::Alternative,
+            Some("unspecified") => papyros::AttachmentRelationship::Unspecified,
+            Some(other) => {
+                return Err(js_single_err(format!(
+                    "attachment relationship `{other}` invalid (expected source, data, alternative, supplement)"
+                )));
+            }
+        };
+        self.attachments.push(papyros::Attachment {
+            name: name.to_string(),
+            data: data.to_vec(),
+            mime_type,
+            relationship: rel,
+            description,
+        });
+        Ok(())
+    }
+
+    /// Remove all attachments previously added via `addAttachment`.
+    #[wasm_bindgen(js_name = clearAttachments)]
+    pub fn clear_attachments(&mut self) {
+        self.attachments.clear();
+    }
+
     /// Render the prepared project to PDF (`Uint8Array`).
     pub fn render(&self, data: JsValue, today: Option<String>) -> Result<Vec<u8>, JsValue> {
         let data = parse_data(&data)?;
         let today = parse_today(today).map_err(js_single_err)?;
-        let opts = Options { data: data.as_ref(), today, security: self.security };
+        let opts = Options {
+            data: data.as_ref(),
+            today,
+            security: self.security,
+            pdf_standards: self.pdf_standards.clone(),
+            tagged: self.tagged,
+            attachments: self.attachments.clone(),
+        };
         self.inner.render(&opts).map(|o| o.pdf).map_err(js_err)
     }
 
@@ -326,7 +441,7 @@ impl Prepared {
     pub fn render_svg(&self, data: JsValue, today: Option<String>) -> Result<Array, JsValue> {
         let data = parse_data(&data)?;
         let today = parse_today(today).map_err(js_single_err)?;
-        let opts = Options { data: data.as_ref(), today, security: self.security };
+        let opts = Options { data: data.as_ref(), today, security: self.security, ..Default::default() };
         self.inner.render_svg(&opts).map(|o| strings_to_js_array(o.pages)).map_err(js_err)
     }
 
@@ -334,9 +449,25 @@ impl Prepared {
     pub fn check(&self, data: JsValue, today: Option<String>) -> Result<JsValue, JsValue> {
         let data = parse_data(&data)?;
         let today = parse_today(today).map_err(js_single_err)?;
-        let opts = Options { data: data.as_ref(), today, security: self.security };
-        let res = match self.inner.check(&opts) {
-            Ok(warnings) => check_result_json(true, &warnings),
+        let opts = Options {
+            data: data.as_ref(),
+            today,
+            security: self.security,
+            pdf_standards: self.pdf_standards.clone(),
+            tagged: self.tagged,
+            attachments: self.attachments.clone(),
+        };
+        let res = match self.inner.compile(&opts) {
+            Ok(doc) => {
+                if !self.pdf_standards.is_empty() || self.tagged.is_some() {
+                    match doc.to_pdf() {
+                        Ok(_) => check_result_json(true, doc.warnings()),
+                        Err(errors) => check_result_json(false, &errors),
+                    }
+                } else {
+                    check_result_json(true, doc.warnings())
+                }
+            }
             Err(errors) => check_result_json(false, &errors),
         };
         Ok(json_to_js(&res))
@@ -347,7 +478,7 @@ impl Prepared {
     pub fn typst_source(&self, data: JsValue, today: Option<String>) -> Result<String, JsValue> {
         let data = parse_data(&data)?;
         let today = parse_today(today).map_err(js_single_err)?;
-        self.inner.typst_source(&Options { data: data.as_ref(), today, security: self.security }).map_err(js_err)
+        self.inner.typst_source(&Options { data: data.as_ref(), today, security: self.security, ..Default::default() }).map_err(js_err)
     }
 
     /// Extract rendered plain text per page (`string[]`).
@@ -355,7 +486,7 @@ impl Prepared {
     pub fn extract_text(&self, data: JsValue, today: Option<String>) -> Result<Array, JsValue> {
         let data = parse_data(&data)?;
         let today = parse_today(today).map_err(js_single_err)?;
-        self.inner.extract_text(&Options { data: data.as_ref(), today, security: self.security }).map(strings_to_js_array).map_err(js_err)
+        self.inner.extract_text(&Options { data: data.as_ref(), today, security: self.security, ..Default::default() }).map(strings_to_js_array).map_err(js_err)
     }
 
     /// Return structured metadata for all declared `props:`.
@@ -476,6 +607,13 @@ pub fn typst_source(files: JsValue, data: JsValue) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = formatSource)]
 pub fn format_source(source: &str) -> String {
     papyros::fmt::format_source(source)
+}
+
+/// Generate standalone ZUGFeRD 2.3 / Factur-X / XRechnung 3.0 XML from an invoice JSON string or object.
+#[wasm_bindgen(js_name = zugferdXml)]
+pub fn zugferd_xml_js(invoice: JsValue) -> Result<String, JsValue> {
+    let data = parse_data(&invoice)?.ok_or_else(|| js_single_err("zugferdXml: invoice object required"))?;
+    papyros::zugferd_xml(&data).map_err(js_single_err)
 }
 
 #[wasm_bindgen]

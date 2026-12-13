@@ -79,3 +79,14 @@ fn parse_security_json_supports_easy_safe_mode_and_fine_grained_overrides() {
     let bad = papyros::parse_json(r#"{"typst": "bogus"}"#).unwrap();
     assert!(parse_security_json(&bad).is_err());
 }
+
+#[test]
+fn parse_pdf_standards_json_akzeptiert_strings_und_arrays() {
+    use papyros::PdfStandard;
+    let s = papyros::parse_json("\"a-3b, ua-1\"").unwrap();
+    assert_eq!(papyros_wasm::parse_pdf_standards_json(&s).unwrap(), vec![PdfStandard::A3b, PdfStandard::Ua1]);
+    let arr = papyros::parse_json("[\"PDF/A-2b\", \"PDF/UA-1\"]").unwrap();
+    assert_eq!(papyros_wasm::parse_pdf_standards_json(&arr).unwrap(), vec![PdfStandard::A2b, PdfStandard::Ua1]);
+    let bad = papyros::parse_json("\"unknown-std\"").unwrap();
+    assert!(papyros_wasm::parse_pdf_standards_json(&bad).is_err());
+}

@@ -1,0 +1,23 @@
+---
+# GS1-DataMatrix (ECC 200 mit FNC1-Präfix) für Pharmazie (PPN/GTIN), Logistik und Industrie.
+use: std/matrix/matrix-code
+props:
+  value: string
+  size: length = 24mm
+  color: string = "#000000"
+  background: string = "#ffffff"
+  quiet_zone: number = 2
+  frame: string = "none"
+  label: string?
+---
+<matrix-code
+  value={value}
+  format="gs1-datamatrix"
+  size={size}
+  color={color}
+  background={background}
+  quiet_zone={quiet_zone}
+  gs1={true}
+  frame={frame}
+  label={label}
+/>

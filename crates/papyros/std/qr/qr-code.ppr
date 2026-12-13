@@ -60,7 +60,7 @@ props:
 
 <comp class={"wrap-card" if frame == "card" else ("wrap-badge" if frame == "badge" else "wrap")}>
   <comp class="qr-box">
-    <svg src={src} width={size} height={size}/>
+    <svg src={src} width={size} height={size} alt={label if label != None and label != "" else "QR-Code"}/>
     {#if logo != None}
     <comp class="qr-center">
       <img src={logo} width={logo_dim} height={logo_dim} fit="contain"/>

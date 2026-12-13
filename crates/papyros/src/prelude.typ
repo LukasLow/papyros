@@ -373,7 +373,23 @@
   let bs = std.array(std.bytes(s))
   bs.map(b => __pp_hex_digits.at(std.calc.quo(b, 16)) + __pp_hex_digits.at(std.calc.rem(b, 16))).join()
 }
-#let __pp_qr_src(params, theme) = {
+#let __pp_json_ready(v) = {
+  let t = std.type(v)
+  if t == std.datetime {
+    v.display("[year]-[month]-[day]")
+  } else if t == std.dictionary {
+    let out = (:)
+    for (k, val) in v.pairs() {
+      if val != none { out.insert(k, __pp_json_ready(val)) }
+    }
+    out
+  } else if t == std.array {
+    v.map(x => __pp_json_ready(x))
+  } else {
+    v
+  }
+}
+#let __pp_code_src(kind, params, theme, ext: ".svg") = {
   let clean = (:)
   for (k, v) in params.pairs() {
     if v == none { continue }
@@ -384,9 +400,10 @@
       let gs = __pp_iter(v).map(c => __pp_resolve_color_str(c, theme)).filter(c => c != none)
       if gs.len() > 0 { clean.insert(k, gs) }
     } else {
-      clean.insert(k, v)
+      clean.insert(k, __pp_json_ready(v))
     }
   }
-  "/__pp_code/qr/" + __pp_hex_encode(std.json.encode(clean)) + ".svg"
+  "/__pp_code/" + kind + "/" + __pp_hex_encode(std.json.encode(clean)) + ext
 }
+#let __pp_qr_src(params, theme) = __pp_code_src("qr", params, theme)
 // ── Ende Prelude ─────────────────────────────────────────────────

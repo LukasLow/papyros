@@ -266,6 +266,7 @@ pub struct MemoryWorld<'a> {
     main: Source,
     /// Project files as `Bytes` (Arc): `file()` only clones the reference.
     files: &'a BTreeMap<String, Bytes>,
+    attachments: &'a [Bytes],
     fonts: &'a FontCache,
     today: Option<(i32, u8, u8)>,
     block_source_reads: bool,
@@ -282,6 +283,7 @@ pub fn file_id(path: &str) -> Option<FileId> {
 }
 
 impl<'a> MemoryWorld<'a> {
+    #[allow(dead_code)]
     pub fn new(
         source: String,
         files: &'a BTreeMap<String, Bytes>,
@@ -289,8 +291,19 @@ impl<'a> MemoryWorld<'a> {
         today: Option<(i32, u8, u8)>,
         block_source_reads: bool,
     ) -> Self {
+        Self::with_attachments(source, files, &[], fonts, today, block_source_reads)
+    }
+
+    pub fn with_attachments(
+        source: String,
+        files: &'a BTreeMap<String, Bytes>,
+        attachments: &'a [Bytes],
+        fonts: &'a FontCache,
+        today: Option<(i32, u8, u8)>,
+        block_source_reads: bool,
+    ) -> Self {
         let main = Source::new(file_id(MAIN).expect("valid virtual path"), source);
-        Self { main, files, fonts, today, block_source_reads }
+        Self { main, files, attachments, fonts, today, block_source_reads }
     }
 
     pub fn main_source(&self) -> &Source {
@@ -349,6 +362,10 @@ impl World for MemoryWorld<'_> {
                 return crate::codes::render_virtual_code(rest)
                     .map(Bytes::new)
                     .map_err(|msg| FileError::Other(Some(msg.into())));
+            }
+            if let Some(idx_str) = path.strip_prefix("__pp_attach/") {
+                let idx: usize = idx_str.parse().map_err(|_| FileError::NotFound(path.into()))?;
+                return self.attachments.get(idx).cloned().ok_or_else(|| FileError::NotFound(path.into()));
             }
         }
         // Clone only the Arc reference – batch rendering reuses the same files per record.

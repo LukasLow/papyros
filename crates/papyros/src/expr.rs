@@ -898,6 +898,10 @@ impl Parser {
                 | "all"
                 | "has_slot"
                 | "qr_url"
+                | "barcode_url"
+                | "barcode_hri"
+                | "matrix_url"
+                | "zugferd_url"
                 | "sqrt"
                 | "sin"
                 | "cos"
@@ -1006,6 +1010,10 @@ impl Parser {
                 _ => return Err("has_slot() takes 0 or 1 argument".into()),
             },
             "qr_url" => format!("__pp_qr_src({}, __pp_theme)", exactly_one("qr_url")?),
+            "barcode_url" => format!("__pp_code_src(\"barcode\", {}, __pp_theme)", exactly_one("barcode_url")?),
+            "barcode_hri" => format!("std.read(__pp_code_src(\"barcode-hri\", {}, __pp_theme, ext: \".txt\"))", exactly_one("barcode_hri")?),
+            "matrix_url" => format!("__pp_code_src(\"matrix\", {}, __pp_theme)", exactly_one("matrix_url")?),
+            "zugferd_url" => format!("__pp_code_src(\"zugferd\", {}, __pp_theme, ext: \".xml\")", exactly_one("zugferd_url")?),
             "asin" | "acos" | "atan" => format!("std.calc.{name}({}).rad()", exactly_one(name)?),
             "log" => match args.as_slice() {
                 [x] => format!("std.calc.log({x})"),

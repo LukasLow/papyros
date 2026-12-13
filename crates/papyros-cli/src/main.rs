@@ -14,7 +14,7 @@
 //! ```
 
 use papyros_cli::watch;
-use papyros_cli::{build_project_with_security, check_all_with_security, format_path, load_data, open, pack, print_diags, print_std, strict_fail, templates, unpack};
+use papyros_cli::{build_project_with_options, check_all_with_options, format_path, load_data, open, pack, print_diags, print_std, strict_fail, templates, unpack};
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -50,7 +50,16 @@ fn main() -> ExitCode {
                 .arg(Arg::flag("typst").long("emit-typst").help("Also write generated Typst source next to the output"))
                 .arg(Arg::flag("strict").long("strict").help("Treat warnings as errors (non-zero exit code, for CI)"))
                 .arg(Arg::flag("safe").long("safe").help("Enable sandbox safe mode (blocks user <typst>, math code, source reads; sets page/loop limits)"))
-                .arg(Arg::option("max-pages").long("max-pages").value_name("N").help("Maximum allowed rendered pages")),
+                .arg(Arg::option("max-pages").long("max-pages").value_name("N").help("Maximum allowed rendered pages"))
+                .arg(
+                    Arg::option("pdf-standard")
+                        .long("pdf-standard")
+                        .value_name("STD")
+                        .help("PDF conformance standard(s), comma-separated (e.g. a-2b, a-3b, ua-1, a-3b,ua-1)"),
+                )
+                .arg(Arg::flag("tagged").long("tagged").help("Explicitly enable Tagged PDF accessibility tree"))
+                .arg(Arg::flag("no-tagged").long("no-tagged").help("Disable Tagged PDF accessibility tree"))
+                .arg(Arg::option("attach").long("attach").value_name("FILE").help("Attach file(s) to the generated PDF (comma-separated paths)")),
         )
         .subcommand(
             Command::new("check")
@@ -65,7 +74,15 @@ fn main() -> ExitCode {
                 )
                 .arg(Arg::flag("strict").long("strict").help("Treat warnings as errors (non-zero exit code, for CI)"))
                 .arg(Arg::flag("safe").long("safe").help("Enable sandbox safe mode (blocks user <typst>, math code, source reads; sets page/loop limits)"))
-                .arg(Arg::option("max-pages").long("max-pages").value_name("N").help("Maximum allowed rendered pages")),
+                .arg(Arg::option("max-pages").long("max-pages").value_name("N").help("Maximum allowed rendered pages"))
+                .arg(
+                    Arg::option("pdf-standard")
+                        .long("pdf-standard")
+                        .value_name("STD")
+                        .help("PDF conformance standard(s), comma-separated (e.g. a-2b, a-3b, ua-1, a-3b,ua-1)"),
+                )
+                .arg(Arg::flag("tagged").long("tagged").help("Explicitly enable Tagged PDF accessibility tree"))
+                .arg(Arg::flag("no-tagged").long("no-tagged").help("Disable Tagged PDF accessibility tree")),
         )
         .subcommand(
             Command::new("watch")
@@ -136,7 +153,21 @@ fn build(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     let out = m.get_str("out");
     let start = Instant::now();
     let security = parse_security(m)?;
-    let written = build_project_with_security(&path, &project, &data, m.get_flag("typst"), format, out, m.get_flag("strict"), security)?;
+    let (pdf_standards, tagged) = parse_pdf_flags(m)?;
+    let attachments = parse_attach_flag(m)?;
+    let written = build_project_with_options(
+        &path,
+        &project,
+        &data,
+        m.get_flag("typst"),
+        format,
+        out,
+        m.get_flag("strict"),
+        security,
+        &pdf_standards,
+        tagged,
+        &attachments,
+    )?;
     let ms = start.elapsed().as_millis();
     // With `-o -`, stdout carries the PDF: keep summary on stderr.
     let say = |line: String| {
@@ -158,7 +189,8 @@ fn check(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     let (_, project) = open(m)?;
     let data = load_data(m.get_str("data"))?;
     let security = parse_security(m)?;
-    let (errors, warnings) = check_all_with_security(&project, &data, security);
+    let (pdf_standards, tagged) = parse_pdf_flags(m)?;
+    let (errors, warnings) = check_all_with_options(&project, &data, security, &pdf_standards, tagged);
     print_diags(&warnings);
     if !errors.is_empty() {
         return Err(errors);
@@ -168,6 +200,68 @@ fn check(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     }
     println!("\x1b[1;32m✓\x1b[0m all checks passed");
     Ok(())
+}
+
+fn parse_pdf_flags(m: &Matches) -> Result<(Vec<papyros::PdfStandard>, Option<bool>), Vec<Diagnostic>> {
+    let mut standards = vec![];
+    if let Some(raw) = m.get_str("pdf-standard") {
+        for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let s = papyros::PdfStandard::parse(part).map_err(|e| vec![Diagnostic::error(format!("--pdf-standard: {e}"))])?;
+            standards.push(s);
+        }
+    }
+    let tagged = match (m.get_flag("tagged"), m.get_flag("no-tagged")) {
+        (true, true) => {
+            return Err(vec![Diagnostic::error("cannot pass both `--tagged` and `--no-tagged`")]);
+        }
+        (true, false) => Some(true),
+        (false, true) => Some(false),
+        (false, false) => None,
+    };
+    Ok((standards, tagged))
+}
+
+fn parse_attach_flag(m: &Matches) -> Result<Vec<papyros::Attachment>, Vec<Diagnostic>> {
+    let mut out = vec![];
+    let Some(raw) = m.get_str("attach") else {
+        return Ok(out);
+    };
+    for item in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let p = Path::new(item);
+        let data = std::fs::read(p)
+            .map_err(|e| vec![Diagnostic::error(format!("--attach `{item}`: {e}"))])?;
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(item)
+            .to_string();
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let mime_type = match ext.as_str() {
+            "xml" => Some("text/xml".into()),
+            "csv" => Some("text/csv".into()),
+            "json" => Some("application/json".into()),
+            "txt" => Some("text/plain".into()),
+            "pdf" => Some("application/pdf".into()),
+            "png" => Some("image/png".into()),
+            "jpg" | "jpeg" => Some("image/jpeg".into()),
+            "svg" => Some("image/svg+xml".into()),
+            _ => Some("application/octet-stream".into()),
+        };
+        let lower_name = name.to_ascii_lowercase();
+        let relationship = if lower_name == "factur-x.xml" || lower_name == "xrechnung.xml" || lower_name == "zugferd-invoice.xml" {
+            papyros::AttachmentRelationship::Alternative
+        } else {
+            papyros::AttachmentRelationship::Supplement
+        };
+        out.push(papyros::Attachment {
+            description: Some(name.clone()),
+            name,
+            data,
+            mime_type,
+            relationship,
+        });
+    }
+    Ok(out)
 }
 
 fn schema(m: &Matches) -> Result<(), Vec<Diagnostic>> {

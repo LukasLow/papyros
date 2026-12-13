@@ -1,0 +1,24 @@
+---
+# Aztec-Code (ISO/IEC 24778) für Bahn-/Event-Tickets und Bordkarten.
+use: std/matrix/matrix-code
+props:
+  value: string
+  size: length = 26mm
+  color: string = "#000000"
+  background: string = "#ffffff"
+  quiet_zone: number = 2
+  ecc: number = 23
+  frame: string = "none"
+  label: string?
+---
+<matrix-code
+  value={value}
+  format="aztec"
+  size={size}
+  color={color}
+  background={background}
+  quiet_zone={quiet_zone}
+  ecc={ecc}
+  frame={frame}
+  label={label}
+/>

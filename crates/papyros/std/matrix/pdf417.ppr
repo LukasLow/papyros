@@ -1,0 +1,30 @@
+---
+# PDF417 (ISO/IEC 15438) für Versandetiketten, Bordkarten und Ausweise.
+use: std/matrix/matrix-code
+props:
+  value: string
+  width: length = 60mm
+  height: length?
+  color: string = "#000000"
+  background: string = "#ffffff"
+  quiet_zone: number = 2
+  ecc: number?
+  cols: number?
+  row_height: number = 3
+  frame: string = "none"
+  label: string?
+---
+<matrix-code
+  value={value}
+  format="pdf417"
+  width={width}
+  height={height}
+  color={color}
+  background={background}
+  quiet_zone={quiet_zone}
+  ecc={ecc}
+  cols={cols}
+  row_height={row_height}
+  frame={frame}
+  label={label}
+/>

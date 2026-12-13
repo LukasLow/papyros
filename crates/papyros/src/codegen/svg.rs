@@ -39,7 +39,7 @@ impl<'a> Gen<'a> {
             if let Some(start) = find_ci(&svg, "<svg") {
                 svg = svg[start..].to_string();
                 svg.replace_range(..4, "<svg");
-                svg = strip_root_attrs(&svg, &["width", "height", "class", "style", "src"]);
+                svg = strip_root_attrs(&svg, &["width", "height", "class", "style", "src", "alt"]);
                 if !svg.contains("xmlns=") {
                     svg.insert_str(4, " xmlns=\"http://www.w3.org/2000/svg\"");
                 }
@@ -74,6 +74,14 @@ impl<'a> Gen<'a> {
         if w.is_none() && h.is_none() {
             img_args.push("height: 1em".into());
         }
+        if let Some(a) = el.attr("alt") {
+            let alt_expr = match &a.value {
+                AttrValue::Expr(e) => format!("__pp_str(({}))", self.expr(ctx.file, line, e)),
+                AttrValue::Str(s) => quote(s),
+                AttrValue::Flag => quote(""),
+            };
+            img_args.push(format!("alt: {alt_expr}"));
+        }
         let image = format!(
             "std.image(std.bytes({}.replace(\"currentColor\", __pp_fill()).replace(\"currentcolor\", __pp_fill())), format: \"svg\", {})",
             source_code,
@@ -89,7 +97,7 @@ impl<'a> Gen<'a> {
         }
         // Klassen/Style wie bei <comp> (Farbe, Abstände, Position …); Größe steuern width/height
         let mut styled_el = el.clone();
-        styled_el.attrs.retain(|a| !matches!(a.name.as_str(), "width" | "height" | "src" | "viewBox" | "xmlns" | "fill" | "stroke"));
+        styled_el.attrs.retain(|a| !matches!(a.name.as_str(), "width" | "height" | "src" | "alt" | "viewBox" | "xmlns" | "fill" | "stroke"));
         let has_style = styled_el.attr("class").is_some() || styled_el.attr("style").is_some();
         if !has_style {
             self.w(&format!("#{img};"));

@@ -1,0 +1,30 @@
+---
+# ISSN-Barcode (ISO 3297 als 977-EAN-13 mit normgerechter Klartextzeile).
+use: std/barcode/barcode
+props:
+  value: string
+  width: length = 45mm
+  height: length = 18mm
+  color: string = "#000000"
+  background: string = "#ffffff"
+  quiet_zone: number = 10
+  show_text: bool = true
+  text: string?
+  check_digit: bool = false
+  frame: string = "none"
+  label: string?
+---
+<barcode
+  value={value}
+  format="issn"
+  width={width}
+  height={height}
+  color={color}
+  background={background}
+  quiet_zone={quiet_zone}
+  show_text={show_text}
+  text={text}
+  check_digit={check_digit}
+  frame={frame}
+  label={label}
+/>
