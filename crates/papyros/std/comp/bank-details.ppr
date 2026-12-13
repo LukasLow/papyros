@@ -1,5 +1,6 @@
 ---
-# Bank details and payment instructions card.
+# Bank details and payment instructions card (with optional EPC-QR GiroCode).
+use: std/qr/girocode
 props:
   holder: string?
   bank: string?
@@ -7,6 +8,9 @@ props:
   bic: string?
   reference: string?
   due_days: number = 14
+  amount: number?
+  girocode: bool = false
+  qr_size: length = 26mm
   lang: string?
 ---
 <style>
@@ -20,15 +24,52 @@ props:
   font-size: 8.8pt;
   break-inside: avoid;
 }
+.row { display: grid; grid-template-columns: 1fr auto; column-gap: 5mm; align-items: center; margin: 0; }
 .note { margin-bottom: 2mm; }
-.grid { display: grid; grid-template-columns: auto 1fr; column-gap: 5mm; row-gap: 1.2mm; }
+.grid { display: grid; grid-template-columns: auto 1fr; column-gap: 5mm; row-gap: 1.2mm; margin: 0; }
 .k { color: var(--muted); }
 .v { font-weight: bold; }
+.qr-col { margin: 0; }
 </style>
 
-{@let is_de = (lang if lang != None else __pp_lang).lower().startswith("de")}
+{@let is_de = (lang if lang != None else doc_lang).lower().startswith("de")}
+{@let show_qr = girocode and holder != None}
 
 <comp class="card">
+  {#if show_qr}
+  <comp class="row">
+    <comp>
+      {#if due_days > 0}
+      {#if is_de}
+      <comp class="note">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen{#if reference != None} unter Angabe von **{reference}**{/if} auf folgendes Konto:</comp>
+      {:else}
+      <comp class="note">Please transfer the amount within {due_days} days{#if reference != None} using reference **{reference}**{/if} to the following account:</comp>
+      {/if}
+      {/if}
+      <comp class="grid">
+        <comp class="k">{ "Kontoinhaber" if is_de else "Account holder" }</comp>
+        <comp class="v">{holder}</comp>
+        {#if bank != None}
+        <comp class="k">Bank</comp>
+        <comp class="v">{bank}</comp>
+        {/if}
+        <comp class="k">IBAN</comp>
+        <comp class="v">{iban}</comp>
+        {#if bic != None}
+        <comp class="k">BIC</comp>
+        <comp class="v">{bic}</comp>
+        {/if}
+        {#if reference != None}
+        <comp class="k">{ "Verwendungszweck" if is_de else "Reference" }</comp>
+        <comp class="v">{reference}</comp>
+        {/if}
+      </comp>
+    </comp>
+    <comp class="qr-col">
+      <girocode iban={iban} name={holder} bic={bic} amount={amount} reference={reference} size={qr_size}/>
+    </comp>
+  </comp>
+  {:else}
   {#if due_days > 0}
   {#if is_de}
   <comp class="note">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen{#if reference != None} unter Angabe von **{reference}**{/if} auf folgendes Konto:</comp>
@@ -56,4 +97,5 @@ props:
     <comp class="v">{reference}</comp>
     {/if}
   </comp>
+  {/if}
 </comp>

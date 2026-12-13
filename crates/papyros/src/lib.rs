@@ -12,6 +12,7 @@
 //! kommen als Map `Pfad → Bytes` herein.
 
 pub mod ast;
+pub(crate) mod codes;
 pub mod codegen;
 pub mod compiler;
 pub mod css;

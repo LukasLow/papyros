@@ -1,0 +1,77 @@
+---
+# Stilvolle, drucktaugliche QR-Code-Komponente (ISO/IEC 18004, Vektor-SVG).
+# Unterstützt Farben, Theme-Tokens (`var(--accent)`), Farbverläufe, Modul-/Finder-Formen,
+# Logo-Bild oder freien `<slot/>` in der Mitte (mit automatischem ECC H & Freistellung),
+# sowie optionalen Rahmen (`frame="card" | "badge"`) und Beschriftung (`label`).
+props:
+  value: string?
+  payload: object?
+  size: length = 30mm
+  color: string = "#000000"
+  background: string = "#ffffff"
+  gradient: list?
+  gradient_angle: number = 45
+  eye_color: string?
+  eye_dot_color: string?
+  shape: string = "square"
+  eye_style: string = "square"
+  ecc: string?
+  quiet_zone: number = 4
+  logo: path?
+  logo_size: number = 0.22
+  logo_bg: string?
+  logo_shape: string = "rounded"
+  logo_padding: number = 1
+  label: string?
+  frame: string = "none"
+---
+<style>
+.wrap { display: block; width: {size}; margin: 0; break-inside: avoid; }
+.wrap-card { display: block; width: {size + 5mm}; padding: 2.5mm; background: var(--surface); border: 0.4pt solid var(--border); border-radius: var(--radius); margin: 0; break-inside: avoid; }
+.wrap-badge { display: block; width: {size + 5mm}; padding: 2.5mm; background: #ffffff; border: 0.6pt solid var(--accent); border-radius: var(--radius); margin: 0; break-inside: avoid; }
+.qr-box { width: {size}; height: {size}; margin: 0; }
+.qr-center { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: grid; grid-template-columns: 1fr; grid-template-rows: 100%; align-items: center; text-align: center; margin: 0; }
+.qr-slot { margin: 0; }
+.qr-label { font-size: 7.5pt; color: var(--muted); text-align: center; margin: 1.5mm 0 0 0; }
+.qr-label-badge { font-size: 7.8pt; font-weight: bold; color: var(--accent); text-align: center; margin: 1.5mm 0 0 0; }
+</style>
+
+{@let has_center = logo != None or has_slot()}
+{@let src = qr_url({
+  "value": value,
+  "payload": payload,
+  "ecc": ecc,
+  "quiet_zone": quiet_zone,
+  "color": color,
+  "background": background,
+  "gradient": gradient,
+  "gradient_angle": gradient_angle,
+  "eye_color": eye_color,
+  "eye_dot_color": eye_dot_color,
+  "shape": shape,
+  "eye_style": eye_style,
+  "has_logo": has_center,
+  "logo_size": logo_size,
+  "logo_padding": logo_padding,
+  "logo_bg": logo_bg,
+  "logo_shape": logo_shape,
+})}
+{@let logo_dim = size * logo_size * 0.78}
+
+<comp class={"wrap-card" if frame == "card" else ("wrap-badge" if frame == "badge" else "wrap")}>
+  <comp class="qr-box">
+    <svg src={src} width={size} height={size}/>
+    {#if logo != None}
+    <comp class="qr-center">
+      <img src={logo} width={logo_dim} height={logo_dim} fit="contain"/>
+    </comp>
+    {:else if has_slot()}
+    <comp class="qr-center">
+      <comp class="qr-slot"><slot/></comp>
+    </comp>
+    {/if}
+  </comp>
+  {#if label != None and label != ""}
+  <comp class={"qr-label-badge" if frame == "badge" else "qr-label"}>{label}</comp>
+  {/if}
+</comp>

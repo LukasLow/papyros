@@ -342,6 +342,15 @@ impl World for MemoryWorld<'_> {
         if id == self.main.id() {
             return Ok(Bytes::from_string(self.main.clone()));
         }
+        let rooted = id.get();
+        if matches!(rooted.root(), VirtualRoot::Project) {
+            let path = rooted.vpath().get_without_slash();
+            if let Some(rest) = path.strip_prefix("__pp_code/") {
+                return crate::codes::render_virtual_code(rest)
+                    .map(Bytes::new)
+                    .map_err(|msg| FileError::Other(Some(msg.into())));
+            }
+        }
         // Clone only the Arc reference – batch rendering reuses the same files per record.
         Ok(self.lookup(id)?.clone())
     }

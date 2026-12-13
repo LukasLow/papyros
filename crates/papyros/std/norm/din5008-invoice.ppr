@@ -1,6 +1,6 @@
 ---
 # Deutsche Rechnung nach DIN 5008 Form B und § 14 UStG.
-# Kombiniert din5008-b, line-items und bank-details.
+# Kombiniert din5008-b, line-items und bank-details (optional mit EPC-QR GiroCode).
 lang: de
 use:
   - std/norm/din5008-b
@@ -14,6 +14,7 @@ props:
   due_days: number = 14
   vat: number = 19
   small_business: bool = false
+  girocode: bool = false
   sender: { name: string, street: string, city: string, email: string?, phone: string?, iban: string, bic: string?, bank: string?, tax_id: string? }
   customer: { name: string, street: string, city: string, number: string? }
   items: [{ text: string, qty: number = 1, unit: string?, price: number }]
@@ -40,6 +41,10 @@ props:
 {@let kontakt = [p for p in [sender.email, sender.phone] if p != None] | join("\n")}
 {@let bank_col = (f"{sender.bank}\n" if sender.bank != None else "") + f"IBAN {sender.iban}" + (f"\nBIC {sender.bic}" if sender.bic != None else "")}
 {@let footer_cols = [c for c in [absender, kontakt, bank_col] if c != ""]}
+{@let round_half = lambda x: -floor(-x + 0.5) if x < 0 else floor(x + 0.5)}
+{@let cent = lambda x: round_half(float(x) * 100) / 100}
+{@let net = cent(sum([cent(float(p.qty) * float(p.price)) for p in items]))}
+{@let gross = net if small_business else net + cent(net * vat / 100.0)}
 
 <din5008-b
   sender={sender_line}
@@ -69,6 +74,8 @@ props:
     bic={sender.bic}
     reference={f"Rechnung {number}"}
     due_days={due_days}
+    amount={gross}
+    girocode={girocode}
     lang="de"
   />
 

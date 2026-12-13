@@ -45,6 +45,7 @@ const BUILTIN_TAGS: &[(&str, &str)] = &[
     ("style", "Scoped CSS stylesheet block"),
     ("typst", "Raw Typst escape hatch block"),
     ("svg", "Inline or external SVG vector graphic (`<svg src=\"icon.svg\"/>`)"),
+    ("img", "Image element with static or dynamic `src` (`<img src={logo} width=\"20mm\" fit=\"contain\"/>`)"),
 ];
 
 const BUILTIN_EXPRS: &[(&str, &str)] = &[
@@ -577,7 +578,7 @@ fn tag_attr_completions(tag: &str, _attr_part: &str, ctx: &DocContext) -> Vec<Js
         }
     }
 
-    if tag.eq_ignore_ascii_case("Include") || tag.eq_ignore_ascii_case("svg") {
+    if tag.eq_ignore_ascii_case("Include") || tag.eq_ignore_ascii_case("svg") || tag.eq_ignore_ascii_case("img") {
         items.push(completion_item("src", 5, Some("path"), None));
     }
     if tag.eq_ignore_ascii_case("Header")
@@ -587,6 +588,12 @@ fn tag_attr_completions(tag: &str, _attr_part: &str, ctx: &DocContext) -> Vec<Js
     {
         items.push(completion_item("page", 5, Some("first | rest | even | odd | left | right | all"), None));
         items.push(completion_item("skip-first", 5, Some("bool"), None));
+    }
+    if tag.eq_ignore_ascii_case("img") {
+        items.push(completion_item("width", 5, Some("length"), None));
+        items.push(completion_item("height", 5, Some("length"), None));
+        items.push(completion_item("fit", 5, Some("contain | cover | stretch"), None));
+        items.push(completion_item("alt", 5, Some("string"), None));
     }
     if tag.eq_ignore_ascii_case("th") || tag.eq_ignore_ascii_case("td") {
         items.push(completion_item("colspan", 5, Some("int"), None));

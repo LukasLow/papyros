@@ -61,5 +61,7 @@ mod value_parsers;
 mod vscode_grammar;
 #[path = "zip_limits.rs"]
 mod zip_limits;
+#[path = "qr_codes.rs"]
+mod qr_codes;
 #[path = "security.rs"]
 mod security;

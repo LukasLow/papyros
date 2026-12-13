@@ -353,4 +353,40 @@
   let teil = __pp_page_parts(__pp_page_fmt_now()).at(1).trim()
   if teil == "" { std.str(n) } else { std.numbering(teil, n) }
 }
+// ── QR-/Code-Generierung über virtuellen Asset-Pfad `/__pp_code/<kind>/<hex>.svg` ──
+#let __pp_resolve_color_str(c, theme) = {
+  if c == none { return none }
+  let s = std.str(c).trim()
+  if s == "" { return none }
+  if s.starts-with("var(--") and s.ends-with(")") {
+    let inner = s.slice(6, -1)
+    let comma = inner.position(",")
+    let tok = if comma != none { inner.slice(0, comma).trim() } else { inner.trim() }
+    let fallback = if comma != none { inner.slice(comma + 1).trim() } else { s }
+    theme.at(tok, default: fallback)
+  } else {
+    s
+  }
+}
+#let __pp_hex_digits = ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f")
+#let __pp_hex_encode(s) = {
+  let bs = std.array(std.bytes(s))
+  bs.map(b => __pp_hex_digits.at(std.calc.quo(b, 16)) + __pp_hex_digits.at(std.calc.rem(b, 16))).join()
+}
+#let __pp_qr_src(params, theme) = {
+  let clean = (:)
+  for (k, v) in params.pairs() {
+    if v == none { continue }
+    if k in ("color", "background", "eye_color", "eye_dot_color", "logo_bg") {
+      let c = __pp_resolve_color_str(v, theme)
+      if c != none { clean.insert(k, c) }
+    } else if k == "gradient" {
+      let gs = __pp_iter(v).map(c => __pp_resolve_color_str(c, theme)).filter(c => c != none)
+      if gs.len() > 0 { clean.insert(k, gs) }
+    } else {
+      clean.insert(k, v)
+    }
+  }
+  "/__pp_code/qr/" + __pp_hex_encode(std.json.encode(clean)) + ".svg"
+}
 // ── Ende Prelude ─────────────────────────────────────────────────

@@ -897,6 +897,7 @@ impl Parser {
                 | "any"
                 | "all"
                 | "has_slot"
+                | "qr_url"
                 | "sqrt"
                 | "sin"
                 | "cos"
@@ -1004,6 +1005,7 @@ impl Parser {
                 [slot_name] => format!("__pp_has(__pp_slot(__slots, ({slot_name})))"),
                 _ => return Err("has_slot() takes 0 or 1 argument".into()),
             },
+            "qr_url" => format!("__pp_qr_src({}, __pp_theme)", exactly_one("qr_url")?),
             "asin" | "acos" | "atan" => format!("std.calc.{name}({}).rad()", exactly_one(name)?),
             "log" => match args.as_slice() {
                 [x] => format!("std.calc.log({x})"),

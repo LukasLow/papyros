@@ -43,6 +43,7 @@ impl<'a> Gen<'a> {
             "slot" => self.slot(ctx, el),
             "br" => self.w("#std.linebreak();"),
             "hr" => self.hr(ctx, el, pre),
+            "img" => self.img_element(ctx, el, pre),
             "include" => self.include(ctx, el),
             "header" | "footer" | "background" | "foreground" => self.page_slot(ctx, el, pre, &lower),
             "table" => self.html_table(ctx, el, pre),
@@ -299,6 +300,76 @@ impl<'a> Gen<'a> {
         }
         self.w("c
 };");
+    }
+
+    /// Natives `<img src="..." | src={expr} width=... height=... fit="contain|cover|stretch"/>`.
+    fn img_element(&mut self, ctx: &Ctx, el: &Element, pre: Option<&Styled>) {
+        let Some(src_attr) = el.attr("src") else {
+            self.err(ctx.file, el.line, "<img/> requires src=\"...\" or src={expr}");
+            return;
+        };
+        let (src_code, is_dyn) = match &src_attr.value {
+            AttrValue::Str(s) => (self.resolve_path(ctx.file, src_attr.line, s), false),
+            AttrValue::Expr(e) => {
+                let code = self.expr(ctx.file, src_attr.line, e);
+                (format!("__pp_resolve({}, ({code}))", quote(&ctx.file.dir)), true)
+            }
+            AttrValue::Flag => {
+                self.err(ctx.file, src_attr.line, "<img/> requires a `src` path");
+                return;
+            }
+        };
+        let mut img_args = vec![];
+        for dim in ["width", "height"] {
+            if let Some(a) = el.attr(dim) {
+                match &a.value {
+                    AttrValue::Str(s) => match css::length(s) {
+                        Ok(l) => img_args.push(format!("{dim}: {l}")),
+                        Err(e) => self.err(ctx.file, a.line, format!("<img {dim}>: {e}")),
+                    },
+                    AttrValue::Expr(e) => {
+                        let code = self.expr(ctx.file, a.line, e);
+                        img_args.push(format!("{dim}: __pp_len_val(({code}))"));
+                    }
+                    AttrValue::Flag => {}
+                }
+            }
+        }
+        if let Some(fit) = el.attr_str("fit") {
+            let f = fit.trim();
+            if matches!(f, "contain" | "cover" | "stretch") {
+                img_args.push(format!("fit: {}", quote(f)));
+            } else {
+                self.err(ctx.file, el.line, format!("<img fit>: unknown fit `{f}` (allowed: contain, cover, stretch)"));
+            }
+        }
+        if let Some(alt) = el.attr_str("alt") {
+            img_args.push(format!("alt: {}", quote(alt)));
+        }
+        let extra = if img_args.is_empty() { String::new() } else { format!(", {}", img_args.join(", ")) };
+        let raw_img = if is_dyn {
+            format!("{{ let __pp_img = {src_code}; if __pp_img == none {{ none }} else {{ std.image(__pp_img{extra}) }} }}")
+        } else {
+            format!("std.image({src_code}{extra})")
+        };
+        let has_style = pre.is_some() || el.attr("class").is_some() || el.attr("style").is_some();
+        if !has_style {
+            if el.block {
+                self.w(&format!("#{raw_img};"));
+            } else {
+                self.w(&format!("#std.box({raw_img});"));
+            }
+            return;
+        }
+        let Some(styled) = self.style_of(ctx, el, pre) else { return };
+        if styled.display == Display::None {
+            return;
+        }
+        self.w("#");
+        self.boxed(ctx, el, &styled, None, &|g: &mut Gen, _ctx: &Ctx, _| {
+            g.w(&format!("#{raw_img};"));
+        });
+        self.w(";");
     }
 
     /// `<Header>`, `<Footer>`, `<Background>`, `<Foreground>` im aktuellen `PageScope` sammeln.
