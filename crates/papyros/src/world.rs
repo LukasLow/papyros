@@ -268,6 +268,12 @@ pub struct MemoryWorld<'a> {
     files: &'a BTreeMap<String, Bytes>,
     fonts: &'a FontCache,
     today: Option<(i32, u8, u8)>,
+    block_source_reads: bool,
+}
+
+fn is_blocked_source_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".prs") || lower.ends_with(".json") || lower.ends_with(".jsonl") || lower.ends_with(".ndjson")
 }
 
 pub fn file_id(path: &str) -> Option<FileId> {
@@ -276,9 +282,15 @@ pub fn file_id(path: &str) -> Option<FileId> {
 }
 
 impl<'a> MemoryWorld<'a> {
-    pub fn new(source: String, files: &'a BTreeMap<String, Bytes>, fonts: &'a FontCache, today: Option<(i32, u8, u8)>) -> Self {
+    pub fn new(
+        source: String,
+        files: &'a BTreeMap<String, Bytes>,
+        fonts: &'a FontCache,
+        today: Option<(i32, u8, u8)>,
+        block_source_reads: bool,
+    ) -> Self {
         let main = Source::new(file_id(MAIN).expect("valid virtual path"), source);
-        Self { main, files, fonts, today }
+        Self { main, files, fonts, today, block_source_reads }
     }
 
     pub fn main_source(&self) -> &Source {
@@ -291,6 +303,9 @@ impl<'a> MemoryWorld<'a> {
             return Err(FileError::AccessDenied);
         }
         let path = rooted.vpath().get_without_slash();
+        if self.block_source_reads && is_blocked_source_path(path) {
+            return Err(FileError::AccessDenied);
+        }
         // Fast path: exact match (batch rendering requests the same assets repeatedly).
         if let Some(bytes) = self.files.get(path) {
             return Ok(bytes);
@@ -357,7 +372,7 @@ mod tests {
     fn file_paths_are_case_insensitive() {
         let files = bytes_files(&[("images/logo.png", &[1u8, 2, 3])]);
         let fonts = FontCache::new(&files, &[]);
-        let world = MemoryWorld::new("#let x = 1\n".to_string(), &files, &fonts, None);
+        let world = MemoryWorld::new("#let x = 1\n".to_string(), &files, &fonts, None, false);
         let id = file_id("Images/Logo.PNG").expect("valid path");
         assert_eq!(world.file(id).expect("file found").as_slice(), &[1u8, 2, 3][..]);
     }
@@ -367,7 +382,7 @@ mod tests {
     fn file_bytes_are_not_copied() {
         let files = bytes_files(&[("image.png", &[1u8, 2, 3, 4])]);
         let fonts = FontCache::new(&files, &[]);
-        let world = MemoryWorld::new("#let x = 1\n".to_string(), &files, &fonts, None);
+        let world = MemoryWorld::new("#let x = 1\n".to_string(), &files, &fonts, None, false);
         let id = file_id("image.png").expect("valid path");
         let a = world.file(id).expect("file found");
         let b = world.file(id).expect("file found");
@@ -393,7 +408,7 @@ mod tests {
         let cache = FontCache::with_catalog(&files, &[], Some(&catalog));
         assert_eq!(calls.load(Ordering::SeqCst), 0, "lazy loader must not run during FontCache creation");
 
-        let world = MemoryWorld::new("#let x = 1\n".to_string(), &files, &cache, None);
+        let world = MemoryWorld::new("#let x = 1\n".to_string(), &files, &cache, None, false);
         assert!(world.book().families().any(|(name, _)| name.to_lowercase().contains("atkinson")));
         assert_eq!(calls.load(Ordering::SeqCst), 0, "inspecting FontBook must not trigger loader");
 
@@ -408,7 +423,7 @@ mod tests {
         let catalog = FontCatalog::new().with_embedded(false);
         let files = BTreeMap::new();
         let cache = FontCache::with_catalog(&files, &[], Some(&catalog));
-        let world = MemoryWorld::new("#let x = 1\n".to_string(), &files, &cache, None);
+        let world = MemoryWorld::new("#let x = 1\n".to_string(), &files, &cache, None, false);
         assert_eq!(world.book().families().count(), 0);
         assert!(world.font(0).is_none());
     }

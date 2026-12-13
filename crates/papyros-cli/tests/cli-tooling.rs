@@ -80,3 +80,43 @@ fn cli_lsp_responds_to_initialize_and_exits_cleanly() {
     assert!(stdout.contains("\"papyros-lsp\""), "missing serverInfo: {stdout}");
     assert!(stdout.contains("\"completionProvider\""), "missing capabilities: {stdout}");
 }
+
+#[test]
+fn cli_safe_mode_blocks_user_typst_but_allows_stdlib() {
+    let w = tmp_dir("safe");
+    let bad = w.join("+document.prs");
+    std::fs::write(&bad, "# Hi\n\n<typst>\n#text[raw]\n</typst>\n").unwrap();
+
+    // Without --safe it succeeds
+    let ok = Command::new(BIN).args(["check", w.to_str().unwrap()]).output().unwrap();
+    assert!(ok.status.success(), "default mode allows <typst>: {}", String::from_utf8_lossy(&ok.stderr));
+
+    // With --safe it fails with clear diagnostic
+    let blocked = Command::new(BIN).args(["check", w.to_str().unwrap(), "--safe"]).output().unwrap();
+    assert!(!blocked.status.success(), "--safe must reject user <typst>");
+    let err = String::from_utf8_lossy(&blocked.stderr);
+    assert!(err.contains("<typst>"), "unexpected stderr: {err}");
+
+    // Built-in stdlib components (like std/norm/report) still work under --safe
+    std::fs::write(&bad, "---\nuse: std/norm/report\n---\n<Report title=\"Demo\">\n# Section\n\nHello.\n</Report>\n").unwrap();
+    let ok_std = Command::new(BIN).args(["check", w.to_str().unwrap(), "--safe"]).output().unwrap();
+    assert!(ok_std.status.success(), "--safe should allow std/ components: {}", String::from_utf8_lossy(&ok_std.stderr));
+
+    let _ = std::fs::remove_dir_all(&w);
+}
+
+#[test]
+fn cli_max_pages_enforces_limit() {
+    let w = tmp_dir("max-pages");
+    let doc = w.join("+document.prs");
+    std::fs::write(&doc, "---\nuse: std/comp/page-break\n---\nPage 1\n<page-break/>\nPage 2\n<page-break/>\nPage 3\n").unwrap();
+
+    let fail = Command::new(BIN).args(["check", w.to_str().unwrap(), "--max-pages", "2"]).output().unwrap();
+    assert!(!fail.status.success(), "--max-pages 2 must reject 3-page doc");
+    assert!(String::from_utf8_lossy(&fail.stderr).contains("page limit"));
+
+    let ok = Command::new(BIN).args(["check", w.to_str().unwrap(), "--max-pages", "3"]).output().unwrap();
+    assert!(ok.status.success(), "--max-pages 3 must allow 3-page doc: {}", String::from_utf8_lossy(&ok.stderr));
+
+    let _ = std::fs::remove_dir_all(&w);
+}

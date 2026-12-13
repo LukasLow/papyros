@@ -6,13 +6,13 @@ fn files(list: &[(&str, &str)]) -> Project {
 
 fn ok(p: &Project, data: Option<&str>) -> usize {
     let data = data.map(|d| parse_json(d).unwrap());
-    match p.render(&Options { data: data.as_ref(), today: Some((2026, 12, 6)) }) {
+    match p.render(&Options { data: data.as_ref(), today: Some((2026, 12, 6)), ..Default::default() }) {
         Ok(out) => {
             assert!(out.pdf.starts_with(b"%PDF"));
             out.pages
         }
         Err(errors) => {
-            let src = p.typst_source(&Options { data: data.as_ref(), today: Some((2026, 12, 6)) }).unwrap_or_default();
+            let src = p.typst_source(&Options { data: data.as_ref(), today: Some((2026, 12, 6)), ..Default::default() }).unwrap_or_default();
             panic!("Fehler:\n{}\n--- Typst ---\n{src}", errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n"));
         }
     }
@@ -187,7 +187,7 @@ fn svg_export_und_prepared_serienbrief() {
     let prepared = p.prepare().unwrap();
     for who in ["Anna", "Ben", "Clara"] {
         let data = parse_json(&format!(r#"{{"name":"{who}"}}"#)).unwrap();
-        let opts = Options { data: Some(&data), today: Some((2026, 12, 6)) };
+        let opts = Options { data: Some(&data), today: Some((2026, 12, 6)), ..Default::default() };
         let pdf = prepared.render(&opts).unwrap();
         assert!(pdf.pdf.starts_with(b"%PDF"));
         let svg = prepared.render_svg(&opts).unwrap();
@@ -226,7 +226,7 @@ props:
 "#,
     );
     let data = parse_json(r##"{"tone":"ok","farbe":"#0f766e"}"##).unwrap();
-    let pages = p.extract_text(&Options { data: Some(&data), today: None }).unwrap();
+    let pages = p.extract_text(&Options { data: Some(&data), today: None , ..Default::default() }).unwrap();
     assert_eq!(pages.len(), 2);
     assert!(pages[0].contains("Status"));
     assert!(!pages[0].contains("Kopfzeile"), "Seite 1 sollte wegen @page :first keine Kopfzeile haben: {}", pages[0]);

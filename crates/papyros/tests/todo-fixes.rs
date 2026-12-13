@@ -5,7 +5,7 @@ use papyros::{Options, Project, parse_json};
 fn text(src: &str, json: Option<&str>, today: Option<(i32, u8, u8)>) -> String {
     let p = Project::from_source(src);
     let data = json.map(|j| parse_json(j).unwrap());
-    let opts = Options { data: data.as_ref(), today };
+    let opts = Options { data: data.as_ref(), today, ..Default::default() };
     p.extract_text(&opts).unwrap().join("\n")
 }
 
@@ -58,7 +58,7 @@ props:
 "#,
     );
     let data = parse_json(r#"{"user": {"name": null}}"#).unwrap();
-    let opts = Options { data: Some(&data), today: None };
+    let opts = Options { data: Some(&data), today: None , ..Default::default() };
     let err = p.extract_text(&opts).expect_err("null im Pflichtfeld muss ein Fehler sein");
     assert!(err.iter().any(|d| d.message.contains("name")), "{err:?}");
 }

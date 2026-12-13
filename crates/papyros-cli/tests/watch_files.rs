@@ -153,7 +153,7 @@ fn vorschau_kompiliert_genau_einmal() {
     let projekt = Project::from_source("---\nprops:\n  name: string\n---\n\nHallo {name}\n");
     let prepared = projekt.prepare().expect("prepare");
     let d = parse_json(r#"{"name":"Anna","zusatz":"x"}"#).expect("Daten");
-    let opts = Options { data: Some(&d), today: None };
+    let opts = Options { data: Some(&d), today: None , ..Default::default() };
 
     let (pdf, svgs, warnings) = build_preview(&prepared, &opts).expect("Vorschau-Build");
     assert!(pdf.starts_with(b"%PDF"));

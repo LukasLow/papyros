@@ -2,7 +2,29 @@
 // Standardschrift: Atkinson Hyperlegible (eingebaut), Formeln in New Computer Modern Math
 #set std.text(font: ("Atkinson Hyperlegible", "Libertinus Serif"))
 #show std.math.equation: set std.text(font: ("New Computer Modern Math",))
-#let __pp_iter(x) = if x == none { () } else if std.type(x) == std.dictionary { x.pairs() } else if std.type(x) == std.str { x.clusters() } else { x }
+#let __pp_iter(x) = {
+  let seq = if x == none { () } else if std.type(x) == std.dictionary { x.pairs() } else if std.type(x) == std.str { x.clusters() } else { x }
+  if __pp_max_iter != none and std.type(seq) == std.array and seq.len() > __pp_max_iter {
+    std.panic("loop iteration limit exceeded (" + std.str(seq.len()) + " items, max " + std.str(__pp_max_iter) + ")")
+  }
+  seq
+}
+#let __pp_range(..a) = {
+  let p = a.pos()
+  let step = a.named().at("step", default: 1)
+  if __pp_max_iter != none and step != 0 {
+    let start = if p.len() >= 2 { p.at(0) } else { 0 }
+    let stop = if p.len() >= 2 { p.at(1) } else if p.len() == 1 { p.at(0) } else { 0 }
+    let span = stop - start
+    let est = if (span > 0 and step > 0) or (span < 0 and step < 0) {
+      std.calc.ceil(std.calc.abs(span) / std.calc.abs(step))
+    } else { 0 }
+    if est > __pp_max_iter {
+      std.panic("range iteration limit exceeded (" + std.str(est) + " items, max " + std.str(__pp_max_iter) + ")")
+    }
+  }
+  std.range(..a)
+}
 #let __pp_len(x) = if x == none { 0 } else if std.type(x) == std.str { x.clusters().len() } else { x.len() }
 #let __pp_sum(x, start: none) = {
   let xs = __pp_iter(x)

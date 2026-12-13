@@ -210,7 +210,7 @@ pub fn diagnose(uri: &str, open_docs: &HashMap<String, String>) -> Vec<Json> {
                     Ok(None) => proj.props().ok().filter(|p| !p.is_empty()).map(|p| placeholder_object(&p)),
                     _ => None,
                 };
-                let opts = Options { data: placeholder.as_ref(), today: Some((2026, 1, 1)) };
+                let opts = Options { data: placeholder.as_ref(), today: Some((2026, 1, 1)), ..Default::default() };
                 match proj.check(&opts) {
                     Ok(warnings) => diags.extend(warnings),
                     Err(errors) => diags.extend(errors),

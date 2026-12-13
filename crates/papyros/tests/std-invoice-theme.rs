@@ -16,7 +16,7 @@ fn dateien(list: &[(&str, &str)]) -> Project {
 }
 
 fn optionen(data: &Option<papyros::Json>) -> Options<'_> {
-    Options { data: data.as_ref(), today: Some((2026, 12, 6)) }
+    Options { data: data.as_ref(), today: Some((2026, 12, 6)), ..Default::default() }
 }
 
 /// Gerenderter Text aller Seiten.

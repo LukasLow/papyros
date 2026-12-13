@@ -14,7 +14,7 @@ fn projekt(quelle: &str) -> Project {
 
 /// Text einer jeden Seite; panikt mit dem Typst-Code, falls die Kompilierung scheitert.
 fn seiten(p: &Project) -> Vec<String> {
-    let opts = Options { data: None, today: Some((2026, 12, 6)) };
+    let opts = Options { data: None, today: Some((2026, 12, 6)), ..Default::default() };
     match p.extract_text(&opts) {
         Ok(seiten) => seiten,
         Err(errors) => {

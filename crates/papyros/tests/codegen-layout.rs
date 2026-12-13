@@ -97,7 +97,7 @@ fn skip_first_ausdruck_entscheidet_zur_laufzeit() {
     ));
     for (wert, erste_seite) in [("false", true), ("true", false)] {
         let data = parse_json(&format!("{{\"mit_kopf\": {wert}}}")).unwrap();
-        let seiten = p.extract_text(&Options { data: Some(&data), today: None }).unwrap();
+        let seiten = p.extract_text(&Options { data: Some(&data), today: None , ..Default::default() }).unwrap();
         assert_eq!(seiten.len(), 2);
         assert_eq!(seiten[0].contains("KOPF"), erste_seite, "skip-first={wert}: {:?}", seiten[0]);
         assert!(seiten[1].contains("KOPF"), "Seite 2 braucht die Kopfzeile: {:?}", seiten[1]);

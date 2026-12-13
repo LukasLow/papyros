@@ -21,7 +21,7 @@ fn files(list: &[(&str, &str)]) -> Project {
 }
 
 fn opts() -> Options<'static> {
-    Options { data: None, today: Some((2026, 12, 6)) }
+    Options { data: None, today: Some((2026, 12, 6)), ..Default::default() }
 }
 
 /// Prüft das Projekt in einem eigenen Thread mit kleinem Stack und Zeitlimit –

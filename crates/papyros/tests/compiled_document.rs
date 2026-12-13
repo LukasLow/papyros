@@ -20,7 +20,7 @@ fn compile_liefert_pdf_svg_text_und_seiten() {
     let p = files(&[("+document.prs", KOPF)]);
     let prepared = p.prepare().expect("prepare");
     let d = daten();
-    let opts = Options { data: Some(&d), today: Some((2026, 1, 2)) };
+    let opts = Options { data: Some(&d), today: Some((2026, 1, 2)), ..Default::default() };
 
     let doc: CompiledDocument = prepared.compile(&opts).expect("compile");
 
@@ -39,7 +39,7 @@ fn compile_ist_wiederholbar_ohne_neuen_lauf() {
     let p = files(&[("+document.prs", KOPF)]);
     let prepared = p.prepare().expect("prepare");
     let d = daten();
-    let opts = Options { data: Some(&d), today: Some((2026, 1, 2)) };
+    let opts = Options { data: Some(&d), today: Some((2026, 1, 2)), ..Default::default() };
     let doc = prepared.compile(&opts).expect("compile");
 
     // PDF/SVG/Text kommen aus dem gespeicherten Dokument, nicht aus einem neuen Lauf.
@@ -53,7 +53,7 @@ fn render_und_render_svg_bauen_auf_compile_auf() {
     let p = files(&[("+document.prs", KOPF)]);
     let prepared = p.prepare().expect("prepare");
     let d = daten();
-    let opts = Options { data: Some(&d), today: Some((2026, 1, 2)) };
+    let opts = Options { data: Some(&d), today: Some((2026, 1, 2)), ..Default::default() };
     let doc = prepared.compile(&opts).expect("compile");
 
     let out = prepared.render(&opts).expect("render");
@@ -75,7 +75,7 @@ fn render_und_render_svg_bauen_auf_compile_auf() {
 fn project_compile_ist_die_kurzform() {
     let p = files(&[("+document.prs", KOPF)]);
     let d = daten();
-    let opts = Options { data: Some(&d), today: None };
+    let opts = Options { data: Some(&d), today: None , ..Default::default() };
     let doc = p.compile(&opts).expect("Project::compile");
     assert_eq!(doc.pages(), 1);
     assert!(doc.to_pdf().expect("PDF").starts_with(b"%PDF"));
@@ -96,7 +96,7 @@ fn warnungen_stehen_genau_einmal_im_dokument() {
     let p = files(&[("+document.prs", KOPF)]);
     let prepared = p.prepare().expect("prepare");
     let d = parse_json(r#"{"name":"Anna","zusatz":"x"}"#).expect("Daten");
-    let opts = Options { data: Some(&d), today: None };
+    let opts = Options { data: Some(&d), today: None , ..Default::default() };
     let doc = prepared.compile(&opts).expect("compile");
     assert_eq!(doc.warnings().len(), 1, "Warnungen: {:?}", doc.warnings());
     assert!(doc.warnings()[0].to_string().contains("zusatz"), "{:?}", doc.warnings());

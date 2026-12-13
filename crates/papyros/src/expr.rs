@@ -976,13 +976,13 @@ impl Parser {
             },
             "reversed" => format!("__pp_iter({}).rev()", exactly_one("reversed")?),
             "range" => match args.as_slice() {
-                [end] => format!("std.range({end})"),
-                [start, end] => format!("std.range({start}, {end})"),
+                [end] => format!("__pp_range({end})"),
+                [start, end] => format!("__pp_range({start}, {end})"),
                 [start, end, step] => {
                     if let Some(rest) = step.strip_prefix("step:") {
-                        format!("std.range({start}, {end}, step: {})", rest.trim())
+                        format!("__pp_range({start}, {end}, step: {})", rest.trim())
                     } else {
-                        format!("std.range({start}, {end}, step: {step})")
+                        format!("__pp_range({start}, {end}, step: {step})")
                     }
                 }
                 _ => return Err("expected `range(stop)`, `range(start, stop)`, or `range(start, stop, step)`".into()),
@@ -1165,7 +1165,7 @@ mod tests {
         assert_eq!(t("lambda a, b: a + b"), "((a, b) => (a + b))");
         assert_eq!(t("price | currency('USD')"), "__pp_f_currency(price, \"USD\")");
         assert_eq!(t("round(x, digits=2)"), "std.calc.round(x, digits: 2)");
-        assert_eq!(t("range(0, 10, 2)"), "std.range(0, 10, step: 2)");
+        assert_eq!(t("range(0, 10, 2)"), "__pp_range(0, 10, step: 2)");
         assert_eq!(t("log(8, 2)"), "std.calc.log(8, base: 2)");
         assert_eq!(t("asin(x)"), "std.calc.asin(x).rad()");
         assert_eq!(t("s.strip('x')"), "s.trim(\"x\")");

@@ -33,7 +33,18 @@ impl<'a> Gen<'a> {
                 self.w("];");
             }
             Inline::Code(c) => self.w(&format!("#std.raw({});", quote(c))),
-            Inline::Math(m) => self.w(&format!("${m}$")),
+            Inline::Math(m) => {
+                if !self.security.allow_math_code && !is_std_path(&ctx.file.path) && math_has_code(m) {
+                    let line = self.marks.last().map_or(0, |(_, _, l)| *l);
+                    self.errors.push(
+                        Diagnostic::error("Typst code (`#...`) inside math blocks is disabled by security policy")
+                            .at(&ctx.file.path, line)
+                            .hint("escape literal `#` as `\\#` or enable `allow_math_code`"),
+                    );
+                    return;
+                }
+                self.w(&format!("${m}$"));
+            }
             Inline::Link { url, body } => {
                 self.w(&format!("#std.link({})[", quote(url)));
                 self.inlines(ctx, body, true);
@@ -142,6 +153,14 @@ impl<'a> Gen<'a> {
             }
             Item::Raw { code, line } => {
                 self.mark(ctx.file, *line);
+                if !self.security.allows_typst_in(&ctx.file.path) {
+                    self.errors.push(
+                        Diagnostic::error("`<typst>` blocks are disabled by security policy")
+                            .at(&ctx.file.path, *line)
+                            .hint("remove `<typst>` or run with a permissive security policy"),
+                    );
+                    return;
+                }
                 self.w(code);
                 if block {
                     self.w("\n");

@@ -22,7 +22,7 @@ fn prepare_mit_expliziten_daten_ohne_beispieldaten() {
     let p = files(&[("+document.prs", "---\ndata: beispiel.json\nprops:\n  name: string\n---\nHallo {name}\n")]);
     let prepared = p.prepare().expect("prepare() darf bei expliziten Daten nicht am fehlenden `data:` scheitern");
     let d = parse_json(r#"{"name":"Anna"}"#).unwrap();
-    let opts = Options { data: Some(&d), today: None };
+    let opts = Options { data: Some(&d), today: None , ..Default::default() };
     let out = prepared.render(&opts).expect("Render mit expliziten Daten");
     assert!(out.pdf.starts_with(b"%PDF"));
     assert!(prepared.typst_source(&opts).expect("typst_source").contains("Hallo"));
@@ -44,7 +44,7 @@ fn prepared_rendert_mehrfach_mit_denselben_dateien() {
     let p = files(&[("+document.prs", "---\nprops:\n  name: string\n---\n# Titel\n\nHallo {name}\n")]);
     let prepared = p.prepare().unwrap();
     let d = parse_json(r#"{"name":"Anna"}"#).unwrap();
-    let opts = Options { data: Some(&d), today: Some((2026, 12, 6)) };
+    let opts = Options { data: Some(&d), today: Some((2026, 12, 6)), ..Default::default() };
     let first = prepared.render(&opts).expect("erster Render");
     let second = prepared.render(&opts).expect("zweiter Render");
     assert!(first.pdf.starts_with(b"%PDF"));
@@ -59,7 +59,7 @@ fn laufzeitfehler_aus_prelude_zeigt_auf_die_prs_stelle() {
     // Fehler soll trotzdem auf die auslösende Zeile im Dokument zeigen.
     let p = files(&[("+document.prs", "---\nprops:\n  n: string\n---\nErste Zeile\n\nWert: {n | date}\n")]);
     let d = parse_json(r#"{"n": "kaputt"}"#).unwrap();
-    let err = p.render(&Options { data: Some(&d), today: None }).err().expect("Fehler erwartet");
+    let err = p.render(&Options { data: Some(&d), today: None , ..Default::default() }).err().expect("Fehler erwartet");
     let first = &err[0];
     assert_eq!(first.file.as_deref(), Some("+document.prs"), "{err:?}");
     assert_eq!(first.line, Some(7), "{err:?}");

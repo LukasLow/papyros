@@ -29,6 +29,7 @@ use crate::css::{self, Display, Position, Rule, Selector, Styled, Wrapper};
 use crate::diag::{Diagnostic, suggest};
 use crate::expr::quote;
 use crate::front::{self, Prop, Ty};
+use crate::security::{SecurityPolicy, is_std_path, math_has_code};
 use util::dedupe;
 
 const PRELUDE: &str = include_str!("../prelude.typ");
@@ -52,6 +53,7 @@ pub struct Input<'a> {
     pub files: &'a BTreeMap<String, Vec<u8>>,
     pub data: Option<&'a Json>,
     pub today: Option<(i32, u8, u8)>,
+    pub security: SecurityPolicy,
 }
 
 #[derive(Clone, Copy)]
@@ -107,6 +109,7 @@ struct Gen<'a> {
     inc_stack: Vec<String>,
     /// Gerade expandierte Fußnoten als (Datei, `[^id]`) – Zyklusschutz.
     fn_stack: Vec<(String, String)>,
+    security: SecurityPolicy,
     /// Puffer für `#set std.page(…)`-Code je offener Ebene (Dokument, Komponente).
     hoists: Vec<Vec<Hoisted>>,
 }
@@ -156,6 +159,7 @@ pub fn generate(input: Input) -> Result<Generated, Vec<Diagnostic>> {
         used_bibliography: false,
         inc_stack: vec![],
         fn_stack: vec![],
+        security: input.security,
         hoists: vec![],
     };
     g.program(input.data, input.today);

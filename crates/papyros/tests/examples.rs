@@ -8,7 +8,7 @@ use papyros::{Options, Project};
 #[ignore = "langsam (~3 s, baut alle Beispielprojekte) – läuft mit `cargo slow`"]
 fn alle_beispiele_bauen() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    let opts = Options { data: None, today: Some((2026, 12, 6)) };
+    let opts = Options { data: None, today: Some((2026, 12, 6)), ..Default::default() };
     let mut count = 0;
     for entry in std::fs::read_dir(&dir).expect("examples/") {
         let path = entry.expect("Eintrag").path();

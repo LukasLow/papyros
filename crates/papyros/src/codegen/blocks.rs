@@ -74,6 +74,14 @@ impl<'a> Gen<'a> {
             }
             Block::Math { tex, label, line } => {
                 self.mark(ctx.file, *line);
+                if !self.security.allow_math_code && !is_std_path(&ctx.file.path) && math_has_code(tex) {
+                    self.errors.push(
+                        Diagnostic::error("Typst code (`#...`) inside math blocks is disabled by security policy")
+                            .at(&ctx.file.path, *line)
+                            .hint("escape literal `#` as `\\#` or enable `allow_math_code`"),
+                    );
+                    return;
+                }
                 self.w(&format!("$ {tex} $"));
                 if let Some(l) = label
                     && label_ok(l)

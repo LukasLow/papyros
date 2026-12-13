@@ -14,14 +14,14 @@
 //! ```
 
 use papyros_cli::watch;
-use papyros_cli::{build_project, check_all, format_path, load_data, open, pack, print_diags, print_std, strict_fail, templates, unpack};
+use papyros_cli::{build_project_with_security, check_all_with_security, format_path, load_data, open, pack, print_diags, print_std, strict_fail, templates, unpack};
 
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
 use akku::cli::{Arg, Command, Matches};
-use papyros::Diagnostic;
+use papyros::{Diagnostic, SecurityPolicy};
 
 fn main() -> ExitCode {
     let cmd = Command::new("papyros")
@@ -48,7 +48,9 @@ fn main() -> ExitCode {
                         .help("Output target instead of .out/: file (single document), directory (batch), or `-` for stdout"),
                 )
                 .arg(Arg::flag("typst").long("emit-typst").help("Also write generated Typst source next to the output"))
-                .arg(Arg::flag("strict").long("strict").help("Treat warnings as errors (non-zero exit code, for CI)")),
+                .arg(Arg::flag("strict").long("strict").help("Treat warnings as errors (non-zero exit code, for CI)"))
+                .arg(Arg::flag("safe").long("safe").help("Enable sandbox safe mode (blocks user <typst>, math code, source reads; sets page/loop limits)"))
+                .arg(Arg::option("max-pages").long("max-pages").value_name("N").help("Maximum allowed rendered pages")),
         )
         .subcommand(
             Command::new("check")
@@ -61,7 +63,9 @@ fn main() -> ExitCode {
                         .value_name("FILE")
                         .help("Input data like `build`: .json, .jsonl, or `-` (stdin) – validates every record"),
                 )
-                .arg(Arg::flag("strict").long("strict").help("Treat warnings as errors (non-zero exit code, for CI)")),
+                .arg(Arg::flag("strict").long("strict").help("Treat warnings as errors (non-zero exit code, for CI)"))
+                .arg(Arg::flag("safe").long("safe").help("Enable sandbox safe mode (blocks user <typst>, math code, source reads; sets page/loop limits)"))
+                .arg(Arg::option("max-pages").long("max-pages").value_name("N").help("Maximum allowed rendered pages")),
         )
         .subcommand(
             Command::new("watch")
@@ -131,7 +135,8 @@ fn build(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     let format = m.get_str("format").unwrap_or("pdf");
     let out = m.get_str("out");
     let start = Instant::now();
-    let written = build_project(&path, &project, &data, m.get_flag("typst"), format, out, m.get_flag("strict"))?;
+    let security = parse_security(m)?;
+    let written = build_project_with_security(&path, &project, &data, m.get_flag("typst"), format, out, m.get_flag("strict"), security)?;
     let ms = start.elapsed().as_millis();
     // With `-o -`, stdout carries the PDF: keep summary on stderr.
     let say = |line: String| {
@@ -152,7 +157,8 @@ fn build(m: &Matches) -> Result<(), Vec<Diagnostic>> {
 fn check(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     let (_, project) = open(m)?;
     let data = load_data(m.get_str("data"))?;
-    let (errors, warnings) = check_all(&project, &data);
+    let security = parse_security(m)?;
+    let (errors, warnings) = check_all_with_security(&project, &data, security);
     print_diags(&warnings);
     if !errors.is_empty() {
         return Err(errors);
@@ -183,4 +189,15 @@ fn fmt_cmd(m: &Matches) -> Result<(), Vec<Diagnostic>> {
         println!("\x1b[1;32m✓\x1b[0m formatted {changed} of {total} {}", if total == 1 { "file" } else { "files" });
     }
     Ok(())
+}
+
+fn parse_security(m: &Matches) -> Result<SecurityPolicy, Vec<Diagnostic>> {
+    let mut policy = if m.get_flag("safe") { SecurityPolicy::sandbox() } else { SecurityPolicy::permissive() };
+    if let Some(raw) = m.get_str("max-pages") {
+        let n = raw
+            .parse::<usize>()
+            .map_err(|_| vec![Diagnostic::error(format!("--max-pages: expected non-negative integer, found `{raw}`"))])?;
+        policy.max_pages = Some(n);
+    }
+    Ok(policy)
 }

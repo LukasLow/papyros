@@ -6,7 +6,7 @@
 use papyros::{Options, Project, parse_json};
 
 fn options(data: Option<&papyros::Json>) -> Options<'_> {
-    Options { data, today: Some((2026, 5, 7)) }
+    Options { data, today: Some((2026, 5, 7)), ..Default::default() }
 }
 
 fn render_text(src: &str, json: Option<&str>) -> String {

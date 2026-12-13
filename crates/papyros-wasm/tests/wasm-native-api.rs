@@ -1,7 +1,7 @@
 //! Native tests for `papyros-wasm` helpers (structured diagnostics, data/date parsing, schema/SVG/Prepared).
 
 use papyros::{Diagnostic, Json, Options, Project};
-use papyros_wasm::{check_result_json, decode_data, diagnostics_to_json, parse_today, text_to_bytes};
+use papyros_wasm::{check_result_json, decode_data, diagnostics_to_json, parse_security_json, parse_today, text_to_bytes};
 
 #[test]
 fn structured_diagnostics_json_preserves_fields() {
@@ -52,10 +52,30 @@ fn owned_prepared_renders_pdf_svg_and_schema() {
     let d2 = decode_data(Some(text_to_bytes(r#"{"name":"Bob"}"#))).unwrap();
     let today = parse_today(Some("2026-12-06".into())).unwrap();
 
-    let pdf1 = prepared.render(&Options { data: d1.as_ref(), today }).expect("pdf render");
+    let pdf1 = prepared.render(&Options { data: d1.as_ref(), today, ..Default::default() }).expect("pdf render");
     assert!(pdf1.pdf.starts_with(b"%PDF"));
 
-    let svg2 = prepared.render_svg(&Options { data: d2.as_ref(), today }).expect("svg render");
+    let svg2 = prepared.render_svg(&Options { data: d2.as_ref(), today, ..Default::default() }).expect("svg render");
     assert_eq!(svg2.pages.len(), 1);
     assert!(svg2.pages[0].contains("<svg"));
+}
+
+#[test]
+fn parse_security_json_supports_easy_safe_mode_and_fine_grained_overrides() {
+    let easy = papyros::parse_json(r#"{"safeMode": true}"#).unwrap();
+    assert_eq!(parse_security_json(&easy).unwrap(), papyros::SecurityPolicy::sandbox());
+
+    let custom = papyros::parse_json(
+        r#"{"preset": "sandbox", "typst": "deny-all", "maxPages": 25, "maxLoopIterations": null, "allowMathCode": true}"#,
+    )
+    .unwrap();
+    let policy = parse_security_json(&custom).unwrap();
+    assert_eq!(policy.typst, papyros::TypstPolicy::DenyAll);
+    assert_eq!(policy.max_pages, Some(25));
+    assert_eq!(policy.max_loop_iterations, None);
+    assert!(policy.allow_math_code);
+    assert!(policy.block_source_reads);
+
+    let bad = papyros::parse_json(r#"{"typst": "bogus"}"#).unwrap();
+    assert!(parse_security_json(&bad).is_err());
 }

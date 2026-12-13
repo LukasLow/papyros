@@ -10,7 +10,7 @@ use papyros::{Options, Project, parse_json};
 
 fn seiten(p: &Project, data: Option<&str>) -> Vec<String> {
     let json = data.map(|d| parse_json(d).unwrap());
-    let opts = Options { data: json.as_ref(), today: Some((2026, 12, 6)) };
+    let opts = Options { data: json.as_ref(), today: Some((2026, 12, 6)), ..Default::default() };
     match p.extract_text(&opts) {
         Ok(pages) => pages,
         Err(e) => panic!("Render-Fehler:\n{}", e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")),
@@ -19,7 +19,7 @@ fn seiten(p: &Project, data: Option<&str>) -> Vec<String> {
 
 fn typst(p: &Project, data: Option<&str>) -> String {
     let json = data.map(|d| parse_json(d).unwrap());
-    let opts = Options { data: json.as_ref(), today: Some((2026, 12, 6)) };
+    let opts = Options { data: json.as_ref(), today: Some((2026, 12, 6)), ..Default::default() };
     match p.typst_source(&opts) {
         Ok(code) => code,
         Err(e) => panic!("Codegen-Fehler:\n{}", e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")),

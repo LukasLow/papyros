@@ -397,7 +397,7 @@ fn rebuild(path: &Path, data: Option<&str>) {
         let data = crate::load_data(data).map_err(|e| (e, vec![]))?;
         let prepared = project.prepare().map_err(|e| (e, vec![]))?;
         // Vorschau = erster Lauf: Beispieldaten oder der erste Datensatz.
-        let opts = Options { data: data.runs().first().and_then(|(d, _)| *d), today: crate::today() };
+        let opts = Options { data: data.runs().first().and_then(|(d, _)| *d), today: crate::today(), ..Default::default() };
         // PDF und SVG aus **einer** Kompilierung (Warnungen sonst doppelt).
         let (pdf, svgs, warnings) = build_preview(&prepared, &opts).map_err(|e| (e, vec![]))?;
         let out_dir = crate::out_dir(path);

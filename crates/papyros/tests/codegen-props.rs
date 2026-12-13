@@ -16,7 +16,7 @@ fn fehler_text(e: &[Diagnostic]) -> String {
 /// Erzeugter Typst-Code (Codegen-Fehler sind hier ein Testfehler).
 fn code(p: &Project, data: Option<&str>) -> String {
     let json = data.map(|d| parse_json(d).unwrap());
-    let opts = Options { data: json.as_ref(), today: Some((2026, 1, 2)) };
+    let opts = Options { data: json.as_ref(), today: Some((2026, 1, 2)), ..Default::default() };
     match p.typst_source(&opts) {
         Ok(c) => c,
         Err(e) => panic!("Codegen-Fehler:\n{}", fehler_text(&e)),
@@ -26,7 +26,7 @@ fn code(p: &Project, data: Option<&str>) -> String {
 /// Fehlermeldungen aus dem Codegen (oder Panik, wenn keine kommt).
 fn code_fehler(p: &Project, data: Option<&str>) -> String {
     let json = data.map(|d| parse_json(d).unwrap());
-    let opts = Options { data: json.as_ref(), today: Some((2026, 1, 2)) };
+    let opts = Options { data: json.as_ref(), today: Some((2026, 1, 2)), ..Default::default() };
     match p.typst_source(&opts) {
         Ok(c) => panic!("Fehler erwartet, Codegen lief aber durch:\n{c}"),
         Err(e) => fehler_text(&e),
@@ -35,7 +35,7 @@ fn code_fehler(p: &Project, data: Option<&str>) -> String {
 
 fn seiten(p: &Project, data: Option<&str>) -> Vec<String> {
     let json = data.map(|d| parse_json(d).unwrap());
-    let opts = Options { data: json.as_ref(), today: Some((2026, 1, 2)) };
+    let opts = Options { data: json.as_ref(), today: Some((2026, 1, 2)), ..Default::default() };
     match p.extract_text(&opts) {
         Ok(pages) => pages,
         Err(e) => panic!("Render-Fehler:\n{}", fehler_text(&e)),

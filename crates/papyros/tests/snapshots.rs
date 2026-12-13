@@ -25,7 +25,7 @@ props:
 "#,
     );
     let data = parse_json(r#"{"items":[{"name":"A","price":10},{"name":"B","price":25.5}]}"#).unwrap();
-    let opts = Options { data: Some(&data), today: Some((2026, 12, 6)) };
+    let opts = Options { data: Some(&data), today: Some((2026, 12, 6)), ..Default::default() };
     let typst = p.typst_source(&opts).unwrap();
     assert!(typst.starts_with("#let __pp_lang = \"en\"\n"));
     let body = body_after_prelude(&typst);
@@ -57,7 +57,7 @@ c
 #[test]
 fn inhalt_lokalisierung_de_und_en() {
     let data = parse_json(r#"{"price": 1234.5, "date": "2026-12-06"}"#).unwrap();
-    let opts = Options { data: Some(&data), today: Some((2026, 12, 6)) };
+    let opts = Options { data: Some(&data), today: Some((2026, 12, 6)), ..Default::default() };
 
     let en = Project::from_source(
         "---\nlang: en\nprops:\n  price: number\n  date: date\n---\n\

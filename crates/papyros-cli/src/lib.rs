@@ -9,7 +9,7 @@ pub mod watch;
 use std::path::{Path, PathBuf};
 
 use akku::cli::Matches;
-use papyros::{Diagnostic, Json, Options, Project, Severity};
+use papyros::{Diagnostic, Json, Options, Project, SecurityPolicy, Severity};
 
 pub fn print_diags(list: &[Diagnostic]) {
     for d in list {
@@ -285,6 +285,19 @@ pub fn build_project(
     out: Option<&str>,
     strict: bool,
 ) -> Result<Vec<(PathBuf, usize)>, Vec<Diagnostic>> {
+    build_project_with_security(path, project, data, emit_typst, format, out, strict, SecurityPolicy::permissive())
+}
+
+pub fn build_project_with_security(
+    path: &Path,
+    project: &Project,
+    data: &DataSource,
+    emit_typst: bool,
+    format: &str,
+    out: Option<&str>,
+    strict: bool,
+    security: SecurityPolicy,
+) -> Result<Vec<(PathBuf, usize)>, Vec<Diagnostic>> {
     let as_svg = match format.to_lowercase().as_str() {
         "pdf" => false,
         "svg" => true,
@@ -329,7 +342,7 @@ pub fn build_project(
     let mut all_errors = vec![];
     for (i, (d, idx)) in runs.iter().enumerate() {
         let name = &namen[i];
-        let opts = Options { data: *d, today: today() };
+        let opts = Options { data: *d, today: today(), security };
         let quelle = if as_svg {
             match prepared.render_svg(&opts) {
                 Ok(o) => {
@@ -392,6 +405,10 @@ pub fn build_project(
 ///
 /// Liefert `(Fehler, Warnungen)`; `errors` ist leer, wenn alles kompiliert.
 pub fn check_all(project: &Project, data: &DataSource) -> (Vec<Diagnostic>, Vec<Diagnostic>) {
+    check_all_with_security(project, data, SecurityPolicy::permissive())
+}
+
+pub fn check_all_with_security(project: &Project, data: &DataSource, security: SecurityPolicy) -> (Vec<Diagnostic>, Vec<Diagnostic>) {
     let prepared = match project.prepare() {
         Ok(p) => p,
         Err(e) => return (e, vec![]),
@@ -399,7 +416,7 @@ pub fn check_all(project: &Project, data: &DataSource) -> (Vec<Diagnostic>, Vec<
     let mut errors = vec![];
     let mut warnings = vec![];
     for (d, idx) in data.runs() {
-        match prepared.check(&Options { data: d, today: today() }) {
+        match prepared.check(&Options { data: d, today: today(), security }) {
             Ok(w) => warnings.extend(w),
             Err(mut e) => {
                 mit_datensatz(&mut e, idx);

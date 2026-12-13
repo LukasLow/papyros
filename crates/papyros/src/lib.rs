@@ -22,6 +22,7 @@ pub mod front;
 pub mod markdown;
 pub mod parse;
 pub mod schema;
+pub mod security;
 pub mod stdlib;
 pub mod value;
 mod world;
@@ -31,6 +32,7 @@ use std::sync::OnceLock;
 
 pub use akku::json::{Object as JsonObject, Value as Json};
 pub use diag::{Diagnostic, Severity};
+pub use security::{SecurityPolicy, TypstPolicy};
 pub use world::{FontCatalog, FontInfo, font_infos};
 use typst::WorldExt;
 use typst::foundations::Bytes;
@@ -44,13 +46,64 @@ pub struct Project {
     name: String,
 }
 
-/// Optionen für eine Kompilierung.
+/// Compilation options (input data, date, and security/resource policy).
 #[derive(Default, Clone, Copy)]
 pub struct Options<'a> {
-    /// Daten für die Props von `+document.prs`. `None` = Beispieldaten aus `data:` im Kopf.
+    /// Input data for `+document.prs` props. `None` = sample data from `data:` in frontmatter.
     pub data: Option<&'a Json>,
-    /// Datum für `today` (Jahr, Monat, Tag).
+    /// Date for `today` `(year, month, day)`.
     pub today: Option<(i32, u8, u8)>,
+    /// Security policy and resource limits (defaults to [`SecurityPolicy::permissive()`]).
+    pub security: SecurityPolicy,
+}
+
+impl<'a> Options<'a> {
+    /// Permissive default options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Easy safe-mode preset with sensible multi-tenant defaults ([`SecurityPolicy::sandbox()`]):
+    /// blocks user `<typst>` blocks (built-in `std/` remains usable), blocks `#...` code in math,
+    /// blocks `std.read` of `.prs`/`.json` files, caps pages at 100 and loops at 10,000 iterations.
+    pub fn safe() -> Self {
+        Self { security: SecurityPolicy::sandbox(), ..Self::default() }
+    }
+
+    /// Alias for [`Options::safe()`].
+    pub fn sandbox() -> Self {
+        Self::safe()
+    }
+
+    /// Strict preset ([`SecurityPolicy::strict()`]): same as `safe()`, also disables `<typst>` inside `std/`.
+    pub fn strict() -> Self {
+        Self { security: SecurityPolicy::strict(), ..Self::default() }
+    }
+
+    pub fn with_data(mut self, data: &'a Json) -> Self {
+        self.data = Some(data);
+        self
+    }
+
+    pub fn with_today(mut self, today: (i32, u8, u8)) -> Self {
+        self.today = Some(today);
+        self
+    }
+
+    pub fn with_security(mut self, security: SecurityPolicy) -> Self {
+        self.security = security;
+        self
+    }
+
+    pub fn with_safe_mode(mut self) -> Self {
+        self.security = SecurityPolicy::sandbox();
+        self
+    }
+
+    pub fn with_max_pages(mut self, max_pages: usize) -> Self {
+        self.security.max_pages = Some(max_pages);
+        self
+    }
 }
 
 /// Ergebnis einer erfolgreichen Kompilierung.
@@ -128,7 +181,7 @@ const MAX_DIR_DEPTH: usize = 3;
 pub fn render(source: &str, data_json: Option<&str>) -> Result<Vec<u8>, Vec<Diagnostic>> {
     let project = Project::from_source(source);
     let data = data_json.map(parse_json).transpose().map_err(|e| vec![e])?;
-    project.render(&Options { data: data.as_ref(), today: None }).map(|o| o.pdf)
+    project.render(&Options { data: data.as_ref(), today: None, ..Default::default() }).map(|o| o.pdf)
 }
 
 pub fn parse_json(text: &str) -> Result<Json, Diagnostic> {
@@ -445,7 +498,7 @@ impl<'a> Prepared<'a> {
 
     pub fn typst_source(&self, opts: &Options) -> Result<String, Vec<Diagnostic>> {
         let data = self.data_for(opts)?;
-        let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today })?;
+        let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today, security: opts.security })?;
         Ok(generated.code)
     }
 
@@ -474,8 +527,8 @@ impl<'a> Prepared<'a> {
     /// danach aus demselben Lauf ([`CompiledDocument`]).
     pub fn compile(&self, opts: &Options) -> Result<CompiledDocument, Vec<Diagnostic>> {
         let data = self.data_for(opts)?;
-        let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today })?;
-        let world = world::MemoryWorld::new(generated.code.clone(), &self.files, &self.fonts, opts.today);
+        let generated = codegen::generate(codegen::Input { unit: &self.unit, files: &self.project.files, data, today: opts.today, security: opts.security })?;
+        let world = world::MemoryWorld::new(generated.code.clone(), &self.files, &self.fonts, opts.today, opts.security.block_source_reads);
         let warned = typst::compile::<PagedDocument>(&world);
         let mut warnings = generated.warnings.clone();
         warnings.extend(warned.warnings.iter().map(|d| map_diag(&world, &generated.marks, d, Severity::Warning)));
@@ -483,6 +536,17 @@ impl<'a> Prepared<'a> {
             Ok(doc) => doc,
             Err(errors) => return Err(errors.iter().map(|d| map_diag(&world, &generated.marks, d, Severity::Error)).collect()),
         };
+        if let Some(max) = opts.security.max_pages
+            && document.pages().len() > max
+        {
+            return Err(vec![
+                Diagnostic::error(format!(
+                    "document exceeds page limit ({} pages, max {max})",
+                    document.pages().len()
+                ))
+                .hint("reduce document length or raise the `max_pages` limit"),
+            ]);
+        }
         Ok(CompiledDocument { document, warnings, source: generated.code })
     }
 }

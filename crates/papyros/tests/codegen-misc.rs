@@ -5,11 +5,11 @@
 use papyros::{Json, Options, Project, parse_json};
 
 fn opts() -> Options<'static> {
-    Options { data: None, today: Some((2026, 12, 6)) }
+    Options { data: None, today: Some((2026, 12, 6)), ..Default::default() }
 }
 
 fn opts_mit(data: &Json) -> Options<'_> {
-    Options { data: Some(data), today: Some((2026, 12, 6)) }
+    Options { data: Some(data), today: Some((2026, 12, 6)), ..Default::default() }
 }
 
 fn fehler_text(e: Vec<papyros::Diagnostic>) -> String {
@@ -36,7 +36,7 @@ fn fehler(src: &str) -> String {
 
 fn fehler_daten(src: &str, data: Option<&Json>) -> String {
     let p = Project::from_source(src);
-    let opts = Options { data, today: Some((2026, 12, 6)) };
+    let opts = Options { data, today: Some((2026, 12, 6)), ..Default::default() };
     match p.typst_source(&opts) {
         Ok(_) => String::new(),
         Err(e) => fehler_text(e),

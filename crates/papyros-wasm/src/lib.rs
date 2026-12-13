@@ -17,7 +17,7 @@
 //! ```
 
 use js_sys::{Array, Error as JsErrorObj, Map, Object, Reflect, Uint8Array};
-use papyros::{Diagnostic, FontCatalog, Json, Options, Project, Severity};
+use papyros::{Diagnostic, FontCatalog, Json, Options, Project, SecurityPolicy, Severity, TypstPolicy};
 use wasm_bindgen::prelude::*;
 
 /// Bytes passed from JavaScript; `None` for `null`/`undefined`.
@@ -185,11 +185,95 @@ fn strings_to_js_array(items: Vec<String>) -> Array {
     arr
 }
 
+
+/// Parse a security policy JSON object (pure Rust, testable natively).
+///
+/// Supports either the easy boolean `{ "safeMode": true }` (uses `SecurityPolicy::sandbox()`)
+/// or fine-grained overrides:
+/// `{ "preset": "permissive"|"sandbox"|"strict", "safeMode": bool, "typst": "allow-all"|"std-only"|"deny-all", "allowMathCode": bool, "maxPages": number|null, "maxLoopIterations": number|null, "blockSourceReads": bool }`.
+pub fn parse_security_json(val: &Json) -> Result<SecurityPolicy, String> {
+    let Some(obj) = val.as_object() else {
+        return Err("security: expected a JSON object".into());
+    };
+    let mut policy = if let Some(preset) = obj.get("preset").and_then(Json::as_str) {
+        match preset {
+            "permissive" => SecurityPolicy::permissive(),
+            "sandbox" | "safe" => SecurityPolicy::sandbox(),
+            "strict" => SecurityPolicy::strict(),
+            other => return Err(format!("security.preset: unknown preset `{other}` (allowed: permissive, sandbox, strict)")),
+        }
+    } else if obj.get("safeMode").and_then(Json::as_bool) == Some(true) {
+        SecurityPolicy::sandbox()
+    } else {
+        SecurityPolicy::permissive()
+    };
+
+    if let Some(t) = obj.get("typst").and_then(Json::as_str) {
+        policy.typst = match t {
+            "allow-all" | "allowAll" | "all" => TypstPolicy::AllowAll,
+            "std-only" | "stdOnly" | "std" => TypstPolicy::StdOnly,
+            "deny-all" | "denyAll" | "none" => TypstPolicy::DenyAll,
+            other => return Err(format!("security.typst: unknown value `{other}` (allowed: allow-all, std-only, deny-all)")),
+        };
+    }
+    if let Some(b) = obj.get("allowMathCode").and_then(Json::as_bool) {
+        policy.allow_math_code = b;
+    }
+    if let Some(v) = obj.get("maxPages") {
+        policy.max_pages = match v {
+            Json::Null => None,
+            Json::Number(n) => {
+                let Some(i) = n.as_i64().filter(|&i| i >= 0) else {
+                    return Err("security.maxPages: expected non-negative integer or null".into());
+                };
+                Some(i as usize)
+            }
+            _ => return Err("security.maxPages: expected non-negative integer or null".into()),
+        };
+    }
+    if let Some(v) = obj.get("maxLoopIterations") {
+        policy.max_loop_iterations = match v {
+            Json::Null => None,
+            Json::Number(n) => {
+                let Some(i) = n.as_i64().filter(|&i| i >= 0) else {
+                    return Err("security.maxLoopIterations: expected non-negative integer or null".into());
+                };
+                Some(i as usize)
+            }
+            _ => return Err("security.maxLoopIterations: expected non-negative integer or null".into()),
+        };
+    }
+    if let Some(b) = obj.get("blockSourceReads").and_then(Json::as_bool) {
+        policy.block_source_reads = b;
+    }
+    Ok(policy)
+}
+
+fn parse_security_js(val: &JsValue) -> Result<SecurityPolicy, JsValue> {
+    if val.is_null() || val.is_undefined() {
+        return Ok(SecurityPolicy::permissive());
+    }
+    if let Some(b) = val.as_bool() {
+        return Ok(if b { SecurityPolicy::sandbox() } else { SecurityPolicy::permissive() });
+    }
+    let json_str = if let Some(s) = val.as_string() {
+        s
+    } else {
+        js_sys::JSON::stringify(val)
+            .map_err(|_| js_single_err("security: could not serialize options object"))?
+            .as_string()
+            .ok_or_else(|| js_single_err("security: expected boolean or options object"))?
+    };
+    let parsed = papyros::parse_json(&json_str).map_err(|e| js_err(vec![e]))?;
+    parse_security_json(&parsed).map_err(js_single_err)
+}
+
 /// Reusable prepared papyros project: parses files and builds the `FontBook` once,
 /// then renders PDF, SVG, text, or diagnostics repeatedly with different data.
 #[wasm_bindgen]
 pub struct Prepared {
     inner: papyros::Prepared<'static>,
+    security: SecurityPolicy,
 }
 
 #[wasm_bindgen]
@@ -199,28 +283,41 @@ impl Prepared {
     #[wasm_bindgen(js_name = fromFiles)]
     pub fn from_files(files: JsValue, fonts: JsValue) -> Result<Prepared, JsValue> {
         let project = Project::from_files(collect_files(&files)).map_err(|e| js_err(vec![e]))?;
-        Ok(Prepared { inner: prepare_project(project, &fonts)? })
+        Ok(Prepared { inner: prepare_project(project, &fonts)?, security: SecurityPolicy::permissive() })
     }
 
     /// Prepare a single `.prs` source string, optionally registering additional font buffers.
     #[wasm_bindgen(js_name = fromSource)]
     pub fn from_source(source: &str, fonts: JsValue) -> Result<Prepared, JsValue> {
         let project = Project::from_source(source);
-        Ok(Prepared { inner: prepare_project(project, &fonts)? })
+        Ok(Prepared { inner: prepare_project(project, &fonts)?, security: SecurityPolicy::permissive() })
     }
 
     /// Prepare a packed `.papyros` archive (Zip bytes), optionally registering additional font buffers.
     #[wasm_bindgen(js_name = fromZip)]
     pub fn from_zip(bytes: &[u8], fonts: JsValue) -> Result<Prepared, JsValue> {
         let project = Project::from_zip(bytes).map_err(|e| js_err(vec![e]))?;
-        Ok(Prepared { inner: prepare_project(project, &fonts)? })
+        Ok(Prepared { inner: prepare_project(project, &fonts)?, security: SecurityPolicy::permissive() })
+    }
+
+    /// Enable or disable the easy sandbox safe-mode preset (`SecurityPolicy::sandbox()`).
+    #[wasm_bindgen(js_name = setSafeMode)]
+    pub fn set_safe_mode(&mut self, enabled: bool) {
+        self.security = if enabled { SecurityPolicy::sandbox() } else { SecurityPolicy::permissive() };
+    }
+
+    /// Configure fine-grained security policy & limits from a boolean, JSON string, or JS object.
+    #[wasm_bindgen(js_name = setSecurity)]
+    pub fn set_security(&mut self, options: JsValue) -> Result<(), JsValue> {
+        self.security = parse_security_js(&options)?;
+        Ok(())
     }
 
     /// Render the prepared project to PDF (`Uint8Array`).
     pub fn render(&self, data: JsValue, today: Option<String>) -> Result<Vec<u8>, JsValue> {
         let data = parse_data(&data)?;
         let today = parse_today(today).map_err(js_single_err)?;
-        let opts = Options { data: data.as_ref(), today };
+        let opts = Options { data: data.as_ref(), today, security: self.security };
         self.inner.render(&opts).map(|o| o.pdf).map_err(js_err)
     }
 
@@ -229,7 +326,7 @@ impl Prepared {
     pub fn render_svg(&self, data: JsValue, today: Option<String>) -> Result<Array, JsValue> {
         let data = parse_data(&data)?;
         let today = parse_today(today).map_err(js_single_err)?;
-        let opts = Options { data: data.as_ref(), today };
+        let opts = Options { data: data.as_ref(), today, security: self.security };
         self.inner.render_svg(&opts).map(|o| strings_to_js_array(o.pages)).map_err(js_err)
     }
 
@@ -237,7 +334,7 @@ impl Prepared {
     pub fn check(&self, data: JsValue, today: Option<String>) -> Result<JsValue, JsValue> {
         let data = parse_data(&data)?;
         let today = parse_today(today).map_err(js_single_err)?;
-        let opts = Options { data: data.as_ref(), today };
+        let opts = Options { data: data.as_ref(), today, security: self.security };
         let res = match self.inner.check(&opts) {
             Ok(warnings) => check_result_json(true, &warnings),
             Err(errors) => check_result_json(false, &errors),
@@ -250,7 +347,7 @@ impl Prepared {
     pub fn typst_source(&self, data: JsValue, today: Option<String>) -> Result<String, JsValue> {
         let data = parse_data(&data)?;
         let today = parse_today(today).map_err(js_single_err)?;
-        self.inner.typst_source(&Options { data: data.as_ref(), today }).map_err(js_err)
+        self.inner.typst_source(&Options { data: data.as_ref(), today, security: self.security }).map_err(js_err)
     }
 
     /// Extract rendered plain text per page (`string[]`).
@@ -258,7 +355,7 @@ impl Prepared {
     pub fn extract_text(&self, data: JsValue, today: Option<String>) -> Result<Array, JsValue> {
         let data = parse_data(&data)?;
         let today = parse_today(today).map_err(js_single_err)?;
-        self.inner.extract_text(&Options { data: data.as_ref(), today }).map(strings_to_js_array).map_err(js_err)
+        self.inner.extract_text(&Options { data: data.as_ref(), today, security: self.security }).map(strings_to_js_array).map_err(js_err)
     }
 
     /// Return structured metadata for all declared `props:`.
@@ -285,14 +382,14 @@ impl Prepared {
 fn run_pdf(project: Project, data: &JsValue, today: Option<String>) -> Result<Vec<u8>, JsValue> {
     let data = parse_data(data)?;
     let today = parse_today(today).map_err(js_single_err)?;
-    let opts = Options { data: data.as_ref(), today };
+    let opts = Options { data: data.as_ref(), today, ..Default::default() };
     project.render(&opts).map(|o| o.pdf).map_err(js_err)
 }
 
 fn run_svg(project: Project, data: &JsValue, today: Option<String>) -> Result<Array, JsValue> {
     let data = parse_data(data)?;
     let today = parse_today(today).map_err(js_single_err)?;
-    let opts = Options { data: data.as_ref(), today };
+    let opts = Options { data: data.as_ref(), today, ..Default::default() };
     project.render_svg(&opts).map(|o| strings_to_js_array(o.pages)).map_err(js_err)
 }
 
@@ -345,7 +442,7 @@ pub fn check(files: JsValue, data: JsValue, today: Option<String>) -> Result<JsV
     };
     let data = parse_data(&data)?;
     let today = parse_today(today).map_err(js_single_err)?;
-    let opts = Options { data: data.as_ref(), today };
+    let opts = Options { data: data.as_ref(), today, ..Default::default() };
     let res = match project.check(&opts) {
         Ok(warnings) => check_result_json(true, &warnings),
         Err(errors) => check_result_json(false, &errors),
@@ -372,7 +469,7 @@ pub fn props_schema(files: JsValue) -> Result<JsValue, JsValue> {
 pub fn typst_source(files: JsValue, data: JsValue) -> Result<String, JsValue> {
     let project = Project::from_files(collect_files(&files)).map_err(|e| js_err(vec![e]))?;
     let data = parse_data(&data)?;
-    project.typst_source(&Options { data: data.as_ref(), today: None }).map_err(js_err)
+    project.typst_source(&Options { data: data.as_ref(), today: None , ..Default::default() }).map_err(js_err)
 }
 
 /// Format a `.prs` source document canonically.

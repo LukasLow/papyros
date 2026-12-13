@@ -38,6 +38,7 @@ papyros build invoice.papyros --data rows.jsonl    # batch render: one PDF per l
 papyros build letter.papyros --data items.json     # JSON array [{...}, {...}] = one PDF per object
 cat rows.jsonl | papyros build letter.papyros -d - # read data from stdin (JSON or JSONL)
 papyros check letter.papyros --strict              # validate; treat warnings as errors (CI)
+papyros build untrusted.papyros --safe             # sandbox mode: blocks user <typst>, math code, source reads, caps pages/loops
 papyros schema invoice.papyros                     # export declared props as JSON Schema
 papyros fmt my-letter.papyros                      # format .prs files (`--check` for CI)
 papyros pack my-letter.papyros                     # pack directory into a single .papyros archive

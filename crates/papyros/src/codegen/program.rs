@@ -10,6 +10,10 @@ impl<'a> Gen<'a> {
 
         let lang = entry.front.lang.clone().unwrap_or_else(|| "en".into());
         self.w(&format!("#let __pp_lang = {}\n", quote(&lang)));
+        match self.security.max_loop_iterations {
+            Some(limit) => self.w(&format!("#let __pp_max_iter = {limit}\n")),
+            None => self.w("#let __pp_max_iter = none\n"),
+        }
         // Farbtabelle aus `value.rs` – eine Quelle für Rust und Typst.
         self.w(&crate::value::typst_named_colors());
         self.w(PRELUDE);

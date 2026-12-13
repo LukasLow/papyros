@@ -61,3 +61,5 @@ mod value_parsers;
 mod vscode_grammar;
 #[path = "zip_limits.rs"]
 mod zip_limits;
+#[path = "security.rs"]
+mod security;

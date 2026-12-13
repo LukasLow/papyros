@@ -11,7 +11,7 @@ use papyros::{Json, Options, Project, parse_json};
 const PRELUDE_ENDE: &str = "// ── Ende Prelude ─────────────────────────────────────────────────\n";
 
 fn optionen(data: &Option<Json>) -> Options<'_> {
-    Options { data: data.as_ref(), today: Some((2026, 12, 6)) }
+    Options { data: data.as_ref(), today: Some((2026, 12, 6)), ..Default::default() }
 }
 
 /// Rendern; bei Fehlern den erzeugten Typst-Code mit ausgeben.

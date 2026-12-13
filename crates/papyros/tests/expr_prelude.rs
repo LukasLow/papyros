@@ -5,7 +5,7 @@ use papyros::{Options, Project, parse_json};
 fn render_text(src: &str, json: Option<&str>) -> String {
     let p = Project::from_source(src);
     let data = json.map(|j| parse_json(j).unwrap());
-    let opts = Options { data: data.as_ref(), today: Some((2026, 5, 7)) };
+    let opts = Options { data: data.as_ref(), today: Some((2026, 5, 7)), ..Default::default() };
     p.extract_text(&opts).unwrap().join("\n")
 }
 
@@ -185,7 +185,7 @@ props:
 "#,
     );
     let data = parse_json(r#"{"user": {"name": null}}"#).unwrap();
-    let opts = Options { data: Some(&data), today: None };
+    let opts = Options { data: Some(&data), today: None , ..Default::default() };
     assert!(p.extract_text(&opts).is_err(), "null in required object field should fail");
 }
 

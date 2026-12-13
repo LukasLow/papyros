@@ -13,7 +13,7 @@ fn files(list: &[(&str, &str)]) -> Project {
 }
 
 fn opts<'a>(data: &'a Option<papyros::Json>) -> Options<'a> {
-    Options { data: data.as_ref(), today: Some((2026, 1, 2)) }
+    Options { data: data.as_ref(), today: Some((2026, 1, 2)), ..Default::default() }
 }
 
 fn parse(data: Option<&str>) -> Option<papyros::Json> {
