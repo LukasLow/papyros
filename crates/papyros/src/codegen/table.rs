@@ -102,7 +102,7 @@ impl<'a> Gen<'a> {
                         if styled.as_ref().is_some_and(|s| s.display == Display::None) {
                             continue;
                         }
-                        let span = if el.name.eq_ignore_ascii_case("cmp") { styled.as_ref() } else { None };
+                        let span = if el.name.eq_ignore_ascii_case("comp") { styled.as_ref() } else { None };
                         let colspan = span.and_then(|s| s.colspan.clone());
                         let rowspan = span.and_then(|s| s.rowspan.clone());
                         if colspan.is_some() || rowspan.is_some() {

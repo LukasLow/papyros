@@ -97,8 +97,8 @@ fn bindestrich_prop_wird_abgelehnt_attribut_bleibt_erlaubt() {
 
     // Attribute dürfen weiter `first-name` schreiben (`norm_key` vergleicht ohne `-`/`_`).
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Gruss first-name=\"Max\"/>\n"),
-        ("cmp/gruss.prs", "---\nprops:\n  first_name: string\n---\nHallo {first_name}\n"),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Gruss first-name=\"Max\"/>\n"),
+        ("comp/gruss.ppr", "---\nprops:\n  first_name: string\n---\nHallo {first_name}\n"),
     ]);
     assert!(text(&p, None).contains("Hallo Max"), "Attribut `first-name` erreicht die Prop nicht");
 }
@@ -112,16 +112,16 @@ fn bindestrich_in_objektfeldern_wird_abgelehnt() {
 
 // ── (1) dynamische Klassen, doppelte Attribute & Slots ───────────
 
-const KARTE: &str = "---\nprops:\n  titel: string = \"Karte\"\n---\n<cmp style=\"padding: 1mm\"><slot/></cmp>\n";
+const KARTE: &str = "---\nprops:\n  titel: string = \"Karte\"\n---\n<comp style=\"padding: 1mm\"><slot/></comp>\n";
 
 #[test]
 fn dynamische_klasse_auf_custom_komponente() {
     let p = files(&[
         (
-            "+document.prs",
-            "---\nuse: cmp/*.prs\nprops:\n  cls: string = \"rot\"\n---\n<style>\n.rot { color: #e63946; }\n</style>\n\n<Karte class={cls} titel=\"A\">Inhalt</Karte>\n",
+            "+document.ppr",
+            "---\nuse: comp/*.ppr\nprops:\n  cls: string = \"rot\"\n---\n<style>\n.rot { color: #e63946; }\n</style>\n\n<Karte class={cls} titel=\"A\">Inhalt</Karte>\n",
         ),
-        ("cmp/karte.prs", KARTE),
+        ("comp/karte.ppr", KARTE),
     ]);
     let c = code(&p, None);
     assert!(c.contains("__cls"), "dynamische Klasse wird nicht angewendet:\n{c}");
@@ -133,10 +133,10 @@ fn dynamische_klasse_auf_custom_komponente() {
 fn display_grid_auf_custom_komponente_bleibt_erhalten() {
     let p = files(&[
         (
-            "+document.prs",
-            "---\nuse: cmp/*.prs\n---\n<style>\n.gitter { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm; }\n</style>\n\n<Karte class=\"gitter\" titel=\"A\">Inhalt</Karte>\n",
+            "+document.ppr",
+            "---\nuse: comp/*.ppr\n---\n<style>\n.gitter { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm; }\n</style>\n\n<Karte class=\"gitter\" titel=\"A\">Inhalt</Karte>\n",
         ),
-        ("cmp/karte.prs", KARTE),
+        ("comp/karte.ppr", KARTE),
     ]);
     let c = code(&p, None);
     assert!(c.contains("std.grid("), "Grid fehlt:\n{c}");
@@ -148,8 +148,8 @@ fn display_grid_auf_custom_komponente_bleibt_erhalten() {
 #[test]
 fn doppelte_attribute_werden_gemeldet() {
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Karte titel=\"A\" titel=\"B\">x</Karte>\n"),
-        ("cmp/karte.prs", KARTE),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Karte titel=\"A\" titel=\"B\">x</Karte>\n"),
+        ("comp/karte.ppr", KARTE),
     ]);
     let e = code_fehler(&p, None);
     assert!(e.contains("duplicate"), "duplicate attribute not reported: {e}");
@@ -160,10 +160,10 @@ fn doppelte_attribute_werden_gemeldet() {
 fn doppelte_benannte_slots_werden_gemeldet() {
     let p = files(&[
         (
-            "+document.prs",
-            "---\nuse: cmp/*.prs\n---\n<Karte>\n<cmp slot=\"fuss\">eins</cmp>\n<cmp slot=\"fuss\">zwei</cmp>\n</Karte>\n",
+            "+document.ppr",
+            "---\nuse: comp/*.ppr\n---\n<Karte>\n<comp slot=\"fuss\">eins</comp>\n<comp slot=\"fuss\">zwei</comp>\n</Karte>\n",
         ),
-        ("cmp/karte.prs", "---\n---\n<slot/>\n\n<slot name=\"fuss\"/>\n"),
+        ("comp/karte.ppr", "---\n---\n<slot/>\n\n<slot name=\"fuss\"/>\n"),
     ]);
     let e = code_fehler(&p, None);
     assert!(e.contains("duplicate"), "duplicate slot not reported: {e}");
@@ -187,8 +187,8 @@ fn farbname_als_default_und_attribut() {
     assert!(code(&p, None).contains("std.rgb(\"#e63946\")"));
 
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Probe farbe=\"navy\"/>\n"),
-        ("cmp/probe.prs", "---\nprops:\n  farbe: color\n---\nX\n"),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Probe farbe=\"navy\"/>\n"),
+        ("comp/probe.ppr", "---\nprops:\n  farbe: color\n---\nX\n"),
     ]);
     assert!(code(&p, None).contains("std.rgb(\"#000080\")"), "Attribut `farbe=\"navy\"` wird nicht zur Farbe");
     assert!(text(&p, None).contains("X"));
@@ -217,10 +217,10 @@ fn laengen_default_bleibt_laenge() {
 fn dynamische_attribute_werden_typspezifisch_konvertiert() {
     let p = files(&[
         (
-            "+document.prs",
-            "---\nuse: cmp/*.prs\nprops:\n  hex: string = \"#e63946\"\n  iso: string = \"2026-01-02\"\n  laenge: string = \"3cm\"\n---\n<Probe farbe={hex} datum={iso} breite={laenge}/>\n",
+            "+document.ppr",
+            "---\nuse: comp/*.ppr\nprops:\n  hex: string = \"#e63946\"\n  iso: string = \"2026-01-02\"\n  laenge: string = \"3cm\"\n---\n<Probe farbe={hex} datum={iso} breite={laenge}/>\n",
         ),
-        ("cmp/probe.prs", "---\nprops:\n  farbe: color\n  datum: date\n  breite: length\n---\nP\n"),
+        ("comp/probe.ppr", "---\nprops:\n  farbe: color\n  datum: date\n  breite: length\n---\nP\n"),
     ]);
     let c = code(&p, None);
     assert!(c.contains("__pp_color_val(("), "dynamische Farbe ohne Farb-Konvertierung:\n{c}");
@@ -244,9 +244,9 @@ fn verschachtelte_objekte_und_listen_werden_rekursiv_normalisiert() {
     // `?`/`=` gehen in YAML nur als Text, weil nach `{…}` kein `?` erlaubt ist.
     let struktur = "props:\n  user:\n    name: string\n    addr: \"{ city: string = \\\"Berlin\\\", zip: string = \\\"10115\\\" }?\"\n  posten:\n    - text: string\n      meta: \"{ note: string = \\\"—\\\" }?\"\n";
     let p = files(&[
-        ("+document.prs", &format!("---\nuse: cmp/*.prs\n{struktur}---\n<Karte user={{user}} posten={{posten}}/>\n")),
+        ("+document.ppr", &format!("---\nuse: comp/*.ppr\n{struktur}---\n<Karte user={{user}} posten={{posten}}/>\n")),
         (
-            "cmp/karte.prs",
+            "comp/karte.ppr",
             &format!("---\n{struktur}---\n{{user.name}}|{{user.addr.city}}|{{user.addr.zip}}|{{#each posten as p}}{{p.text}}:{{p.meta.note}}{{/each}}\n"),
         ),
     ]);
@@ -265,15 +265,15 @@ fn verschachtelte_objekte_und_listen_werden_rekursiv_normalisiert() {
 #[test]
 fn liste_und_objekt_lehnen_string_attribut_ab() {
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Probe liste=\"a, b\"/>\n"),
-        ("cmp/probe.prs", "---\nprops:\n  liste: [string]\n---\nX\n"),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Probe liste=\"a, b\"/>\n"),
+        ("comp/probe.ppr", "---\nprops:\n  liste: [string]\n---\nX\n"),
     ]);
     let e = code_fehler(&p, None);
     assert!(e.contains("list"), "string for list prop not reported: {e}");
 
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Probe kunde=\"Max\"/>\n"),
-        ("cmp/probe.prs", "---\nprops:\n  kunde: { name: string }\n---\nX\n"),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Probe kunde=\"Max\"/>\n"),
+        ("comp/probe.ppr", "---\nprops:\n  kunde: { name: string }\n---\nX\n"),
     ]);
     let e = code_fehler(&p, None);
     assert!(e.contains("object"), "string for object prop not reported: {e}");
@@ -283,8 +283,8 @@ fn liste_und_objekt_lehnen_string_attribut_ab() {
 fn zahl_attribut_lehnt_nan_und_inf_ab() {
     for wert in ["NaN", "inf", "-inf", "Infinity"] {
         let p = files(&[
-            ("+document.prs", &format!("---\nuse: cmp/*.prs\n---\n<Probe wert=\"{wert}\"/>\n")),
-            ("cmp/probe.prs", "---\nprops:\n  wert: number\n---\nX\n"),
+            ("+document.ppr", &format!("---\nuse: comp/*.ppr\n---\n<Probe wert=\"{wert}\"/>\n")),
+            ("comp/probe.ppr", "---\nprops:\n  wert: number\n---\nX\n"),
         ]);
         let e = code_fehler(&p, None);
         assert!(e.contains("number"), "`{wert}` accepted as number: {e}");
@@ -294,8 +294,8 @@ fn zahl_attribut_lehnt_nan_und_inf_ab() {
 #[test]
 fn bool_attribut_ist_case_insensitiv() {
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Probe an=\"True\"/> <Probe an=\"False\"/>\n"),
-        ("cmp/probe.prs", "---\nprops:\n  an: bool\n---\nAN={an}\n"),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Probe an=\"True\"/> <Probe an=\"False\"/>\n"),
+        ("comp/probe.ppr", "---\nprops:\n  an: bool\n---\nAN={an}\n"),
     ]);
     let t = text(&p, None);
     assert!(t.contains("AN=true"), "{t}");

@@ -3,7 +3,7 @@
 # Aufruf im conix-Container: sh example-papyrospitch/demo/bilder.sh
 set -e
 cd "$(dirname "$0")"
-../../target/release/papyros build abholung.prs --data kunden.jsonl
+../../target/release/papyros build abholung.ppr --data kunden.jsonl
 mkdir -p ../assets
 i=1
 for name in "Mara Lind" "Jonte Berg" "Kim Adler"; do

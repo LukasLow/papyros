@@ -273,7 +273,7 @@ pub struct MemoryWorld<'a> {
 
 fn is_blocked_source_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
-    lower.ends_with(".prs") || lower.ends_with(".json") || lower.ends_with(".jsonl") || lower.ends_with(".ndjson")
+    lower.ends_with(".ppr") || lower.ends_with(".json") || lower.ends_with(".jsonl") || lower.ends_with(".ndjson")
 }
 
 pub fn file_id(path: &str) -> Option<FileId> {

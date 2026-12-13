@@ -77,10 +77,10 @@ fn pdf_text(p: &Project) -> String {
 /// Dokument mit einer Klasse `gitter` (Raster), die per Ausdruck gewählt wird.
 fn grid_projekt() -> Project {
     files(&[(
-        "+document.prs",
+        "+document.ppr",
         "---\nprops:\n  cls: string = \"gitter\"\n---\n<style>\n\
          .gitter { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm; }\n</style>\n\n\
-         <cmp class={cls}>\n<cmp>A</cmp>\n<cmp>B</cmp>\n</cmp>\n",
+         <comp class={cls}>\n<comp>A</comp>\n<comp>B</comp>\n</comp>\n",
     )])
 }
 
@@ -98,9 +98,9 @@ fn dynamische_klasse_macht_grid() {
 fn dynamische_klasse_und_style_sind_kombinierbar() {
     // `style` (hier Flex) darf durch eine dynamische Klasse nicht verloren gehen.
     let p = files(&[(
-        "+document.prs",
+        "+document.ppr",
         "---\nprops:\n  ton: string = \"laut\"\n---\n<style>\n.laut { color: #e63946; }\n</style>\n\n\
-         <cmp class={ton} style=\"display: flex; gap: 3mm; padding: 2mm\">\n<cmp>A</cmp>\n<cmp>B</cmp>\n</cmp>\n",
+         <comp class={ton} style=\"display: flex; gap: 3mm; padding: 2mm\">\n<comp>A</comp>\n<comp>B</comp>\n</comp>\n",
     )]);
     let c = code(&p);
     assert!(c.contains("std.grid("), "Flex aus `style` verloren:\n{c}");
@@ -115,7 +115,7 @@ fn dynamische_klasse_positioniert_absolut() {
     let c = source_code(
         "---\nprops:\n  cls: string = \"stempel\"\n---\n<style>\n\
          .stempel { position: absolute; top: 2mm; left: 3mm; }\n</style>\n\n\
-         <cmp class={cls}>Stempel</cmp>\n",
+         <comp class={cls}>Stempel</comp>\n",
     );
     assert!(c.contains("std.place(std.top + std.left"), "Positionierung verloren:\n{c}");
 }
@@ -124,7 +124,7 @@ fn dynamische_klasse_positioniert_absolut() {
 fn dynamische_klasse_dreht() {
     let c = source_code(
         "---\nprops:\n  cls: string = \"gedreht\"\n---\n<style>\n.gedreht { transform: rotate(-8deg); }\n</style>\n\n\
-         <cmp class={cls}>Gedreht</cmp>\n",
+         <comp class={cls}>Gedreht</comp>\n",
     );
     assert!(c.contains("std.rotate(-8deg"), "Drehung verloren:\n{c}");
 }
@@ -133,7 +133,7 @@ fn dynamische_klasse_dreht() {
 fn dynamische_klasse_setzt_spalten() {
     let c = source_code(
         "---\nprops:\n  cls: string = \"zwei\"\n---\n<style>\n.zwei { columns: 2; }\n</style>\n\n\
-         <cmp class={cls}>Absatz</cmp>\n",
+         <comp class={cls}>Absatz</comp>\n",
     );
     assert!(c.contains("std.columns(2"), "Spaltensatz verloren:\n{c}");
 }
@@ -142,7 +142,7 @@ fn dynamische_klasse_setzt_spalten() {
 fn dynamische_klasse_setzt_seitenraender() {
     let c = source_code(
         "---\nprops:\n  cls: string = \"versatz\"\n---\n<style>\n.versatz { margin-left: 5mm; }\n</style>\n\n\
-         <cmp class={cls}>Versatz</cmp>\n",
+         <comp class={cls}>Versatz</comp>\n",
     );
     assert!(c.contains("std.pad(left: 5mm"), "Seitenrand verloren:\n{c}");
 }
@@ -151,7 +151,7 @@ fn dynamische_klasse_setzt_seitenraender() {
 fn dynamische_klasse_bricht_die_seite() {
     let p = Project::from_source(
         "---\nprops:\n  cls: string = \"neu\"\n---\n<style>\n.neu { break-before: page; }\n</style>\n\n\
-         Erste Seite\n\n<cmp class={cls}>Zweite Seite</cmp>\n",
+         Erste Seite\n\n<comp class={cls}>Zweite Seite</comp>\n",
     );
     let s = seiten(&p);
     assert_eq!(s.len(), 2, "Seitenumbruch fehlt: {s:?}");
@@ -163,7 +163,7 @@ fn dynamische_klasse_wirkt_auf_unterelemente() {
     // `.karte h2` (Klassen-Element-Regel) ging bei dynamischer Klasse still verloren.
     let p = Project::from_source(
         "---\nprops:\n  cls: string = \"karte\"\n---\n<style>\n.karte h2 { color: #ff00fe; }\n</style>\n\n\
-         <cmp class={cls}>\n## Titel\n</cmp>\n",
+         <comp class={cls}>\n## Titel\n</comp>\n",
     );
     let c = code(&p);
     assert!(c.contains("#ff00fe"), "Unterelement-Regel verloren:\n{c}");
@@ -178,7 +178,7 @@ fn dynamische_klasse_waehlt_das_layout_zur_laufzeit() {
             "---\nprops:\n  cls: string = \"{cls}\"\n---\n<style>\n\
              .gitter {{ display: grid; grid-template-columns: 1fr 1fr; gap: 2mm; }}\n\
              .reihe {{ display: flex; justify-content: space-between; gap: 1mm; }}\n</style>\n\n\
-             <cmp class={{cls}}>\n<cmp>Links</cmp>\n<cmp>Rechts</cmp>\n</cmp>\n"
+             <comp class={{cls}}>\n<comp>Links</comp>\n<comp>Rechts</comp>\n</comp>\n"
         )
     };
     let raster = Project::from_source(&quelle("gitter"));
@@ -205,7 +205,7 @@ fn dynamische_klasse_ohne_layout_bleibt_block() {
     // Nur Farbe: kein Raster, kein zusätzlicher Layout-Zweig.
     let p = Project::from_source(
         "---\nprops:\n  cls: string = \"rot\"\n---\n<style>\n.rot { color: #e63946; }\n</style>\n\n\
-         <cmp class={cls}>Hallo</cmp>\n",
+         <comp class={cls}>Hallo</comp>\n",
     );
     let c = code(&p);
     assert!(c.contains("if \"rot\" in __cls"), "Klassenprüfung fehlt:\n{c}");
@@ -219,7 +219,7 @@ fn dynamische_klasse_mit_statischem_anteil() {
     let p = Project::from_source(
         "---\nprops:\n  ton: string = \"rot\"\n---\n<style>\n\
          .box { padding: 2mm; }\n.rot { color: #e63946; }\n</style>\n\n\
-         <cmp class=\"box {ton}\">Hallo</cmp>\n",
+         <comp class=\"box {ton}\">Hallo</comp>\n",
     );
     let c = code(&p);
     assert!(c.contains("inset: (top: 2mm"), "fester Klassenanteil fehlt:\n{c}");
@@ -231,7 +231,7 @@ fn dynamische_klasse_mit_statischem_anteil() {
 fn dynamische_klasse_blendet_aus() {
     let p = Project::from_source(
         "---\nprops:\n  cls: string = \"weg\"\n---\n<style>\n.weg { display: none; }\n</style>\n\n\
-         <cmp class={cls}>Unsichtbar</cmp>\n\nSichtbar\n",
+         <comp class={cls}>Unsichtbar</comp>\n\nSichtbar\n",
     );
     let t = text(&p);
     assert!(!t.contains("Unsichtbar"), "`display: none` wirkt nicht: {t}");
@@ -240,7 +240,7 @@ fn dynamische_klasse_blendet_aus() {
     // Auch `style="display: none"` mit dynamischer Klasse bleibt unsichtbar.
     let q = Project::from_source(
         "---\nprops:\n  cls: string = \"rot\"\n---\n<style>\n.rot { color: #e63946; }\n</style>\n\n\
-         <cmp class={cls} style=\"display: none\">Weg</cmp>\n\nDa\n",
+         <comp class={cls} style=\"display: none\">Weg</comp>\n\nDa\n",
     );
     let t = text(&q);
     assert!(!t.contains("Weg"), "`style`-`display: none` wirkt nicht: {t}");
@@ -253,7 +253,7 @@ fn style_schlaegt_dynamische_klasse() {
     let p = Project::from_source(
         "---\nprops:\n  cls: string = \"gitter\"\n---\n<style>\n\
          .gitter { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm; }\n</style>\n\n\
-         <cmp class={cls} style=\"display: flex; gap: 2mm\">\n<cmp>A</cmp>\n<cmp>B</cmp>\n</cmp>\n",
+         <comp class={cls} style=\"display: flex; gap: 2mm\">\n<comp>A</comp>\n<comp>B</comp>\n</comp>\n",
     );
     let c = code(&p);
     assert!(!c.contains("std.grid(columns: (1fr, 1fr)"), "Klassen-Layout schlägt `style`:\n{c}");
@@ -267,7 +267,7 @@ fn style_schlaegt_dynamische_klasse() {
 #[test]
 fn overflow_hidden_schneidet_ab() {
     let kachel = "---\n---\n<style>\n.kachel { height: 8mm; overflow: hidden; }\n</style>\n\n\
-                  <cmp class=\"kachel\">Ein sehr langer Text, der nicht in die Kachel passt und abgeschnitten wird.</cmp>\n";
+                  <comp class=\"kachel\">Ein sehr langer Text, der nicht in die Kachel passt und abgeschnitten wird.</comp>\n";
     let c = source_code(kachel);
     assert!(c.contains("clip: true"), "`overflow: hidden` wird nicht zu `clip`:\n{c}");
     let p = Project::from_source(kachel);
@@ -281,11 +281,11 @@ fn overflow_hidden_schneidet_ab() {
 fn flex_wrap_bricht_in_zeilen_um() {
     // Zellen sind 40mm breit, der Rahmen nur 60mm: ohne Umbruch steht alles in einer
     // Zeile, mit Umbruch braucht jede Zelle ihre eigene Zeile (und damit mehr Seiten).
-    let zellen: String = (1..=60).map(|i| format!("<cmp style=\"width: 40mm\">K{i}</cmp>\n")).collect();
+    let zellen: String = (1..=60).map(|i| format!("<comp style=\"width: 40mm\">K{i}</comp>\n")).collect();
     let projekt = |wrap: &str| {
         Project::from_source(&format!(
             "---\n---\n<style>\n.reihe {{ display: flex; {wrap}gap: 3mm; }}\n</style>\n\n\
-             <cmp class=\"reihe\" style=\"width: 60mm\">\n{zellen}</cmp>\n"
+             <comp class=\"reihe\" style=\"width: 60mm\">\n{zellen}</comp>\n"
         ))
     };
     let ohne = projekt("");
@@ -299,18 +299,18 @@ fn flex_wrap_bricht_in_zeilen_um() {
 #[test]
 fn max_width_und_max_height_begrenzen() {
     let c = source_code(
-        "---\n---\n<cmp style=\"max-width: 40mm; max-height: 20mm; background: #eeeeee\">Kurz</cmp>\n",
+        "---\n---\n<comp style=\"max-width: 40mm; max-height: 20mm; background: #eeeeee\">Kurz</comp>\n",
     );
     assert!(c.contains("std.calc.min(size.width, 40mm)"), "`max-width` wirkt nicht:\n{c}");
     assert!(c.contains("std.calc.min(size.height, 20mm)"), "`max-height` wirkt nicht:\n{c}");
-    assert!(source_text("---\n---\n<cmp style=\"max-width: 40mm\">Kurz</cmp>\n").contains("Kurz"));
+    assert!(source_text("---\n---\n<comp style=\"max-width: 40mm\">Kurz</comp>\n").contains("Kurz"));
 }
 
 #[test]
 fn flex_wrap_mit_space_between_warnt() {
     let p = Project::from_source(
-        "---\n---\n<cmp style=\"display: flex; flex-wrap: wrap; justify-content: space-between\">\n\
-         <cmp>A</cmp>\n<cmp>B</cmp>\n</cmp>\n",
+        "---\n---\n<comp style=\"display: flex; flex-wrap: wrap; justify-content: space-between\">\n\
+         <comp>A</comp>\n<comp>B</comp>\n</comp>\n",
     );
     let w = warnings(&p);
     assert!(w.contains("flex-wrap"), "keine Warnung für die nicht abbildbare Kombination:\n{w}");

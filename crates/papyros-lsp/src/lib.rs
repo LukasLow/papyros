@@ -1,4 +1,4 @@
-//! Language Server Protocol (LSP) implementation for papyros (`.prs`).
+//! Language Server Protocol (LSP) implementation for papyros (`.ppr`).
 //!
 //! Speaks standard JSON-RPC 2.0 over stdio (`Content-Length` framing) with zero
 //! external LSP crate dependencies.

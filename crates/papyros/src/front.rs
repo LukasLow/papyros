@@ -8,7 +8,7 @@ use crate::expr::quote;
 // Datum und Länge kommen aus dem zentralen Wert-Parser; `pub use` hält die alten Pfade stabil.
 pub use crate::value::{is_length, parse_date};
 
-/// Kopf einer `.prs`-Datei.
+/// Kopf einer `.ppr`-Datei.
 #[derive(Debug, Default, Clone)]
 pub struct Front {
     pub title: Option<String>,
@@ -659,7 +659,7 @@ mod tests {
         assert_eq!(line, 2);
         assert_eq!(body.trim(), "Hallo");
         assert_eq!(body_line, 12);
-        let f = parse(yaml, line, "doc.prs").unwrap();
+        let f = parse(yaml, line, "doc.ppr").unwrap();
         assert_eq!(f.title.as_deref(), Some("Test"));
         assert_eq!(f.lang.as_deref(), Some("en"));
         assert_eq!(f.props.len(), 4);
@@ -670,9 +670,9 @@ mod tests {
 
     #[test]
     fn layout_und_ungueltiges_yaml_geben_fehler() {
-        let errs = parse("layout: std/norm/report\n", 2, "doc.prs").unwrap_err();
+        let errs = parse("layout: std/norm/report\n", 2, "doc.ppr").unwrap_err();
         assert!(errs[0].message.contains("layout:"));
-        let errs = parse("props:\n  x: unbekannter_typ\n", 2, "doc.prs").unwrap_err();
+        let errs = parse("props:\n  x: unbekannter_typ\n", 2, "doc.ppr").unwrap_err();
         assert!(errs[0].message.contains("unbekannter_typ"));
         assert_eq!(parse_date("2026-12-06"), Some((2026, 12, 6)));
         assert_eq!(parse_date("kaputt"), None);

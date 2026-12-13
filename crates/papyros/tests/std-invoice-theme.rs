@@ -1,4 +1,4 @@
-//! Rechnungs-Rundung (§ 14 UStG) & Währung (`std/comp/line-items.prs`)
+//! Rechnungs-Rundung (§ 14 UStG) & Währung (`std/comp/line-items.ppr`)
 //! sowie Theme-Tokens in den Standardkomponenten.
 
 use papyros::{Options, Project, parse_json};
@@ -188,7 +188,7 @@ fn std_komponenten_nutzen_theme_tokens() {
 
     let figure = dateien(&[
         (
-            "+document.prs",
+            "+document.ppr",
             "---\nuse: std/comp/figure\n---\n<figure src=\"icon.svg\" caption=\"Abbildung\" credit=\"Quelle\"/>\n",
         ),
         ("icon.svg", SVG_ICON),
@@ -220,7 +220,7 @@ fn accent_token_wirkt_auf_titelseite() {
 fn muted_token_wirkt_auf_abbildungsquelle() {
     let p = dateien(&[
         (
-            "+document.prs",
+            "+document.ppr",
             "---\nuse: std/comp/figure\n---\n<style>\n:root { --muted: #c026d3; }\n</style>\n<figure src=\"icon.svg\" credit=\"Quelle\"/>\n",
         ),
         ("icon.svg", SVG_ICON),

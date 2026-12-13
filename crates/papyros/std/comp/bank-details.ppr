@@ -1,0 +1,59 @@
+---
+# Bank details and payment instructions card.
+props:
+  holder: string?
+  bank: string?
+  iban: string
+  bic: string?
+  reference: string?
+  due_days: number = 14
+  lang: string?
+---
+<style>
+.card {
+  margin-top: 5mm;
+  width: 100%;
+  background: var(--surface);
+  border: 0.35pt solid var(--border);
+  border-radius: var(--radius);
+  padding: 3.5mm;
+  font-size: 8.8pt;
+  break-inside: avoid;
+}
+.note { margin-bottom: 2mm; }
+.grid { display: grid; grid-template-columns: auto 1fr; column-gap: 5mm; row-gap: 1.2mm; }
+.k { color: var(--muted); }
+.v { font-weight: bold; }
+</style>
+
+{@let is_de = (lang if lang != None else __pp_lang).lower().startswith("de")}
+
+<comp class="card">
+  {#if due_days > 0}
+  {#if is_de}
+  <comp class="note">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen{#if reference != None} unter Angabe von **{reference}**{/if} auf folgendes Konto:</comp>
+  {:else}
+  <comp class="note">Please transfer the amount within {due_days} days{#if reference != None} using reference **{reference}**{/if} to the following account:</comp>
+  {/if}
+  {/if}
+  <comp class="grid">
+    {#if holder != None}
+    <comp class="k">{ "Kontoinhaber" if is_de else "Account holder" }</comp>
+    <comp class="v">{holder}</comp>
+    {/if}
+    {#if bank != None}
+    <comp class="k">Bank</comp>
+    <comp class="v">{bank}</comp>
+    {/if}
+    <comp class="k">IBAN</comp>
+    <comp class="v">{iban}</comp>
+    {#if bic != None}
+    <comp class="k">BIC</comp>
+    <comp class="v">{bic}</comp>
+    {/if}
+    {#if reference != None}
+    <comp class="k">{ "Verwendungszweck" if is_de else "Reference" }</comp>
+    <comp class="v">{reference}</comp>
+    {/if}
+  </comp>
+</comp>

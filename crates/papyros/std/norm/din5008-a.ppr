@@ -1,0 +1,55 @@
+---
+# German DIN 5008 Form A business letter (raised address window, 27 mm header).
+# Slots: header, info, footer, default = letter body.
+lang: de
+use:
+  - std/comp/german-letterwindow
+  - std/comp/fold-marks
+  - std/comp/letter-infoblock
+  - std/comp/signature
+props:
+  sender: string?
+  recipient: string
+  subject: string?
+  date: string?
+  info: object?
+  note: string?
+  greeting: string = "Mit freundlichen Grüßen"
+  name: string?
+  role: string?
+  marks: bool = true
+  font_size: length = 10.5pt
+---
+<style>
+@page { size: A4; margin: 20mm 20mm 25mm 25mm; }
+body { font-size: {font_size}; text-align: left; }
+.din-footer { font-size: 7.5pt; color: var(--muted); }
+.din-pages { text-align: right; margin: 0; }
+.briefkopf { position: fixed; top: 0; width: 100%; height: 27mm; margin: 0; }
+.body-start { height: 60.5mm; margin: 0; }
+.subject { font-weight: bold; margin: 0 0 7.5mm 0; }
+</style>
+
+<Footer class="din-footer">
+<slot name="footer"/>
+{#if page_count > 1}
+<comp class="din-pages">Seite {page} von {pages}</comp>
+{/if}
+</Footer>
+
+{#if marks}<fold-marks form="A"/>{/if}
+{#if has_slot("header")}<comp class="briefkopf"><slot name="header"/></comp>{/if}
+<german-letterwindow form="A" sender={sender} recipient={recipient} note={note} positioned={true}/>
+{#if has_slot("info")}
+<letter-infoblock form="A" date={date} info={info} positioned={true}><slot name="info"/></letter-infoblock>
+{:else}
+<letter-infoblock form="A" date={date} info={info} positioned={true}/>
+{/if}
+<comp class="body-start"/>
+{#if subject != None}
+<comp class="subject">{subject}</comp>
+{/if}
+<slot/>
+{#if (greeting != None and greeting != "") or name != None}
+<signature greeting={greeting} name={name} role={role}/>
+{/if}

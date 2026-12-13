@@ -49,7 +49,7 @@ pub struct Project {
 /// Compilation options (input data, date, and security/resource policy).
 #[derive(Default, Clone, Copy)]
 pub struct Options<'a> {
-    /// Input data for `+document.prs` props. `None` = sample data from `data:` in frontmatter.
+    /// Input data for `+document.ppr` props. `None` = sample data from `data:` in frontmatter.
     pub data: Option<&'a Json>,
     /// Date for `today` `(year, month, day)`.
     pub today: Option<(i32, u8, u8)>,
@@ -65,7 +65,7 @@ impl<'a> Options<'a> {
 
     /// Easy safe-mode preset with sensible multi-tenant defaults ([`SecurityPolicy::sandbox()`]):
     /// blocks user `<typst>` blocks (built-in `std/` remains usable), blocks `#...` code in math,
-    /// blocks `std.read` of `.prs`/`.json` files, caps pages at 100 and loops at 10,000 iterations.
+    /// blocks `std.read` of `.ppr`/`.json` files, caps pages at 100 and loops at 10,000 iterations.
     pub fn safe() -> Self {
         Self { security: SecurityPolicy::sandbox(), ..Self::default() }
     }
@@ -169,15 +169,15 @@ impl CompiledDocument {
     }
 }
 
-pub const ENTRY: &str = "+document.prs";
+pub const ENTRY: &str = "+document.ppr";
 const MAX_FILE: u64 = 200 * 1024 * 1024;
 /// Gesamtgröße aller entpackten Dateien (Zip-Bomben-Schutz).
 const MAX_TOTAL: u64 = 256 * 1024 * 1024;
-/// Für einzelne `.prs`-Dateien: so tief wird der Nachbarordner höchstens gelesen.
+/// Für einzelne `.ppr`-Dateien: so tief wird der Nachbarordner höchstens gelesen.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_DIR_DEPTH: usize = 3;
 
-/// Kurzform: eine `.prs`-Quelle (und optional JSON-Daten) → PDF.
+/// Kurzform: eine `.ppr`-Quelle (und optional JSON-Daten) → PDF.
 pub fn render(source: &str, data_json: Option<&str>) -> Result<Vec<u8>, Vec<Diagnostic>> {
     let project = Project::from_source(source);
     let data = data_json.map(parse_json).transpose().map_err(|e| vec![e])?;
@@ -206,8 +206,8 @@ impl Project {
         Self { files, entry: ENTRY.into(), name: "document".into() }
     }
 
-    /// Ein Projekt aus einer Map `Pfad → Inhalt`. Einstieg: `+document.prs`
-    /// oder die einzige `.prs`-Datei im Wurzelverzeichnis.
+    /// Ein Projekt aus einer Map `Pfad → Inhalt`. Einstieg: `+document.ppr`
+    /// oder die einzige `.ppr`-Datei im Wurzelverzeichnis.
     pub fn from_files(files: impl IntoIterator<Item = (String, Vec<u8>)>) -> Result<Self, Diagnostic> {
         let files: BTreeMap<String, Vec<u8>> = files.into_iter().map(|(k, v)| (norm_path(&k), v)).collect();
         let entry = find_entry(&files)?;
@@ -259,7 +259,7 @@ impl Project {
         Ok(Self { files, entry, name: "document".into() })
     }
 
-    /// Projekt von der Platte laden: Ordner, `.papyros`-Datei oder einzelne `.prs`.
+    /// Projekt von der Platte laden: Ordner, `.papyros`-Datei oder einzelne `.ppr`.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open(path: &std::path::Path) -> Result<Self, Diagnostic> {
         let name = project_name(path);
@@ -278,9 +278,9 @@ impl Project {
             let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or(ENTRY).to_string();
             let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
             let mut files = read_dir_files_limited(dir).unwrap_or_default();
-            // Nur die anderen Wurzel-`.prs` weglassen: Komponenten in Unterordnern
-            // (`comp/karte.prs`) sollen erreichbar bleiben.
-            files.retain(|(k, _)| !(k.ends_with(".prs") && !k.contains('/')) || k == &file_name);
+            // Nur die anderen Wurzel-`.ppr` weglassen: Komponenten in Unterordnern
+            // (`comp/karte.ppr`) sollen erreichbar bleiben.
+            files.retain(|(k, _)| !(k.ends_with(".ppr") && !k.contains('/')) || k == &file_name);
             files.push((file_name.clone(), text));
             let files: BTreeMap<String, Vec<u8>> = files.into_iter().map(|(k, v)| (norm_path(&k), v)).collect();
             Self { files, entry: file_name, name: name.clone() }
@@ -347,7 +347,7 @@ impl Project {
         Ok(schema::props_to_json_schema(&f.props, title, f.description.as_deref()))
     }
 
-    /// Beispieldaten aus `data:` im Kopf von `+document.prs`.
+    /// Beispieldaten aus `data:` im Kopf von `+document.ppr`.
     pub fn default_data(&self) -> Result<Option<Json>, Diagnostic> {
         let Some(text) = self.files.get(&self.entry).and_then(|b| std::str::from_utf8(b).ok()) else { return Ok(None) };
         let front::Head::Present { yaml, line, .. } = front::split(text) else { return Ok(None) };
@@ -615,20 +615,20 @@ fn find_entry(files: &BTreeMap<String, Vec<u8>>) -> Result<String, Diagnostic> {
     if let Some(entry) = compiler::find_path(files.keys(), ENTRY) {
         return Ok(entry.clone());
     }
-    let root_prs: Vec<&String> = files.keys().filter(|k| k.ends_with(".prs") && !k.contains('/')).collect();
-    match root_prs.as_slice() {
+    let root_ppr: Vec<&String> = files.keys().filter(|k| k.ends_with(".ppr") && !k.contains('/')).collect();
+    match root_ppr.as_slice() {
         [one] => Ok((*one).clone()),
-        [] => Err(Diagnostic::error("no entry file found").hint("create a `+document.prs` file")),
+        [] => Err(Diagnostic::error("no entry file found").hint("create a `+document.ppr` file")),
         many => Err(Diagnostic::error(format!(
-            "multiple .prs files found and no `+document.prs`: {}",
+            "multiple .ppr files found and no `+document.ppr`: {}",
             many.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
         ))
-        .hint("rename the entry file to `+document.prs`")),
+        .hint("rename the entry file to `+document.ppr`")),
     }
 }
 
 /// Projektname aus dem Pfad: `papyros build .` heißt wie sein Ordner, nicht
-/// `dokument`. `.papyros`/`.prs` fallen als Endung weg (das Dateiformat ist keine
+/// `dokument`. `.papyros`/`.ppr` fallen als Endung weg (das Dateiformat ist keine
 /// Namenshälfte).
 #[cfg(not(target_arch = "wasm32"))]
 fn project_name(path: &std::path::Path) -> String {
@@ -638,7 +638,7 @@ fn project_name(path: &std::path::Path) -> String {
         .map(|n| {
             // `brief.papyros.zip` (gepackter Ordner) heißt ebenfalls `brief`.
             let n = n.strip_suffix(".zip").unwrap_or(n);
-            n.strip_suffix(".papyros").or_else(|| n.strip_suffix(".prs")).unwrap_or(n).to_string()
+            n.strip_suffix(".papyros").or_else(|| n.strip_suffix(".ppr")).unwrap_or(n).to_string()
         })
         .unwrap_or_else(|| "document".into())
 }
@@ -666,7 +666,7 @@ fn read_dir_files(root: &std::path::Path) -> Result<Vec<(String, Vec<u8>)>, Diag
     Ok(out)
 }
 
-/// Für einzelne `.prs`-Dateien: Nachbardateien laden, aber nur in kleinen Ordnern.
+/// Für einzelne `.ppr`-Dateien: Nachbardateien laden, aber nur in kleinen Ordnern.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_dir_files_limited(root: &std::path::Path) -> Option<Vec<(String, Vec<u8>)>> {
     let mut count = 0usize;

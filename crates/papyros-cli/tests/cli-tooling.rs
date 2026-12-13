@@ -16,7 +16,7 @@ fn tmp_dir(name: &str) -> PathBuf {
 #[test]
 fn cli_schema_exports_valid_json_schema() {
     let w = tmp_dir("schema");
-    let doc = w.join("+document.prs");
+    let doc = w.join("+document.ppr");
     std::fs::write(&doc, "---\ntitle: Order\nprops:\n  id: string\n  total: number = 0\n---\n# Order {id}\n").unwrap();
 
     let out = Command::new(BIN).args(["schema", w.to_str().unwrap()]).output().unwrap();
@@ -32,7 +32,7 @@ fn cli_schema_exports_valid_json_schema() {
 #[test]
 fn cli_fmt_and_fmt_check_work_on_project() {
     let w = tmp_dir("fmt");
-    let doc = w.join("+document.prs");
+    let doc = w.join("+document.ppr");
     std::fs::write(&doc, "---\n---\n<style>\n.a{color:red}\n</style>\n<A4>\n# Hi\n</A4>\n").unwrap();
 
     // --check fails on unformatted file
@@ -84,7 +84,7 @@ fn cli_lsp_responds_to_initialize_and_exits_cleanly() {
 #[test]
 fn cli_safe_mode_blocks_user_typst_but_allows_stdlib() {
     let w = tmp_dir("safe");
-    let bad = w.join("+document.prs");
+    let bad = w.join("+document.ppr");
     std::fs::write(&bad, "# Hi\n\n<typst>\n#text[raw]\n</typst>\n").unwrap();
 
     // Without --safe it succeeds
@@ -108,7 +108,7 @@ fn cli_safe_mode_blocks_user_typst_but_allows_stdlib() {
 #[test]
 fn cli_max_pages_enforces_limit() {
     let w = tmp_dir("max-pages");
-    let doc = w.join("+document.prs");
+    let doc = w.join("+document.ppr");
     std::fs::write(&doc, "---\nuse: std/comp/page-break\n---\nPage 1\n<page-break/>\nPage 2\n<page-break/>\nPage 3\n").unwrap();
 
     let fail = Command::new(BIN).args(["check", w.to_str().unwrap(), "--max-pages", "2"]).output().unwrap();

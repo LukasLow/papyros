@@ -1,0 +1,38 @@
+---
+# 6-seitiger Wickelfalz-Flyer auf DIN A4 quer (zweimal falten → DIN lang).
+#   Seite 1 (außen): flap (97 mm) | back (100 mm) | cover (100 mm)
+#   Seite 2 (innen): inside-left (100 mm) | inside-center (100 mm) | inside-right (97 mm)
+# Drucken: beidseitig, an der kurzen Kante wenden. Zuerst inside-right einschlagen, dann cover darüber.
+use: std/comp/page-break
+props:
+  marks: bool = true
+---
+<style>
+@page { size: 297mm 210mm; margin: 0pt; header: none; footer: none; }
+.sheet { width: 297mm; height: 210mm; margin: 0; }
+.panels-out { display: grid; grid-template-columns: 97mm 100mm 100mm; grid-template-rows: 210mm; margin: 0; }
+.panels-in { display: grid; grid-template-columns: 100mm 100mm 97mm; grid-template-rows: 210mm; margin: 0; }
+.panel { width: 100%; height: 210mm; overflow: hidden; margin: 0; }
+.mark-top { position: absolute; top: 0; height: 4mm; border-left: 0.3pt solid #969696; }
+.mark-bottom { position: absolute; bottom: 0; height: 4mm; border-left: 0.3pt solid #969696; }
+</style>
+
+<comp class="sheet">
+<comp class="panels-out">
+{#each ["flap", "back", "cover"] as name}<comp class="panel"><slot name={name}/></comp>{/each}
+</comp>
+{#if marks}
+<hr class="mark-top" style="left: 97mm"/><hr class="mark-bottom" style="left: 97mm"/>
+<hr class="mark-top" style="left: 197mm"/><hr class="mark-bottom" style="left: 197mm"/>
+{/if}
+</comp>
+<page-break/>
+<comp class="sheet">
+<comp class="panels-in">
+{#each ["inside-left", "inside-center", "inside-right"] as name}<comp class="panel"><slot name={name}/></comp>{/each}
+</comp>
+{#if marks}
+<hr class="mark-top" style="left: 100mm"/><hr class="mark-bottom" style="left: 100mm"/>
+<hr class="mark-top" style="left: 200mm"/><hr class="mark-bottom" style="left: 200mm"/>
+{/if}
+</comp>

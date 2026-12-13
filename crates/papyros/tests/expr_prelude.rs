@@ -194,7 +194,7 @@ fn len_val_rem_vw_vh_and_raw_number() {
     let text = render_text(
         r#"---
 ---
-<cmp style="margin-top: {10}; padding-left: {'1.5rem'}; width: {'50vw'}">OK</cmp>
+<comp style="margin-top: {10}; padding-left: {'1.5rem'}; width: {'50vw'}">OK</comp>
 "#,
         None,
     );

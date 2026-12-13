@@ -40,7 +40,7 @@ fn sandbox_blocks_user_typst_but_allows_stdlib_typst() {
 
 #[test]
 fn sandbox_blocks_code_execution_in_inline_and_display_math() {
-    let inline_attack = Project::from_source("Value: $#std.read(\"/+document.prs\")$\n");
+    let inline_attack = Project::from_source("Value: $#std.read(\"/+document.ppr\")$\n");
     let err = err_text(&inline_attack, &Options::safe());
     assert!(err.contains("math") && err.contains("security policy"), "{err}");
 
@@ -92,7 +92,7 @@ fn max_loop_iterations_blocks_large_each_range_and_comprehension() {
 #[test]
 fn block_source_reads_prevents_std_read_of_prs_and_json_files() {
     let files = vec![
-        ("+document.prs".to_string(), "<typst>\n#std.read(\"/secret.json\")\n</typst>\n".as_bytes().to_vec()),
+        ("+document.ppr".to_string(), "<typst>\n#std.read(\"/secret.json\")\n</typst>\n".as_bytes().to_vec()),
         ("secret.json".to_string(), br#"{"token":"top-secret"}"#.to_vec()),
     ];
     let project = Project::from_files(files).unwrap();
@@ -107,8 +107,8 @@ fn block_source_reads_prevents_std_read_of_prs_and_json_files() {
     let err = err_text(&project, &Options::new().with_security(policy));
     assert!(err.to_lowercase().contains("access denied"), "{err}");
 
-    // Also blocks reading `.prs` files
-    let read_prs = Project::from_source("<typst>\n#std.read(\"/+document.prs\")\n</typst>\n");
+    // Also blocks reading `.ppr` files
+    let read_prs = Project::from_source("<typst>\n#std.read(\"/+document.ppr\")\n</typst>\n");
     let err2 = err_text(&read_prs, &Options::new().with_security(policy));
     assert!(err2.to_lowercase().contains("access denied"), "{err2}");
 }

@@ -1,0 +1,28 @@
+---
+# Mehrspaltige Geschäfts-Fußzeile (Adresse, Kontakt, Bank, Register) mit feiner Trennlinie.
+# Leere Spalten entfallen, damit z. B. fehlende Kontaktdaten keine Lücke hinterlassen.
+props:
+  columns: list
+---
+<style>
+.footer {
+  width: 100%;
+  border-top: 0.35pt solid var(--border);
+  padding-top: 2.5mm;
+  font-size: 7.2pt;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 4mm;
+}
+.col { white-space: pre-line; }
+</style>
+
+{@let gefuellt = [c for c in columns if __pp_str(c).trim() != ""]}
+{#if len(gefuellt) > 0}
+<comp class="footer">
+  {#each gefuellt as col}
+  <comp class="col">{__pp_lines(col)}</comp>
+  {/each}
+</comp>
+{/if}

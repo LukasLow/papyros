@@ -47,14 +47,14 @@ fn check_mit_limit(p: Project, was: &str) -> (bool, String) {
 #[test]
 fn include_zyklus_ist_ein_fehler_statt_stack_overflow() {
     let p = files(&[
-        ("+document.prs", "# Titel\n\n<Include src=\"a.prs\"/>\n"),
-        ("a.prs", "Aus A\n\n<Include src=\"b.prs\"/>\n"),
-        ("b.prs", "Aus B\n\n<Include src=\"a.prs\"/>\n"),
+        ("+document.ppr", "# Titel\n\n<Include src=\"a.ppr\"/>\n"),
+        ("a.ppr", "Aus A\n\n<Include src=\"b.ppr\"/>\n"),
+        ("b.ppr", "Aus B\n\n<Include src=\"a.ppr\"/>\n"),
     ]);
     let (failed, text) = check_mit_limit(p, "Include-Zyklus");
     assert!(failed, "Zyklus muss ein Fehler sein, war aber ok: {text}");
     assert!(text.contains("Include") && text.to_lowercase().contains("circular"), "{text}");
-    assert!(text.contains("a.prs") && text.contains("b.prs"), "Pfadkette fehlt: {text}");
+    assert!(text.contains("a.ppr") && text.contains("b.ppr"), "Pfadkette fehlt: {text}");
 }
 
 #[test]
@@ -77,9 +77,9 @@ fn fussnote_in_sich_selbst_ist_ein_fehler() {
 #[test]
 fn include_in_komponente_wird_gerendert() {
     let p = files(&[
-        ("+document.prs", "---\nuse: rahmen.prs\n---\n<Rahmen>\nEigener Text\n</Rahmen>\n"),
-        ("rahmen.prs", "<slot/>\n\n<Include src=\"kapitel/eins.prs\"/>\n"),
-        ("kapitel/eins.prs", "## Kapitel eins\n\nInhalt aus dem Kapitel.\n"),
+        ("+document.ppr", "---\nuse: rahmen.ppr\n---\n<Rahmen>\nEigener Text\n</Rahmen>\n"),
+        ("rahmen.ppr", "<slot/>\n\n<Include src=\"kapitel/eins.ppr\"/>\n"),
+        ("kapitel/eins.ppr", "## Kapitel eins\n\nInhalt aus dem Kapitel.\n"),
     ]);
     let pages = p.extract_text(&opts()).expect("render");
     let text = pages.join("\n");
@@ -90,8 +90,8 @@ fn include_in_komponente_wird_gerendert() {
 #[test]
 fn fussnote_ueber_include_grenze() {
     let p = files(&[
-        ("+document.prs", "# Titel\n\n<Include src=\"kapitel/eins.prs\"/>\n\n[^1]: Definition steht in der Hauptdatei.\n"),
-        ("kapitel/eins.prs", "## Kapitel\n\nAussage[^1] im Kapitel.\n"),
+        ("+document.ppr", "# Titel\n\n<Include src=\"kapitel/eins.ppr\"/>\n\n[^1]: Definition steht in der Hauptdatei.\n"),
+        ("kapitel/eins.ppr", "## Kapitel\n\nAussage[^1] im Kapitel.\n"),
     ]);
     let text = p.extract_text(&opts()).expect("render").join("\n");
     assert!(text.contains("Definition steht in der Hauptdatei"), "Fußnotentext fehlt: {text}");
@@ -101,7 +101,7 @@ fn fussnote_ueber_include_grenze() {
 fn auto_bibliografie_bleibt_im_dokument_scope() {
     let p = files(&[
         (
-            "+document.prs",
+            "+document.ppr",
             "---\nuse:\n  - std/paper/a4\n  - literatur.bib\n---\n\
              <a4 margin=\"20mm\">\n<Footer>Seite {page}</Footer>\n\n# Text\n\nEin Zitat [@knuth1997].\n</a4>\n",
         ),
@@ -123,7 +123,7 @@ fn auto_bibliografie_bleibt_im_dokument_scope() {
 fn auto_bibliografie_im_report_bleibt_im_scope() {
     let p = files(&[
         (
-            "+document.prs",
+            "+document.ppr",
             "---\ntitle: Studie\nuse:\n  - std/norm/report\n  - literatur.bib\n---\n\
              <report title=\"Studie\">\n# Kapitel\n\nEin Zitat [@knuth1997].\n</report>\n",
         ),
@@ -145,7 +145,7 @@ fn auto_bibliografie_im_report_bleibt_im_scope() {
 fn citation_style_case_insensitiv() {
     let doc = |style: &str| {
         let head = format!("---\ncitation-style: {style}\nuse: literatur.bib\n---\nZitat [@knuth1997].\n");
-        files(&[("+document.prs", head.as_str()), ("literatur.bib", BIB)])
+        files(&[("+document.ppr", head.as_str()), ("literatur.bib", BIB)])
     };
 
     let src = doc("APA").typst_source(&opts()).expect("typst");
@@ -166,7 +166,7 @@ fn citation_style_case_insensitiv() {
 fn citation_style_csl_datei_wird_geprueft() {
     // Vorhandene Datei: Pfad wird aufgelöst
     let p = files(&[
-        ("+document.prs", "---\ncitation-style: stile/eigen.csl\nuse: literatur.bib\n---\nZitat [@knuth1997].\n"),
+        ("+document.ppr", "---\ncitation-style: stile/eigen.csl\nuse: literatur.bib\n---\nZitat [@knuth1997].\n"),
         ("literatur.bib", BIB),
         ("stile/eigen.csl", "<style/>\n"),
     ]);
@@ -175,7 +175,7 @@ fn citation_style_csl_datei_wird_geprueft() {
 
     // Fehlende Datei: klarer Fehler mit Dateihinweis
     let p = files(&[
-        ("+document.prs", "---\ncitation-style: stile/fehlt.csl\nuse: literatur.bib\n---\nZitat [@knuth1997].\n"),
+        ("+document.ppr", "---\ncitation-style: stile/fehlt.csl\nuse: literatur.bib\n---\nZitat [@knuth1997].\n"),
         ("literatur.bib", BIB),
     ]);
     let errors = match p.typst_source(&opts()) {

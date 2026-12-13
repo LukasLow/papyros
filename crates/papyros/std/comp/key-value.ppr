@@ -1,0 +1,18 @@
+---
+# Saubere zweispaltige Metadaten-Liste (Schlüssel → Wert).
+props:
+  items: object
+---
+<style>
+.kv { display: grid; grid-template-columns: auto 1fr; column-gap: 5mm; row-gap: 1.8mm; }
+.k { color: var(--muted); }
+</style>
+
+<comp class="kv">
+  {#each items as pair}
+  {#if pair[1] != None}
+  <comp class="k">{pair[0]}</comp>
+  <comp>{pair[1]}</comp>
+  {/if}
+  {/each}
+</comp>

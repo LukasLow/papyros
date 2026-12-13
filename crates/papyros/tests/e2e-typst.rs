@@ -65,8 +65,8 @@ fn page_number_komponente_rendert_seitenzahlen() {
     let p = projekt(
         "---\nuse:\n  - std/paper/a5\n  - std/comp/page-number\n---\n\
          <page-number format=\"1 / 1\"/>\n\n# Seite eins\n\n\
-         <cmp style=\"break-before: page\">Seite zwei</cmp>\n\n\
-         <cmp style=\"break-before: page\">Seite drei</cmp>\n",
+         <comp style=\"break-before: page\">Seite zwei</comp>\n\n\
+         <comp style=\"break-before: page\">Seite drei</comp>\n",
     );
     let seiten = seiten(&p);
     assert_eq!(seiten.len(), 3, "drei Seiten erwartet: {seiten:?}");
@@ -85,7 +85,7 @@ fn page_number_format_und_start_werden_angewendet() {
     let p = projekt(
         "---\nuse:\n  - std/paper/a5\n  - std/comp/page-number\n---\n\
          <page-number format=\"i\" start={5}/>\n\n# Seite eins\n\n\
-         <cmp style=\"break-before: page\">Seite zwei</cmp>\n",
+         <comp style=\"break-before: page\">Seite zwei</comp>\n",
     );
     let seiten = seiten(&p);
     assert_eq!(seiten.len(), 2, "zwei Seiten erwartet: {seiten:?}");

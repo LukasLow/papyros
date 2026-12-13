@@ -23,7 +23,7 @@ fn projekt(wurzel: &Path, name: &str) -> PathBuf {
     let dir = wurzel.join(name);
     std::fs::create_dir_all(&dir).expect("Projektordner anlegen");
     std::fs::write(
-        dir.join("+document.prs"),
+        dir.join("+document.ppr"),
         "---\nprops:\n  name: string = \"Welt\"\n---\n\n# Hallo {name}\n",
     )
     .expect("Projekt schreiben");
@@ -207,7 +207,7 @@ fn gepacktes_projekt_laesst_sich_wieder_bauen() {
 fn pack_einzeldatei_ist_ein_fehler() {
     let w = wurzel("pack-datei");
     let p = projekt(&w, "brief");
-    let datei = p.join("+document.prs");
+    let datei = p.join("+document.ppr");
 
     let out = baue(&p, &[]); // nur damit die Datei sicher existiert
     assert!(out.status.success(), "build scheiterte: {}", stderr(&out));

@@ -879,7 +879,7 @@ mod tests {
         let mut items = vec![];
         let mut footnotes = HashMap::new();
         let mut errors = vec![];
-        let blocks = parse("doc.prs", md, &map, &mut items, &mut footnotes, &mut errors);
+        let blocks = parse("doc.ppr", md, &map, &mut items, &mut footnotes, &mut errors);
         assert!(matches!(&blocks[0], Block::Heading { level: 1, label: Some(id), .. } if id == "kap-1"));
         assert!(matches!(&blocks[2], Block::List { ordered: false, items, .. } if items.len() == 2));
         assert!(matches!(&blocks[3], Block::Table { aligns, rows, .. } if aligns.len() == 2 && rows.len() == 1));
@@ -892,7 +892,7 @@ mod tests {
         let mut items = vec![];
         let mut footnotes = HashMap::new();
         let mut errors = vec![];
-        let blocks = parse("doc.prs", md, &map, &mut items, &mut footnotes, &mut errors);
+        let blocks = parse("doc.ppr", md, &map, &mut items, &mut footnotes, &mut errors);
         assert_eq!(blocks.len(), 1);
     }
 }

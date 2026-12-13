@@ -10,14 +10,14 @@ use papyros::{Options, Project};
 /// Einzelne Deklaration auswerten, Fehler als Text.
 fn styled(decl: &str) -> Result<Styled, String> {
     let decls = parse_decls(decl, 1);
-    compute(&decls, "test.prs", &default_vars(), &|_| Ok(String::new()))
+    compute(&decls, "test.ppr", &default_vars(), &|_| Ok(String::new()))
         .map_err(|e| e.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("\n"))
 }
 
 /// `@page`-Deklaration auswerten.
 fn page(decl: &str) -> Result<Styled, String> {
     let decls = parse_decls(decl, 1);
-    compute_page(&decls, "test.prs", &default_vars(), &|_| Ok(String::new()))
+    compute_page(&decls, "test.ppr", &default_vars(), &|_| Ok(String::new()))
         .map_err(|e| e.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("\n"))
 }
 
@@ -147,8 +147,8 @@ fn typst_mit_margin_leading_und_grid_kompiliert() {
          .kasten { margin: 10mm auto 20mm 0; line-height: 150%; }\n\
          .raster { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2mm 1mm; }\n\
          </style>\n\n\
-         <cmp class=\"kasten\">Zentriert mit asymmetrischem Rand.</cmp>\n\n\
-         <cmp class=\"raster\"><cmp>eins</cmp><cmp>zwei</cmp><cmp>drei</cmp><cmp>vier</cmp></cmp>\n",
+         <comp class=\"kasten\">Zentriert mit asymmetrischem Rand.</comp>\n\n\
+         <comp class=\"raster\"><comp>eins</comp><comp>zwei</comp><comp>drei</comp><comp>vier</comp></comp>\n",
     );
     match p.render(&Options::default()) {
         Ok(out) => assert!(out.pdf.starts_with(b"%PDF")),

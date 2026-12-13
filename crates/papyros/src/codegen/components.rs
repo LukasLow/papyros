@@ -79,7 +79,7 @@ impl<'a> Gen<'a> {
     }
     /// Typst-Code, der einen Wert gemäß Schema normalisiert – verschachtelte Objekte
     /// und Objektlisten rekursiv, damit auch `user.addr.city` seine Standardwerte bekommt.
-    pub(super) fn shape(&mut self, file: &PrsFile, value: &str, ty: &Ty, name: &str, line: usize) -> Option<String> {
+    pub(super) fn shape(&mut self, file: &PprFile, value: &str, ty: &Ty, name: &str, line: usize) -> Option<String> {
         let mut problems = vec![];
         let code = self.shape_code(&mut problems, value, ty, name, 0);
         for msg in problems {
@@ -255,7 +255,7 @@ impl<'a> Gen<'a> {
                     // Slot-Element ohne das slot-Attribut ausgeben
                     let mut ch = ch.clone();
                     ch.attrs.retain(|a| norm_key(&a.name) != "slot");
-                    if ch.name.eq_ignore_ascii_case("cmp") && ch.attrs.is_empty() {
+                    if ch.name.eq_ignore_ascii_case("comp") && ch.attrs.is_empty() {
                         self.children(ctx, &ch.children, true);
                     } else {
                         self.element_markup(ctx, &ch);

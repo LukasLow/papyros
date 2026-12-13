@@ -1,0 +1,19 @@
+---
+# Druckfreundliche Ankreuzliste (Checkliste) aus `items` (Liste aus Strings).
+props:
+  items: list
+---
+<style>
+.liste { display: flex; flex-direction: column; gap: 2.6mm; }
+.zeile { display: grid; grid-template-columns: 4.5mm 1fr; column-gap: 2.8mm; align-items: start; }
+.feld { width: 3.8mm; height: 3.8mm; border: 0.45mm solid var(--accent); border-radius: 0.9mm; margin-top: 0.4mm; }
+</style>
+
+<comp class="liste">
+  {#each items as item}
+  <comp class="zeile">
+    <comp class="feld"/>
+    <comp>{item}</comp>
+  </comp>
+  {/each}
+</comp>

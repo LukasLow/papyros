@@ -1,0 +1,15 @@
+---
+# Codekasten, optional mit Dateiname darüber.
+props:
+  datei: string = ""
+---
+<style>
+.kasten { background: #1a1a1a; color: #f2f2f2; border-radius: 1.5mm; padding: 2.6mm 3mm; margin: 0; }
+.datei { font-size: 8.5pt; font-weight: bold; margin: 0 0 2.6mm 0; }
+</style>
+
+{#if datei != ""}
+<comp class="datei">{datei}</comp>
+{/if}
+
+<comp class="kasten"><slot/></comp>

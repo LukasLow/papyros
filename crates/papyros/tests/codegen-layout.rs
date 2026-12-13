@@ -46,19 +46,19 @@ fn kopfzeile_in_cmp_und_include() {
     // In einem Container (`std.block`) verweigerte Typst die Einstellung ganz,
     // in einem `<Include>` verpuffte sie.
     let p = Project::from_source(&format!(
-        "{SEITEN}<cmp style=\"padding: 2mm\">\n<Header>KOPF</Header>\n</cmp>\nSeite 1\n<page-break/>\nSeite 2\n"
+        "{SEITEN}<comp style=\"padding: 2mm\">\n<Header>KOPF</Header>\n</comp>\nSeite 1\n<page-break/>\nSeite 2\n"
     ));
     let seiten = pages(&p);
     assert_eq!(seiten.len(), 2);
     assert!(seiten[0].contains("KOPF") && seiten[1].contains("KOPF"), "Kopfzeile fehlt: {seiten:?}");
-    assert!(!warnings(&p).contains("ganze Dokument"), "in `<cmp>` geht keine Bedingung verloren");
+    assert!(!warnings(&p).contains("ganze Dokument"), "in `<comp>` geht keine Bedingung verloren");
 
     let p = project(&[
         (
-            "+document.prs",
-            &format!("{SEITEN}<include src=\"kopf.prs\"/>\nSeite 1\n<page-break/>\nSeite 2\n"),
+            "+document.ppr",
+            &format!("{SEITEN}<include src=\"kopf.ppr\"/>\nSeite 1\n<page-break/>\nSeite 2\n"),
         ),
-        ("kopf.prs", "<Header>KOPF</Header>\n"),
+        ("kopf.ppr", "<Header>KOPF</Header>\n"),
     ]);
     let seiten = pages(&p);
     assert_eq!(seiten.len(), 2);
@@ -112,12 +112,12 @@ fn fixed_nutzt_seitenraender_der_komponente() {
     // muss sie kennen, sonst sitzt das Element eine Randbreite zu weit innen.
     let p = project(&[
         (
-            "+document.prs",
-            "---\nuse:\n  - std/paper/a5\n  - rahmen.prs\n---\n<rahmen>\nText\n</rahmen>\n",
+            "+document.ppr",
+            "---\nuse:\n  - std/paper/a5\n  - rahmen.ppr\n---\n<rahmen>\nText\n</rahmen>\n",
         ),
         (
-            "rahmen.prs",
-            "<style>\n@page { size: A5; margin: 2cm; }\n</style>\n<cmp style=\"position: fixed; top: 0; left: 0\">ECKE</cmp>\n<slot/>\n",
+            "rahmen.ppr",
+            "<style>\n@page { size: A5; margin: 2cm; }\n</style>\n<comp style=\"position: fixed; top: 0; left: 0\">ECKE</comp>\n<slot/>\n",
         ),
     ]);
     assert!(!warnings(&p).contains("feste Seitenränder"), "Seitenränder aus der Komponente müssen erkannt werden");
@@ -131,7 +131,7 @@ fn partielle_seitenraender_ohne_auto_arithmetik() {
     // Nur `margin-top`: die übrigen Seiten bleiben `auto` und dürfen nicht in
     // `(0pt) - (auto)` landen (Typst-Fehler „cannot subtract auto from length“).
     let p = Project::from_source(
-        "---\nuse: std/paper/a5\n---\n<style>\n@page { margin-top: 2cm; }\n</style>\n<cmp style=\"position: fixed; top: 0; left: 0\">ECKE</cmp>\nText\n",
+        "---\nuse: std/paper/a5\n---\n<style>\n@page { margin-top: 2cm; }\n</style>\n<comp style=\"position: fixed; top: 0; left: 0\">ECKE</comp>\nText\n",
     );
     let src = typst(&p);
     assert!(!src.contains("- (auto)"), "kein `auto` in der Verschiebung:\n{src}");
@@ -151,7 +151,7 @@ fn einzeilige_schleife_im_grid_ergibt_zellen() {
     // Eine einzeilige `{#each}` landete als eine einzige Zelle im Grid; die
     // Einträge standen dann untereinander statt nebeneinander.
     let p = Project::from_source(
-        "---\nuse: std/paper/a5\n---\n<a5 margin=\"10mm\">\n<cmp style=\"display: grid; grid-template-columns: repeat(3, 1fr); width: 90mm\">\n{#each [\"A\", \"B\", \"C\"] as n}<cmp>{n}</cmp>{/each}\n</cmp>\n</a5>\n",
+        "---\nuse: std/paper/a5\n---\n<a5 margin=\"10mm\">\n<comp style=\"display: grid; grid-template-columns: repeat(3, 1fr); width: 90mm\">\n{#each [\"A\", \"B\", \"C\"] as n}<comp>{n}</comp>{/each}\n</comp>\n</a5>\n",
     );
     let src = typst(&p);
     assert!(src.contains("..for"), "die Schleife muss ihre Zellen auspacken:\n{src}");
@@ -167,7 +167,7 @@ fn space_around_ohne_doppelte_gutter() {
     // Drei gleich breite Zellen (10 mm) in 100 mm, `gap: 4mm`, verteilt mit
     // space-around: außen je ein Sechstel des Freiraums, dazwischen der Rest.
     let p = Project::from_source(
-        "---\nuse: std/paper/a5\n---\n<a5 margin=\"10mm\">\n<cmp style=\"display: flex; justify-content: space-around; gap: 4mm; width: 100mm\">\n<cmp style=\"width: 10mm\">A</cmp>\n<cmp style=\"width: 10mm\">B</cmp>\n<cmp style=\"width: 10mm\">C</cmp>\n</cmp>\n</a5>\n",
+        "---\nuse: std/paper/a5\n---\n<a5 margin=\"10mm\">\n<comp style=\"display: flex; justify-content: space-around; gap: 4mm; width: 100mm\">\n<comp style=\"width: 10mm\">A</comp>\n<comp style=\"width: 10mm\">B</comp>\n<comp style=\"width: 10mm\">C</comp>\n</comp>\n</a5>\n",
     );
     let svg = p.render_svg(&Options::default()).unwrap();
     let pos: Vec<(f64, f64)> = glyphen(&svg.pages[0]);
@@ -191,7 +191,7 @@ fn space_between_ohne_doppelte_gutter() {
     // Drei gleich breite Zellen (10 mm) in 100 mm, `gap: 4mm`, verteilt mit
     // space-between: erste Zelle am Rand, letzte am anderen Rand, gleiche Abstände.
     let p = Project::from_source(
-        "---\nuse: std/paper/a5\n---\n<a5 margin=\"10mm\">\n<cmp style=\"display: flex; justify-content: space-between; gap: 4mm; width: 100mm\">\n<cmp style=\"width: 10mm\">A</cmp>\n<cmp style=\"width: 10mm\">B</cmp>\n<cmp style=\"width: 10mm\">C</cmp>\n</cmp>\n</a5>\n",
+        "---\nuse: std/paper/a5\n---\n<a5 margin=\"10mm\">\n<comp style=\"display: flex; justify-content: space-between; gap: 4mm; width: 100mm\">\n<comp style=\"width: 10mm\">A</comp>\n<comp style=\"width: 10mm\">B</comp>\n<comp style=\"width: 10mm\">C</comp>\n</comp>\n</a5>\n",
     );
     let svg = p.render_svg(&Options::default()).unwrap();
     let pos: Vec<(f64, f64)> = glyphen(&svg.pages[0]);
@@ -325,12 +325,12 @@ fn fixed_mit_dynamischem_und_gespiegeltem_rand_aus_unterkomponente() {
     // Dynamischer Rand per Prop in `<a5>` + Unterkomponente ohne `page_left`/`page_top`.
     let p = project(&[
         (
-            "+document.prs",
-            "---\nuse:\n  - std/paper/a5\n  - ecke.prs\nprops:\n  r: length = 25mm\n---\n<a5 margin={r}>\n<ecke/>\nText\n</a5>\n",
+            "+document.ppr",
+            "---\nuse:\n  - std/paper/a5\n  - ecke.ppr\nprops:\n  r: length = 25mm\n---\n<a5 margin={r}>\n<ecke/>\nText\n</a5>\n",
         ),
         (
-            "ecke.prs",
-            "<cmp style=\"position: fixed; top: 0; left: 0\">ECKE</cmp>\n",
+            "ecke.ppr",
+            "<comp style=\"position: fixed; top: 0; left: 0\">ECKE</comp>\n",
         ),
     ]);
     let svg = p.render_svg(&Options::default()).unwrap();
@@ -342,8 +342,8 @@ fn fixed_mit_dynamischem_und_gespiegeltem_rand_aus_unterkomponente() {
     let mirrored = Project::from_source(
         "---\nuse: std/comp/page-break\n---\n\
          <style>\n@page { size: A5; margin: 15mm; }\n@page :left { margin-left: 30mm; }\n@page :right { margin-left: 10mm; }\n</style>\n\
-         <cmp style=\"position: fixed; top: 0; left: 0\">EINS</cmp>\nA\n<page-break/>\n\
-         <cmp style=\"position: fixed; top: 0; left: 0\">ZWEI</cmp>\nB\n",
+         <comp style=\"position: fixed; top: 0; left: 0\">EINS</comp>\nA\n<page-break/>\n\
+         <comp style=\"position: fixed; top: 0; left: 0\">ZWEI</comp>\nB\n",
     );
     let svg = mirrored.render_svg(&Options::default()).unwrap();
     assert_eq!(svg.pages.len(), 2);
@@ -355,11 +355,11 @@ fn fixed_mit_dynamischem_und_gespiegeltem_rand_aus_unterkomponente() {
 fn has_slot_und_dynamischer_slot_name() {
     let p = project(&[
         (
-            "+document.prs",
-            "---\nuse: karte.prs\n---\n<karte>\n<cmp slot=\"back-left\">HINT_L</cmp>\nVORNE\n</karte>\n",
+            "+document.ppr",
+            "---\nuse: karte.ppr\n---\n<karte>\n<comp slot=\"back-left\">HINT_L</comp>\nVORNE\n</karte>\n",
         ),
         (
-            "karte.prs",
+            "karte.ppr",
             "{#if has_slot()}BODY:<slot/>{/if}\n\
              {#if has_slot(\"back-left\")}HAT_BL{/if}\n\
              {#if has_slot(\"missing\")}FEHLT{/if}\n\
@@ -431,9 +431,9 @@ fn migrierte_std_komponenten_laufen_im_strict_safe_mode() {
         ("std/comp/fold-marks", "<fold-marks/>"),
         ("std/comp/german-letterwindow", "<german-letterwindow recipient=\"Empf\" positioned={true}/>"),
         ("std/comp/letter-infoblock", "<letter-infoblock date=\"01.01.2026\" positioned={true}/>"),
-        ("std/paper/bifold", "<bifold><cmp slot=\"cover\">C</cmp></bifold>"),
-        ("std/paper/trifold-wrap", "<trifold-wrap><cmp slot=\"cover\">C</cmp></trifold-wrap>"),
-        ("std/paper/trifold-z", "<trifold-z><cmp slot=\"cover\">C</cmp></trifold-z>"),
+        ("std/paper/bifold", "<bifold><comp slot=\"cover\">C</comp></bifold>"),
+        ("std/paper/trifold-wrap", "<trifold-wrap><comp slot=\"cover\">C</comp></trifold-wrap>"),
+        ("std/paper/trifold-z", "<trifold-z><comp slot=\"cover\">C</comp></trifold-z>"),
         ("std/paper/flyer-half", "<flyer-half>F</flyer-half>"),
         ("std/paper/flyer-third", "<flyer-third>F</flyer-third>"),
         ("std/paper/flyer-quarter", "<flyer-quarter>F</flyer-quarter>"),

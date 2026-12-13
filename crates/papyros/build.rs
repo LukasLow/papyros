@@ -12,7 +12,7 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
     for path in entries {
         if path.is_dir() {
             collect(root, &path, out);
-        } else if path.extension().is_some_and(|e| e == "prs" || e == "css") {
+        } else if path.extension().is_some_and(|e| e == "ppr" || e == "css") {
             println!("cargo:rerun-if-changed={}", path.display());
             out.push(path.strip_prefix(root).expect("relativer Pfad").to_path_buf());
         }

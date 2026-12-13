@@ -1508,7 +1508,7 @@ mod tests {
         assert_eq!(resolve_vars("var(--fehlt, var(--accent))", &vars).unwrap(), "#1d4e89");
         assert!(resolve_vars("var(--fehlt)", &vars).is_err());
         let decls = parse_decls("--local: #123456; color: var(--local); border-radius: var(--radius);", 1);
-        let styled = compute(&decls, "test.prs", &vars, &|_| Ok(String::new())).unwrap();
+        let styled = compute(&decls, "test.ppr", &vars, &|_| Ok(String::new())).unwrap();
         assert!(styled.text.iter().any(|(k, v)| k == "fill" && v == "std.rgb(\"#123456\")"));
     }
 
@@ -1532,15 +1532,15 @@ mod tests {
         let sheet = parse_sheet(
             "@page { size: {297mm if landscape else 210mm} {210mm if landscape else 297mm}; margin: {m}; }\n@page :first { header: none; footer: none; }",
             1,
-            "a4.prs",
+            "a4.ppr",
         )
         .unwrap();
         assert_eq!(sheet.len(), 2);
         let vars = default_vars();
-        let p0 = compute_page(&sheet[0].decls, "a4.prs", &vars, &|_| Ok(String::new())).unwrap();
+        let p0 = compute_page(&sheet[0].decls, "a4.ppr", &vars, &|_| Ok(String::new())).unwrap();
         assert!(p0.page.iter().any(|(k, v)| k == "width" && v.contains("__pp_len_val")));
         assert!(p0.page_margin.is_some());
-        let p1 = compute_page(&sheet[1].decls, "a4.prs", &vars, &|_| Ok(String::new())).unwrap();
+        let p1 = compute_page(&sheet[1].decls, "a4.ppr", &vars, &|_| Ok(String::new())).unwrap();
         assert!(p1.page_hide_header && p1.page_hide_footer);
 
         // Zyklus-Erkennung bei CSS-Variablen

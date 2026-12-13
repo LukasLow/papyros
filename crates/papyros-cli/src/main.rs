@@ -31,7 +31,7 @@ fn main() -> ExitCode {
         .subcommand(
             Command::new("build")
                 .about("Compile a project; outputs go to .out/ or the `-o` target")
-                .arg(Arg::positional("project").required(true).help("Directory (name.papyros/), .papyros archive (or .zip), or .prs file"))
+                .arg(Arg::positional("project").required(true).help("Directory (name.papyros/), .papyros archive (or .zip), or .ppr file"))
                 .arg(
                     Arg::option("data")
                         .short('d')
@@ -95,8 +95,8 @@ fn main() -> ExitCode {
         )
         .subcommand(
             Command::new("fmt")
-                .about("Format .prs files")
-                .arg(Arg::positional("path").required(true).help("A .prs file or project directory"))
+                .about("Format .ppr files")
+                .arg(Arg::positional("path").required(true).help("A .ppr file or project directory"))
                 .arg(Arg::flag("check").long("check").help("Check formatting without writing files (non-zero exit if changes needed)")),
         )
         .subcommand(Command::new("lsp").about("Start the Language Server Protocol (LSP) server over stdio"))

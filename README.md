@@ -5,7 +5,7 @@ Data in, PDF or SVG out: as a Rust library, CLI, or WebAssembly. No LaTeX.
 
 Everything in papyros is a **component with `<slot/>`** — paper sizes, document standards, and custom building blocks all work the same way. Component tags are case-insensitive (`<report>` or `<Report>`), while opening and closing tags must match exactly.
 
-```prs
+```ppr
 ---
 use: std/norm/us-letter
 props:
@@ -19,7 +19,7 @@ props:
 <us-letter recipient={name} subject="Application Status">
   Hello {name},
 
-  <cmp class="banner">APPROVAL NOTICE</cmp>
+  <comp class="banner">APPROVAL NOTICE</comp>
 
   Your application has been **approved**.
 </us-letter>
@@ -40,7 +40,7 @@ cat rows.jsonl | papyros build letter.papyros -d - # read data from stdin (JSON 
 papyros check letter.papyros --strict              # validate; treat warnings as errors (CI)
 papyros build untrusted.papyros --safe             # sandbox mode: blocks user <typst>, math code, source reads, caps pages/loops
 papyros schema invoice.papyros                     # export declared props as JSON Schema
-papyros fmt my-letter.papyros                      # format .prs files (`--check` for CI)
+papyros fmt my-letter.papyros                      # format .ppr files (`--check` for CI)
 papyros pack my-letter.papyros                     # pack directory into a single .papyros archive
 papyros unpack my-letter.papyros                   # extract .papyros archive back to a directory
 papyros std                                        # list all built-in std/ modules
@@ -50,19 +50,19 @@ papyros std                                        # list all built-in std/ modu
 
 ```
 my-project.papyros/
-├── +document.prs     Entry point – use:, data:, lang:, props:, and composition
-├── comp/*.prs        Custom components, imported with `use: comp/*.prs`
-├── chapters/*.prs    Content included with `<Include src="chapters/*.prs"/>`
+├── +document.ppr     Entry point – use:, data:, lang:, props:, and composition
+├── comp/*.ppr        Custom components, imported with `use: comp/*.ppr`
+├── chapters/*.ppr    Content included with `<Include src="chapters/*.ppr"/>`
 ├── fonts/*.ttf       `use: fonts/*.ttf`
 ├── sample.json       `data: sample.json`
 └── .out/             Generated PDFs / SVGs
 ```
 
-The `std/` prefix is reserved for the built-in standard library. Single `.prs` files work standalone as well.
+The `std/` prefix is reserved for the built-in standard library. Single `.ppr` files work standalone as well.
 
 ## Standard Library (`std/`)
 
-Embedded in the `papyros` crate and imported via `use:` just like local files (case-insensitive, `.prs` optional):
+Embedded in the `papyros` crate and imported via `use:` just like local files (case-insensitive, `.ppr` optional):
 
 - **`std/paper/`** – Paper sizes (`a3`, `a4`, `a5`, `a6`, `a7`, `dl`, `letter`, `legal`, `postcard`, `business-card`, `slides`) and A4 multi-up / folded sheets with crop marks (`flyer-third`, `flyer-half`, `flyer-quarter`, `trifold-wrap`, `trifold-z`, `bifold`, `cards-sheet`)
 - **`std/norm/`** – Document layouts & standards (`us-letter`, `report`, `thesis`, `din5008-a`, `din5008-b`, `din5008-invoice`)
@@ -73,14 +73,14 @@ Embedded in the `papyros` crate and imported via `use:` just like local files (c
 | Feature | Example |
 |---|---|
 | Prose | Markdown: `# Title`, `**bold**`, `*italic*`, lists, tables, `> quote`, ```` ``` ```` |
-| Styling | `<cmp class="box {tone}" style="height: {size}">...</cmp>` – block on its own line, inline in text |
+| Styling | `<comp class="box {tone}" style="height: {size}">...</comp>` – block on its own line, inline in text |
 | CSS & Theming | `<style>` with real CSS, file-local `.classes`, cascading element/`@page` rules, `:root { --accent: #0f766e }` + `var(--accent)` |
 | Layout | `display: grid / flex`, `position: absolute / fixed`, `transform: rotate(-8deg)`, `columns: 2` |
 | Vectors | `<svg src="icon.svg" width="5mm"/>` or inline `<svg>...</svg>` (`currentColor` inherits text color) |
 | Expressions (Python-like) | `{customer.name}`, `{sum([p.qty * p.price for p in items]) \| currency("USD")}`, `{f"No. {nr}"}`, `{"yes" if ok else "no"}` |
 | Localization | `lang: en` (default) or `lang: de` controls hyphenation and `date`, `num`, `percent`, `eur`, `currency` filters |
 | Control Flow | `{#if x}...{:else}...{/if}`, `{#each items as p, i}...{/each}`, `{@let total = ...}` |
-| Components & Slots | `<Card title="Hello">Body</Card>` with `<slot/>` and named `<cmp slot="header">` |
+| Components & Slots | `<Card title="Hello">Body</Card>` with `<slot/>` and named `<comp slot="header">` |
 | Props | Frontmatter: `props: { title: string, width: length = 8cm, logo: path? }` |
 | Academic | `[@miller2020, p. 12]`, `@sec-intro`, `^[footnote]`, Typst math `$E = m c^2$` |
 | Escape Hatch | `<typst>...</typst>` |
@@ -101,7 +101,7 @@ let pdf = papyros::render("# Hello {name}", Some(r#"{"name":"World"}"#))?;
 ```js
 import init, { Prepared, render, renderSvg } from "./pkg/papyros_wasm.js"; // scripts/build-wasm.sh
 await init();
-const prepared = Prepared.fromFiles({ "+document.prs": source });
+const prepared = Prepared.fromFiles({ "+document.ppr": source });
 const pdf = prepared.render(JSON.stringify(data));
 const pages = prepared.renderSvg(JSON.stringify(data));
 const schema = prepared.propsSchema();

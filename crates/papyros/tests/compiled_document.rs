@@ -17,7 +17,7 @@ fn daten() -> papyros::Json {
 
 #[test]
 fn compile_liefert_pdf_svg_text_und_seiten() {
-    let p = files(&[("+document.prs", KOPF)]);
+    let p = files(&[("+document.ppr", KOPF)]);
     let prepared = p.prepare().expect("prepare");
     let d = daten();
     let opts = Options { data: Some(&d), today: Some((2026, 1, 2)), ..Default::default() };
@@ -36,7 +36,7 @@ fn compile_liefert_pdf_svg_text_und_seiten() {
 
 #[test]
 fn compile_ist_wiederholbar_ohne_neuen_lauf() {
-    let p = files(&[("+document.prs", KOPF)]);
+    let p = files(&[("+document.ppr", KOPF)]);
     let prepared = p.prepare().expect("prepare");
     let d = daten();
     let opts = Options { data: Some(&d), today: Some((2026, 1, 2)), ..Default::default() };
@@ -50,7 +50,7 @@ fn compile_ist_wiederholbar_ohne_neuen_lauf() {
 
 #[test]
 fn render_und_render_svg_bauen_auf_compile_auf() {
-    let p = files(&[("+document.prs", KOPF)]);
+    let p = files(&[("+document.ppr", KOPF)]);
     let prepared = p.prepare().expect("prepare");
     let d = daten();
     let opts = Options { data: Some(&d), today: Some((2026, 1, 2)), ..Default::default() };
@@ -73,7 +73,7 @@ fn render_und_render_svg_bauen_auf_compile_auf() {
 
 #[test]
 fn project_compile_ist_die_kurzform() {
-    let p = files(&[("+document.prs", KOPF)]);
+    let p = files(&[("+document.ppr", KOPF)]);
     let d = daten();
     let opts = Options { data: Some(&d), today: None , ..Default::default() };
     let doc = p.compile(&opts).expect("Project::compile");
@@ -83,17 +83,17 @@ fn project_compile_ist_die_kurzform() {
 
 #[test]
 fn compile_meldet_fehler_mit_datei_und_zeile() {
-    let p = files(&[("+document.prs", "Erste Zeile\n\nWert: {gibtsnicht}\n")]);
+    let p = files(&[("+document.ppr", "Erste Zeile\n\nWert: {gibtsnicht}\n")]);
     let prepared = p.prepare().expect("prepare");
     let errors = prepared.compile(&Options::default()).err().expect("Fehler erwartet");
-    assert_eq!(errors[0].file.as_deref(), Some("+document.prs"), "{errors:?}");
+    assert_eq!(errors[0].file.as_deref(), Some("+document.ppr"), "{errors:?}");
     assert_eq!(errors[0].line, Some(3), "{errors:?}");
 }
 
 #[test]
 fn warnungen_stehen_genau_einmal_im_dokument() {
     // Ein Datenfeld ohne `props`-Deklaration erzeugt genau eine Warnung.
-    let p = files(&[("+document.prs", KOPF)]);
+    let p = files(&[("+document.ppr", KOPF)]);
     let prepared = p.prepare().expect("prepare");
     let d = parse_json(r#"{"name":"Anna","zusatz":"x"}"#).expect("Daten");
     let opts = Options { data: Some(&d), today: None , ..Default::default() };

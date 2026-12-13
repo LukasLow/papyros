@@ -40,8 +40,8 @@ fn markdown_grundlagen() {
 fn cmp_mit_klasse_und_style() {
     let p = Project::from_source(
         "<style>\n.bescheid { text-align: center; font-size: 18pt; font-weight: bold; letter-spacing: 0.15em; margin: 1cm 0; }\n</style>\n\n\
-         Sehr geehrte Frau Muster,\n\n<cmp class=\"bescheid\">BEWILLIGUNGSBESCHEID</cmp>\n\nhiermit wird Ihr Antrag **bewilligt**. \
-         Inline <cmp style=\"color: #e63946\">rot</cmp> im Satz.\n",
+         Sehr geehrte Frau Muster,\n\n<comp class=\"bescheid\">BEWILLIGUNGSBESCHEID</comp>\n\nhiermit wird Ihr Antrag **bewilligt**. \
+         Inline <comp style=\"color: #e63946\">rot</comp> im Satz.\n",
     );
     ok(&p, None);
 }
@@ -50,17 +50,17 @@ fn cmp_mit_klasse_und_style() {
 fn komponenten_props_slots() {
     let p = files(&[
         (
-            "+document.prs",
-            "---\nuse: cmp/*.prs\n---\n<Hinweis typ=\"warnung\" breite=\"8cm\">\n  Das ist **wichtig**.\n</Hinweis>\n\n\
-             <Karte titel=\"Hallo\">\n  <cmp slot=\"fuss\">Fußzeile</cmp>\n  Inhalt der Karte\n</Karte>\n\nText <Badge/> im Satz.\n",
+            "+document.ppr",
+            "---\nuse: comp/*.ppr\n---\n<Hinweis typ=\"warnung\" breite=\"8cm\">\n  Das ist **wichtig**.\n</Hinweis>\n\n\
+             <Karte titel=\"Hallo\">\n  <comp slot=\"fuss\">Fußzeile</comp>\n  Inhalt der Karte\n</Karte>\n\nText <Badge/> im Satz.\n",
         ),
         (
-            "cmp/hinweis.prs",
+            "comp/hinweis.ppr",
             "---\nprops:\n  typ: string = \"info\"\n  breite: length = 100%\n---\n<style>\n.box { padding: 3mm; border: 1pt solid #ccc; border-radius: 2mm; }\n</style>\n\n\
-             <cmp class=\"box\" style=\"background: #fff3cd\">\n  {#if typ == \"warnung\"}⚠ {/if}<slot/>\n</cmp>\n",
+             <comp class=\"box\" style=\"background: #fff3cd\">\n  {#if typ == \"warnung\"}⚠ {/if}<slot/>\n</comp>\n",
         ),
-        ("cmp/karte.prs", "---\nprops:\n  titel: string\n---\n## {titel}\n\n<slot/>\n\n<cmp style=\"font-size: 9pt\"><slot name=\"fuss\">Standard</slot></cmp>\n"),
-        ("cmp/badge.prs", "<cmp style=\"background: #222; color: white; padding: 1pt 4pt\">NEU</cmp>"),
+        ("comp/karte.ppr", "---\nprops:\n  titel: string\n---\n## {titel}\n\n<slot/>\n\n<comp style=\"font-size: 9pt\"><slot name=\"fuss\">Standard</slot></comp>\n"),
+        ("comp/badge.ppr", "<comp style=\"background: #222; color: white; padding: 1pt 4pt\">NEU</comp>"),
     ]);
     ok(&p, None);
 }
@@ -68,7 +68,7 @@ fn komponenten_props_slots() {
 #[test]
 fn daten_each_if_filter() {
     let p = files(&[(
-        "+document.prs",
+        "+document.ppr",
         "---\nprops:\n  kunde: { name: string, firma: string? }\n  posten: [{ text: string, menge: number, preis: number }]\n  datum: date\n---\n\
          # Rechnung an {kunde.name}\n\n{#if kunde.firma}**{kunde.firma}**{:else}Privat{/if}\n\nDatum: {datum | date(\"D. MMMM YYYY\")}\n\n\
          {#each posten as p, i}\n- {i + 1}. {p.text}: {p.menge * p.preis | eur}\n{/each}\n\n\
@@ -83,11 +83,11 @@ fn daten_each_if_filter() {
 #[test]
 fn grid_und_flex() {
     let p = Project::from_source(
-        "<cmp style=\"display: grid; grid-template-columns: 1fr 2fr; gap: 5mm\">\n  <cmp style=\"background: #eee; grid-column: span 2\">Kopf</cmp>\n  \
-         <cmp>Links</cmp>\n  <cmp>Rechts mit **Text**</cmp>\n</cmp>\n\n\
-         <cmp style=\"display: flex; justify-content: space-between; align-items: center\">\n  <cmp>A</cmp>\n  <cmp>B</cmp>\n  <cmp>C</cmp>\n</cmp>\n\n\
-         <cmp style=\"display: flex; flex-direction: column; gap: 2mm\">\n  {#each [1, 2, 3] as n}\n  <cmp>Zeile {n}</cmp>\n  {/each}\n</cmp>\n\n\
-         <cmp style=\"position: absolute; top: 1cm; right: 1cm; transform: rotate(-8deg); background: gold; padding: 2mm\">Störer!</cmp>\n",
+        "<comp style=\"display: grid; grid-template-columns: 1fr 2fr; gap: 5mm\">\n  <comp style=\"background: #eee; grid-column: span 2\">Kopf</comp>\n  \
+         <comp>Links</comp>\n  <comp>Rechts mit **Text**</comp>\n</comp>\n\n\
+         <comp style=\"display: flex; justify-content: space-between; align-items: center\">\n  <comp>A</comp>\n  <comp>B</comp>\n  <comp>C</comp>\n</comp>\n\n\
+         <comp style=\"display: flex; flex-direction: column; gap: 2mm\">\n  {#each [1, 2, 3] as n}\n  <comp>Zeile {n}</comp>\n  {/each}\n</comp>\n\n\
+         <comp style=\"position: absolute; top: 1cm; right: 1cm; transform: rotate(-8deg); background: gold; padding: 2mm\">Störer!</comp>\n",
     );
     ok(&p, None);
 }
@@ -96,11 +96,11 @@ fn grid_und_flex() {
 fn wrapper_component_header_footer_page() {
     let p = files(&[
         (
-            "+document.prs",
-            "---\ntitle: Test\nuse: frame.prs\nnumbering: true\n---\n<Frame>\n# Eins\n\nText\n\n# Zwei\n\nMehr\n</Frame>\n",
+            "+document.ppr",
+            "---\ntitle: Test\nuse: frame.ppr\nnumbering: true\n---\n<Frame>\n# Eins\n\nText\n\n# Zwei\n\nMehr\n</Frame>\n",
         ),
         (
-            "frame.prs",
+            "frame.ppr",
             "<style>\n@page { size: A5; margin: 2cm; }\nbody { font-size: 11pt; text-align: justify; }\nh1 { break-before: page; color: #336; }\n</style>\n\n\
              <Header style=\"text-align: right\">{meta.title}</Header>\n<Footer skip-first style=\"text-align: center\">Seite {page} von {pages}</Footer>\n\n<slot/>\n",
         ),
@@ -112,12 +112,12 @@ fn wrapper_component_header_footer_page() {
 fn std_report_und_include() {
     let p = files(&[
         (
-            "+document.prs",
+            "+document.ppr",
             "---\ntitle: Mein Konzept\nauthor: Test\nuse:\n  - std/norm/report\n  - std/comp/title-page\n  - std/comp/toc\n---\n\
-             <report title=\"Mein Konzept\">\n<title-page title=\"Mein Konzept\" subtitle=\"Design\" date=\"März 2026\"/>\n\n<toc/>\n\n<include src=\"kapitel/*.prs\"/>\n</report>\n",
+             <report title=\"Mein Konzept\">\n<title-page title=\"Mein Konzept\" subtitle=\"Design\" date=\"März 2026\"/>\n\n<toc/>\n\n<include src=\"kapitel/*.ppr\"/>\n</report>\n",
         ),
-        ("kapitel/01.prs", "# Vision\n\n## Kern\n\nText.\n"),
-        ("kapitel/02.prs", "<style>\np { font-style: italic; }\n</style>\n\n# Welt\n\nKursiv nur hier.\n"),
+        ("kapitel/01.ppr", "# Vision\n\n## Kern\n\nText.\n"),
+        ("kapitel/02.ppr", "<style>\np { font-style: italic; }\n</style>\n\n# Welt\n\nKursiv nur hier.\n"),
     ]);
     ok(&p, None);
 }
@@ -127,20 +127,20 @@ fn fehler_mit_zeilen() {
     let e = err(&Project::from_source("Text\n\n<Logoo/>\n"));
     assert!(e.contains(":3:") && e.contains("Logoo"), "{e}");
 
-    let e = err(&Project::from_source("<style>\n.x { colour: red; }\n</style>\n<cmp class=\"x\">a</cmp>\n"));
+    let e = err(&Project::from_source("<style>\n.x { colour: red; }\n</style>\n<comp class=\"x\">a</comp>\n"));
     assert!(e.contains("colour") && e.contains("color"), "{e}");
 
     let e = err(&Project::from_source("Hallo {unbekannt}\n"));
     assert!(e.contains("unbekannt") && e.contains(":1"), "{e}");
 
-    let e = err(&files(&[("+document.prs", "---\nuse: comp/*.prs\n---\n<Karte/>\n"), ("comp/karte.prs", "---\nprops:\n  titel: string\n---\n{titel}\n")]));
+    let e = err(&files(&[("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Karte/>\n"), ("comp/karte.ppr", "---\nprops:\n  titel: string\n---\n{titel}\n")]));
     assert!(e.contains("titel") && e.contains(":4"), "{e}");
 
-    let e = err(&Project::from_source("<cmp class=\"fehlt\">x</cmp>"));
+    let e = err(&Project::from_source("<comp class=\"fehlt\">x</comp>"));
     assert!(e.contains(".fehlt"), "{e}");
 
     // Eigener std/-Ordner im Projekt ist verboten
-    let e = err(&files(&[("+document.prs", "# Hallo"), ("std/eigen.prs", "X")]));
+    let e = err(&files(&[("+document.ppr", "# Hallo"), ("std/eigen.ppr", "X")]));
     assert!(e.contains("std/") && e.contains("reserved"), "{e}");
 
     // Altes layout: gibt hilfreichen Hinweis
@@ -155,14 +155,14 @@ fn fehler_mit_zeilen() {
 #[test]
 fn css_variablen_und_theme_tokens() {
     let p = Project::from_source(
-        "<style>\n         :root { --accent: #0f766e; --abstand: 4mm; }\n         .box { border-left: 1mm solid var(--accent); background: var(--surface); padding: var(--abstand); border-radius: var(--radius); color: var(--text); }\n         .sub { color: var(--muted); }\n         </style>\n\n         <cmp class=\"box\">Hallo Theme</cmp>\n         <cmp class=\"sub\">Gedimmt</cmp>\n",
+        "<style>\n         :root { --accent: #0f766e; --abstand: 4mm; }\n         .box { border-left: 1mm solid var(--accent); background: var(--surface); padding: var(--abstand); border-radius: var(--radius); color: var(--text); }\n         .sub { color: var(--muted); }\n         </style>\n\n         <comp class=\"box\">Hallo Theme</comp>\n         <comp class=\"sub\">Gedimmt</comp>\n",
     );
     let src = p.typst_source(&Options::default()).unwrap();
     assert!(src.contains("#0f766e"), "{src}");
     assert!(src.contains("#f8fafc"), "{src}");
     assert_eq!(ok(&p, None), 1);
 
-    let e = err(&Project::from_source("<cmp style=\"color: var(--unbekannt)\">x</cmp>"));
+    let e = err(&Project::from_source("<comp style=\"color: var(--unbekannt)\">x</comp>"));
     assert!(e.contains("--unbekannt"), "{e}");
 }
 
@@ -218,7 +218,7 @@ props:
 <Header>Kopfzeile</Header>
 <Footer>Fußzeile</Footer>
 <a5 landscape={true} margin="12mm">
-  <cmp class="badge {tone}" style="border-left: 1mm solid {farbe}">Status</cmp>
+  <comp class="badge {tone}" style="border-left: 1mm solid {farbe}">Status</comp>
   <spacer size={gap}/>
   <page-break/>
   Zweite Seite
@@ -236,10 +236,10 @@ props:
 
 #[test]
 fn zip_roundtrip() {
-    let p = files(&[("+document.prs", "# Hallo")]);
+    let p = files(&[("+document.ppr", "# Hallo")]);
     let zip = p.to_zip().unwrap();
     let back = Project::from_zip(&zip).unwrap();
-    assert_eq!(back.entry(), "+document.prs");
+    assert_eq!(back.entry(), "+document.ppr");
     ok(&back, None);
 }
 
@@ -248,14 +248,14 @@ fn svg_und_trifold_case_insensitive() {
     let icon = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>"#;
     let p = files(&[
         (
-            "+document.prs",
+            "+document.ppr",
             "---\nuse: STD/PAPER/TrifoldWrap\n---\n\
              <style>\n\
              .box { width: 50mm; margin: 4mm auto 0 auto; border-radius: 4mm 4mm 0 0; color: #37b5be; }\n\
              </style>\n\
              <trifold-wrap>\n\
-               <cmp slot=\"Cover\" class=\"box\"><svg src=\"icon.svg\" width=\"6mm\"/> Titel</cmp>\n\
-               <cmp slot=\"INSIDE-LEFT\"><svg viewBox=\"0 0 10 10\" width=\"5mm\"><rect width=\"10\" height=\"10\" fill=\"currentColor\"/></svg></cmp>\n\
+               <comp slot=\"Cover\" class=\"box\"><svg src=\"icon.svg\" width=\"6mm\"/> Titel</comp>\n\
+               <comp slot=\"INSIDE-LEFT\"><svg viewBox=\"0 0 10 10\" width=\"5mm\"><rect width=\"10\" height=\"10\" fill=\"currentColor\"/></svg></comp>\n\
              </trifold-wrap>\n",
         ),
         ("icon.svg", icon),

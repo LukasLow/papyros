@@ -31,10 +31,10 @@
   "rootFolder": "ordner",
   "rootFolderExpanded": "ordner-offen",
   "fileNames": {
-    "+document.prs": "dokument"
+    "+document.ppr": "dokument"
   },
   "fileExtensions": {
-    "prs": "komponente",
+    "ppr": "komponente",
     "papyros": "paket",
     "json": "daten",
     "jsonl": "daten",

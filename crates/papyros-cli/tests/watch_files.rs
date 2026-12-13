@@ -1,6 +1,6 @@
 //! Tests für das Datei-Watching der Live-Vorschau (`papyros watch`):
 //! Momentaufnahme statt `max(mtime)` (Löschungen, Anlegen, Größe), externe
-//! `--data`-Dateien, Nachbardateien einer einzelnen `.prs` und **eine**
+//! `--data`-Dateien, Nachbardateien einer einzelnen `.ppr` und **eine**
 //! Kompilierung pro Vorschau-Build.
 
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ fn enthaelt(s: &Snapshot, name: &str) -> bool {
 fn snapshot_umfasst_projekt_und_externe_data_datei() {
     let w = wurzel("data-datei");
     let projekt = w.join("brief");
-    schreibe(&projekt.join("+document.prs"), "---\nprops:\n  name: string\n---\n\nHallo {name}\n");
+    schreibe(&projekt.join("+document.ppr"), "---\nprops:\n  name: string\n---\n\nHallo {name}\n");
     // Die Datendatei liegt bewusst außerhalb des Projektordners.
     let data = w.join("daten/empfaenger.json");
     schreibe(&data, "{\"name\":\"Anna\"}");
@@ -45,7 +45,7 @@ fn snapshot_umfasst_projekt_und_externe_data_datei() {
     let roots = watch_roots(&projekt, Some(data.to_str().expect("Pfad")));
     assert_eq!(roots.len(), 2, "Projekt und --data-Datei: {roots:?}");
     let s = snapshot(&roots);
-    assert!(enthaelt(&s, "+document.prs"), "{:?}", pfade(&s));
+    assert!(enthaelt(&s, "+document.ppr"), "{:?}", pfade(&s));
     assert!(enthaelt(&s, "empfaenger.json"), "{:?}", pfade(&s));
 }
 
@@ -53,7 +53,7 @@ fn snapshot_umfasst_projekt_und_externe_data_datei() {
 fn geloeschte_datei_gilt_als_aenderung() {
     let w = wurzel("loeschen");
     let projekt = w.join("brief");
-    schreibe(&projekt.join("+document.prs"), "Hallo\n");
+    schreibe(&projekt.join("+document.ppr"), "Hallo\n");
     let daten = projekt.join("beispiel.json");
     schreibe(&daten, "{}");
     let roots = watch_roots(&projekt, Some(daten.to_str().expect("Pfad")));
@@ -72,7 +72,7 @@ fn geloeschte_datei_gilt_als_aenderung() {
 fn angelegte_datei_gilt_als_aenderung() {
     let w = wurzel("anlegen");
     let projekt = w.join("brief");
-    schreibe(&projekt.join("+document.prs"), "Hallo\n");
+    schreibe(&projekt.join("+document.ppr"), "Hallo\n");
     let roots = vec![projekt.clone()];
 
     let vorher = snapshot(&roots);
@@ -89,7 +89,7 @@ fn angelegte_datei_gilt_als_aenderung() {
 #[test]
 fn gleiche_mtime_aber_andere_groesse_zaehlt() {
     // Zwei Stempel mit identischer Zeit: nur die Größe unterscheidet sie.
-    let pfad = PathBuf::from("brief.prs");
+    let pfad = PathBuf::from("brief.ppr");
     let alt: Snapshot = [(pfad.clone(), Stamp { mtime: 7, size: 10 })].into_iter().collect();
     let neu: Snapshot = [(pfad.clone(), Stamp { mtime: 7, size: 11 })].into_iter().collect();
     assert_eq!(changes(&alt, &neu).len(), 1);
@@ -100,13 +100,13 @@ fn gleiche_mtime_aber_andere_groesse_zaehlt() {
 fn out_und_versteckte_dateien_loesen_keinen_build_aus() {
     let w = wurzel("rauschen");
     let projekt = w.join("brief");
-    schreibe(&projekt.join("+document.prs"), "Hallo\n");
+    schreibe(&projekt.join("+document.ppr"), "Hallo\n");
     schreibe(&projekt.join(".out/brief.pdf"), "%PDF-1.7");
-    schreibe(&projekt.join(".versteckt.prs"), "Hallo\n");
+    schreibe(&projekt.join(".versteckt.ppr"), "Hallo\n");
 
     let s = snapshot(&[projekt.clone()]);
     assert!(!enthaelt(&s, "brief.pdf"), "`.out/` gehört nicht dazu: {:?}", pfade(&s));
-    assert!(!enthaelt(&s, ".versteckt.prs"), "versteckte Dateien gehören nicht dazu: {:?}", pfade(&s));
+    assert!(!enthaelt(&s, ".versteckt.ppr"), "versteckte Dateien gehören nicht dazu: {:?}", pfade(&s));
 
     // Die eigene Ausgabe neu schreiben darf keinen Rebuild anstoßen.
     let vorher = snapshot(&[projekt.clone()]);
@@ -115,18 +115,18 @@ fn out_und_versteckte_dateien_loesen_keinen_build_aus() {
 }
 
 #[test]
-fn einzelne_prs_beobachtet_nachbardateien() {
+fn einzelne_ppr_beobachtet_nachbardateien() {
     let w = wurzel("nachbarn");
-    let prs = w.join("brief.prs");
-    schreibe(&prs, "---\nprops:\n  name: string\n---\n\nHallo {name}\n");
+    let ppr = w.join("brief.ppr");
+    schreibe(&ppr, "---\nprops:\n  name: string\n---\n\nHallo {name}\n");
     schreibe(&w.join("stil.css"), "body { color: red }\n");
     schreibe(&w.join("beispiel.json"), "{}");
     schreibe(&w.join("logo.png"), "nicht wirklich ein PNG");
     schreibe(&w.join("notizen.txt"), "geht papyros nichts an\n");
 
-    let roots = watch_roots(&prs, None);
+    let roots = watch_roots(&ppr, None);
     let s = snapshot(&roots);
-    for name in ["brief.prs", "stil.css", "beispiel.json", "logo.png"] {
+    for name in ["brief.ppr", "stil.css", "beispiel.json", "logo.png"] {
         assert!(enthaelt(&s, name), "{name} fehlt: {:?}", pfade(&s));
     }
     assert!(!enthaelt(&s, "notizen.txt"), "fremde Endungen nicht mitlesen: {:?}", pfade(&s));

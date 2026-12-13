@@ -64,21 +64,21 @@ Datum: {datum | date("D. MMMM YYYY")}
 |:------|:-----:|-------:|
 | a     | b     | c      |
 
-<cmp class="note">Hinweis mit **Fett**</cmp>
+<comp class="note">Hinweis mit **Fett**</comp>
 
-<cmp class="kasten">Kasten ohne Randfarbe</cmp>
+<comp class="kasten">Kasten ohne Randfarbe</comp>
 
-<cmp class="badge">Störer</cmp>
+<comp class="badge">Störer</comp>
 
-<cmp class="reihe"><cmp>A</cmp><cmp>B</cmp></cmp>
+<comp class="reihe"><comp>A</comp><comp>B</comp></comp>
 
-<cmp class="spalte"><cmp>1</cmp><cmp>2</cmp></cmp>
+<comp class="spalte"><comp>1</comp><comp>2</comp></comp>
 
-<cmp class="zentriert">Zentriert</cmp>
+<comp class="zentriert">Zentriert</comp>
 
-<cmp class="rechts">Rechtsbündig</cmp>
+<comp class="rechts">Rechtsbündig</comp>
 
-<cmp class="unten">Unten</cmp>
+<comp class="unten">Unten</comp>
 
 <cards-sheet>
 <typst>#std.text(fill: __pp_color("accent", "#1d4e89"))[Karte]</typst>
@@ -120,9 +120,9 @@ fn props_mit_builtin_namen_render_trotzdem() {
 fn komponenten_props_mit_builtin_namen() {
     let p = Project::from_files(
         [
-            ("+document.prs", "---\nuse: karte.prs\n---\n\n<karte/>\n"),
+            ("+document.ppr", "---\nuse: karte.ppr\n---\n\n<karte/>\n"),
             (
-                "karte.prs",
+                "karte.ppr",
                 r##"---
 props:
   rgb: string = "rot"
@@ -139,9 +139,9 @@ p { margin: 1mm 0; }
 .reihe { display: flex; align-items: center; gap: 1mm; }
 </style>
 
-<cmp class="box">Karte {rgb}</cmp>
+<comp class="box">Karte {rgb}</comp>
 
-<cmp class="reihe"><cmp>A</cmp><cmp>B</cmp></cmp>
+<comp class="reihe"><comp>A</comp><comp>B</comp></comp>
 
 <typst>#std.text(str(calc) + "/" + str(range) + "/" + str(datetime))</typst>
 "##,
@@ -244,7 +244,7 @@ fn zeile(code: &str, pos: usize) -> String {
 
 const THEME_DOKUMENT: &str = r##"---
 use:
-  - karte.prs
+  - karte.ppr
 props:
   farbe: color
 ---
@@ -253,7 +253,7 @@ props:
 .kasten { color: var(--accent); border: 1pt solid var(--brand); border-radius: var(--radius); }
 </style>
 
-<cmp class="kasten">Kasten</cmp>
+<comp class="kasten">Kasten</comp>
 
 <karte>Inhalt</karte>
 
@@ -269,7 +269,7 @@ props:
 .karte { color: var(--accent); }
 </style>
 
-<cmp class="karte">{titel}</cmp>
+<comp class="karte">{titel}</comp>
 
 <typst>#let __c = __pp_color("accent", "#000000")</typst>
 "##;
@@ -278,7 +278,7 @@ const THEME_DATEN: &str = r##"{"farbe":"gray"}"##;
 
 fn theme_projekt() -> Project {
     Project::from_files(
-        [("+document.prs", THEME_DOKUMENT), ("karte.prs", THEME_KARTE)]
+        [("+document.ppr", THEME_DOKUMENT), ("karte.ppr", THEME_KARTE)]
             .iter()
             .map(|(k, v)| (k.to_string(), v.as_bytes().to_vec())),
     )

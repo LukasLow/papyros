@@ -266,13 +266,13 @@ pub struct Stamp {
 /// Verglichen wird die ganze Map: ein fehlender Pfad heißt „gelöscht“.
 pub type Snapshot = BTreeMap<PathBuf, Stamp>;
 
-/// Neben einer einzelnen `.prs`-Datei liest der Build auch CSS, SVG, Bilder,
+/// Neben einer einzelnen `.ppr`-Datei liest der Build auch CSS, SVG, Bilder,
 /// Schriften und Daten aus demselben Ordner – diese Endungen werden mitbeobachtet.
 const NACHBAR_ENDUNGEN: &[&str] = &[
-    "prs", "typ", "css", "svg", "json", "jsonl", "ndjson", "ttf", "otf", "png", "jpg", "jpeg", "gif", "webp", "tif", "tiff",
+    "ppr", "typ", "css", "svg", "json", "jsonl", "ndjson", "ttf", "otf", "png", "jpg", "jpeg", "gif", "webp", "tif", "tiff",
 ];
 
-/// So tief wird neben einer einzelnen `.prs` höchstens geschaut (wie beim Laden).
+/// So tief wird neben einer einzelnen `.ppr` höchstens geschaut (wie beim Laden).
 const NACHBAR_TIEFE: usize = 3;
 
 /// Obergrenze je Momentaufnahme – ein `watch` auf `~` darf die Schleife nicht ausbremsen.
@@ -301,7 +301,7 @@ fn stamp(path: &Path) -> Option<Stamp> {
 /// Momentaufnahme aller Dateien unter den Wurzeln.
 ///
 /// Wurzeln dürfen Dateien oder Ordner sein (auch gelöscht/fehlend). Ordner werden
-/// rekursiv gelesen, bei einer einzelnen `.prs` zusätzlich die Nachbardateien.
+/// rekursiv gelesen, bei einer einzelnen `.ppr` zusätzlich die Nachbardateien.
 pub fn snapshot(roots: &[PathBuf]) -> Snapshot {
     let mut out = Snapshot::new();
     for root in roots {
@@ -309,8 +309,8 @@ pub fn snapshot(roots: &[PathBuf]) -> Snapshot {
             sammle_ordner(root, None, &mut out);
         } else if root.is_file() {
             sammle_datei(root, &mut out);
-            // Einzelne `.prs`: der Build nimmt CSS/Bilder/Daten aus demselben Ordner mit.
-            if root.extension().is_some_and(|e| e == "prs")
+            // Einzelne `.ppr`: der Build nimmt CSS/Bilder/Daten aus demselben Ordner mit.
+            if root.extension().is_some_and(|e| e == "ppr")
                 && let Some(dir) = root.parent()
             {
                 let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };

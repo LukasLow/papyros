@@ -1,5 +1,5 @@
 //! Regressionstests für Codegen-Punkte aus `todo.md` (Runde 1, Klassen/Element-CSS):
-//! doppelte & leckende `+document.prs`-Klassen, Inline-Elemente in `std.box` statt
+//! doppelte & leckende `+document.ppr`-Klassen, Inline-Elemente in `std.box` statt
 //! `std.block` sowie Tabellen- und Absatz-Element-CSS.
 
 use papyros::{Options, Project};
@@ -96,7 +96,7 @@ fn dokumentklassen_werden_nur_einmal_angewendet() {
     // dadurch wurden Werfer (`underline`, `rotate`) doppelt angewendet.
     let code = source_typst(
         "<style>\n.gross { font-size: 14pt; text-decoration: underline; transform: rotate(3deg); }\n</style>\n\n\
-         <cmp class=\"gross\">A</cmp>\n",
+         <comp class=\"gross\">A</comp>\n",
     );
     assert_eq!(count(&code, "std.underline("), 1, "underline nur einmal:\n{code}");
     assert_eq!(count(&code, "std.rotate(3deg"), 1, "rotate nur einmal:\n{code}");
@@ -109,10 +109,10 @@ fn dokumentklassen_gelten_nicht_in_komponenten() {
     // Klasse einer Komponente nicht überschreiben.
     let p = files(&[
         (
-            "+document.prs",
-            "---\nuse: cmp/*.prs\n---\n<style>\n.rot { background: #ff00fe; }\n</style>\n\n<Karte/>\n",
+            "+document.ppr",
+            "---\nuse: comp/*.ppr\n---\n<style>\n.rot { background: #ff00fe; }\n</style>\n\n<Karte/>\n",
         ),
-        ("cmp/karte.prs", "<style>\n.rot { background: #eeeeee; }\n</style>\n\n<cmp class=\"rot\">Karte</cmp>\n"),
+        ("comp/karte.ppr", "<style>\n.rot { background: #eeeeee; }\n</style>\n\n<comp class=\"rot\">Karte</comp>\n"),
     ]);
     let code = typst(&p);
     assert!(!code.contains("#ff00fe"), "Dokument-Klasse darf nicht in die Komponente lecken:\n{code}");
@@ -122,8 +122,8 @@ fn dokumentklassen_gelten_nicht_in_komponenten() {
 #[test]
 fn komponentenklassen_gelten_nicht_im_dokument() {
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Karte/>\n\n<cmp class=\"lokal\">X</cmp>\n"),
-        ("cmp/karte.prs", "<style>\n.lokal { color: #ff0000; }\n</style>\n\n<cmp class=\"lokal\">Karte</cmp>\n"),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Karte/>\n\n<comp class=\"lokal\">X</comp>\n"),
+        ("comp/karte.ppr", "<style>\n.lokal { color: #ff0000; }\n</style>\n\n<comp class=\"lokal\">Karte</comp>\n"),
     ]);
     let err = match p.typst_source(&Options::default()) {
         Ok(code) => panic!("`lokal` ist nur in der Komponente definiert:\n{code}"),
@@ -136,8 +136,8 @@ fn komponentenklassen_gelten_nicht_im_dokument() {
 fn dokumentklassen_gelten_in_eingebundenen_dateien() {
     // `<Include>`-Dateien gehören zum Dokument (kein eigener Komponenten-Scope).
     let p = files(&[
-        ("+document.prs", "<style>\n.warn { color: #ff00fe; }\n</style>\n\n<include src=\"kapitel/*.prs\"/>\n"),
-        ("kapitel/01.prs", "<cmp class=\"warn\">Achtung</cmp>\n"),
+        ("+document.ppr", "<style>\n.warn { color: #ff00fe; }\n</style>\n\n<include src=\"kapitel/*.ppr\"/>\n"),
+        ("kapitel/01.ppr", "<comp class=\"warn\">Achtung</comp>\n"),
     ]);
     let code = typst(&p);
     assert!(code.contains("#ff00fe"), "Dokument-Klasse gilt auch im Include:\n{code}");

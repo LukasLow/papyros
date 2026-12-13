@@ -27,7 +27,7 @@ pub struct SecurityPolicy {
     pub max_pages: Option<usize>,
     /// Maximum iterations per loop (`{#each}`, `range()`, comprehensions; `None` = unlimited).
     pub max_loop_iterations: Option<usize>,
-    /// Block Typst `World` reads of `.prs`, `.json`, `.jsonl`, and `.ndjson` files
+    /// Block Typst `World` reads of `.ppr`, `.json`, `.jsonl`, and `.ndjson` files
     /// so `std.read` cannot exfiltrate templates or raw data.
     pub block_source_reads: bool,
 }
@@ -58,7 +58,7 @@ impl SecurityPolicy {
     /// Sensible safe-mode defaults for untrusted templates / multi-tenant servers:
     /// - `<typst>` disabled in user files (built-in `std/` components keep working)
     /// - `#...` code execution disabled inside user math blocks
-    /// - `std.read` of `.prs` / `.json` / `.jsonl` files blocked
+    /// - `std.read` of `.ppr` / `.json` / `.jsonl` files blocked
     /// - `max_pages = 100`, `max_loop_iterations = 10_000`
     pub const fn sandbox() -> Self {
         Self {

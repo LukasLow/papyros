@@ -4,7 +4,7 @@
 
 include!(concat!(env!("OUT_DIR"), "/stdlib_files.rs"));
 
-/// Exakten Pfad nachschlagen (case-insensitiv, `.prs` optional).
+/// Exakten Pfad nachschlagen (case-insensitiv, `.ppr` optional).
 pub fn get(path: &str) -> Option<&'static str> {
     let wanted = normalize_std_path(path);
     FILES
@@ -13,8 +13,8 @@ pub fn get(path: &str) -> Option<&'static str> {
         .map(|(_, c)| *c)
 }
 
-/// Passende Einträge für ein `use:`-Muster finden (case-insensitiv, `.prs` optional, Globs erlaubt).
-/// Beispiele: `std/paper/a4`, `std/paper/A4.prs`, `std/comp/*`, `std/norm/din5008-b`.
+/// Passende Einträge für ein `use:`-Muster finden (case-insensitiv, `.ppr` optional, Globs erlaubt).
+/// Beispiele: `std/paper/a4`, `std/paper/A4.ppr`, `std/comp/*`, `std/norm/din5008-b`.
 pub fn resolve(pattern: &str) -> Result<Vec<&'static str>, String> {
     let lower = pattern.trim().replace('\\', "/").to_lowercase();
     let lower = lower.strip_prefix('/').unwrap_or(&lower);
@@ -24,7 +24,7 @@ pub fn resolve(pattern: &str) -> Result<Vec<&'static str>, String> {
             .iter()
             .filter(|(p, _)| {
                 let pl = p.to_lowercase();
-                let no_ext = pl.strip_suffix(".prs").unwrap_or(&pl);
+                let no_ext = pl.strip_suffix(".ppr").unwrap_or(&pl);
                 matcher.is_match(&pl) || matcher.is_match(no_ext)
             })
             .map(|(p, _)| *p)
@@ -52,15 +52,15 @@ pub fn resolve(pattern: &str) -> Result<Vec<&'static str>, String> {
     Ok(in_dir)
 }
 
-/// Alle verfügbaren kurzen Pfade ohne `.prs` (z. B. `std/paper/a4`).
+/// Alle verfügbaren kurzen Pfade ohne `.ppr` (z. B. `std/paper/a4`).
 pub fn all_paths() -> Vec<String> {
-    FILES.iter().map(|(p, _)| p.strip_suffix(".prs").unwrap_or(p).to_string()).collect()
+    FILES.iter().map(|(p, _)| p.strip_suffix(".ppr").unwrap_or(p).to_string()).collect()
 }
 
 fn normalize_std_path(path: &str) -> String {
     let p = path.trim().replace('\\', "/").to_lowercase();
     let p = p.strip_prefix('/').unwrap_or(&p);
-    let p = p.strip_suffix(".prs").unwrap_or(p);
+    let p = p.strip_suffix(".ppr").unwrap_or(p);
     let mut parts: Vec<String> = p.split('/').map(str::to_string).collect();
     if let Some(last) = parts.last_mut() {
         *last = crate::compiler::norm_key(last);

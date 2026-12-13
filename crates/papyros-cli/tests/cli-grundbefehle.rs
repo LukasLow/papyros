@@ -26,7 +26,7 @@ fn wurzel(name: &str) -> PathBuf {
 fn projekt(wurzel: &Path, name: &str, quelle: &str) -> PathBuf {
     let dir = wurzel.join(name);
     std::fs::create_dir_all(&dir).expect("Projektordner anlegen");
-    std::fs::write(dir.join("+document.prs"), quelle).expect("Projekt schreiben");
+    std::fs::write(dir.join("+document.ppr"), quelle).expect("Projekt schreiben");
     dir
 }
 
@@ -107,7 +107,7 @@ fn build_meldet_fehler_mit_datei_und_zeile() {
     let fehler = stderr(&out);
     assert!(!out.status.success(), "ein unbekanntes Element muss build scheitern lassen");
     assert!(fehler.contains("error"), "message missing error prefix: {fehler}");
-    assert!(fehler.contains("+document.prs:3:"), "Datei und Zeile fehlen: {fehler}");
+    assert!(fehler.contains("+document.ppr:3:"), "Datei und Zeile fehlen: {fehler}");
     assert!(fehler.contains("Logoo"), "der Name des Elements fehlt: {fehler}");
     // `.out/` legt `build_project` vor dem Kompilieren an; bei einem Fehler bleibt
     // es leer. Entscheidend ist, dass dort kein PDF liegt.
@@ -169,7 +169,7 @@ fn jede_vorlage_legt_ein_baubares_projekt_an() {
         let ziel = w.join(vorlage);
         let out = aufruf(&["new", vorlage, ziel.to_str().unwrap()]);
         assert!(out.status.success(), "new {vorlage} scheiterte: {}", stderr(&out));
-        assert!(ziel.join("+document.prs").exists(), "new {vorlage} hat kein +document.prs angelegt");
+        assert!(ziel.join("+document.ppr").exists(), "new {vorlage} hat kein +document.ppr angelegt");
 
         let out = aufruf(&["build", ziel.to_str().unwrap()]);
         assert!(out.status.success(), "Vorlage {vorlage} baut nicht: {}", stderr(&out));

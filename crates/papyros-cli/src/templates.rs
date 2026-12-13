@@ -5,7 +5,7 @@ use std::path::Path;
 use papyros::Diagnostic;
 
 const EMPTY: &[(&str, &str)] = &[(
-    "+document.prs",
+    "+document.ppr",
     r#"---
 title: My Document
 use: std/paper/a4
@@ -19,7 +19,7 @@ use: std/paper/a4
 )];
 
 const LETTER: &[(&str, &str)] = &[(
-    "+document.prs",
+    "+document.ppr",
     r#"---
 title: Business Letter
 use: std/norm/us-letter
@@ -44,7 +44,7 @@ use: std/norm/us-letter
 
 const INVOICE: &[(&str, &str)] = &[
     (
-        "+document.prs",
+        "+document.ppr",
         r#"---
 title: Invoice
 use:
@@ -66,16 +66,16 @@ props:
 </style>
 
 <A4>
-  <cmp class="header">
-    <cmp>
-      <cmp class="brand">Studio North LLC</cmp>
-      <cmp class="muted">123 Main St · New York, NY 10001</cmp>
-    </cmp>
-    <cmp>
+  <comp class="header">
+    <comp>
+      <comp class="brand">Studio North LLC</comp>
+      <comp class="muted">123 Main St · New York, NY 10001</comp>
+    </comp>
+    <comp>
       **Invoice #{number}**\
       Date: {date | date}
-    </cmp>
-  </cmp>
+    </comp>
+  </comp>
 
   **Bill to:**\
   {customer.name}\
@@ -110,7 +110,7 @@ props:
 
 const THESIS: &[(&str, &str)] = &[
     (
-        "+document.prs",
+        "+document.ppr",
         r#"---
 title: The Effect of X on Y
 author: Alex Morgan
@@ -127,14 +127,14 @@ use:
 
   <toc/>
 
-  <Include src="chapters/*.prs"/>
+  <Include src="chapters/*.ppr"/>
 
   <bibliography/>
 </Thesis>
 "#,
     ),
-    ("chapters/01-introduction.prs", "# Introduction {#sec-intro}\n\nAs Miller demonstrates [@miller2020, p. 12], the topic is significant.^[A footnote.]\n"),
-    ("chapters/02-main.prs", "# Analysis\n\nIn @sec-intro we introduced the problem...\n\n$$ E = m c^2 $$\n"),
+    ("chapters/01-introduction.ppr", "# Introduction {#sec-intro}\n\nAs Miller demonstrates [@miller2020, p. 12], the topic is significant.^[A footnote.]\n"),
+    ("chapters/02-main.ppr", "# Analysis\n\nIn @sec-intro we introduced the problem...\n\n$$ E = m c^2 $$\n"),
     (
         "references.bib",
         "@book{miller2020,\n  author = {Miller, Anna},\n  title = {A Study of X},\n  publisher = {Academic Press},\n  year = {2020},\n  address = {London}\n}\n",
@@ -143,7 +143,7 @@ use:
 
 const REPORT: &[(&str, &str)] = &[
     (
-        "+document.prs",
+        "+document.ppr",
         r#"---
 title: Technical Proposal
 author: Engineering Team
@@ -157,16 +157,16 @@ use:
 
   <toc/>
 
-  <Include src="chapters/*.prs"/>
+  <Include src="chapters/*.ppr"/>
 </Report>
 "#,
     ),
-    ("chapters/01-vision.prs", "# Vision\n\n## Core Idea\n\nOverview...\n"),
+    ("chapters/01-vision.ppr", "# Vision\n\n## Core Idea\n\nOverview...\n"),
 ];
 
 const FLYER: &[(&str, &str)] = &[
     (
-        "+document.prs",
+        "+document.ppr",
         r#"---
 title: Event Flyer
 use:
@@ -174,23 +174,23 @@ use:
   - flyer.css
 ---
 <flyer-third>
-  <cmp class="page">
-    <cmp class="hero">
+  <comp class="page">
+    <comp class="hero">
       # Summer Festival
       Saturday, June 12 · City Park
-    </cmp>
+    </comp>
 
-    <cmp class="grid">
-      <cmp class="tile">**Music**\
-      Live from 6 PM</cmp>
-      <cmp class="tile">**Food**\
-      Local street food</cmp>
-      <cmp class="tile">**Entry**\
-      Free</cmp>
-    </cmp>
+    <comp class="grid">
+      <comp class="tile">**Music**\
+      Live from 6 PM</comp>
+      <comp class="tile">**Food**\
+      Local street food</comp>
+      <comp class="tile">**Entry**\
+      Free</comp>
+    </comp>
 
-    <cmp class="badge">Free!</cmp>
-  </cmp>
+    <comp class="badge">Free!</comp>
+  </comp>
 </flyer-third>
 "#,
     ),

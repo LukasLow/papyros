@@ -28,9 +28,9 @@ const FILTERS: &[(&str, &str)] = &[
 ];
 
 const BUILTIN_TAGS: &[(&str, &str)] = &[
-    ("cmp", "Generic styled element (block on its own line, inline in prose)"),
+    ("comp", "Generic styled element (block on its own line, inline in prose)"),
     ("slot", "Component slot placeholder (`<slot/>` or `<slot name=\"...\"/>`)"),
-    ("Include", "Include another `.prs` file (`<Include src=\"chapters/*.prs\"/>`)"),
+    ("Include", "Include another `.ppr` file (`<Include src=\"chapters/*.ppr\"/>`)"),
     ("Header", "Running page header (`<Header page=\"first|rest|even|odd|all\">...</Header>`)"),
     ("Footer", "Running page footer (`<Footer page=\"first|rest|even|odd|all\">...</Footer>`)"),
     ("Background", "Full-page background layer from paper edge `(0, 0)` (`<Background page=\"...\">...</Background>`)"),
@@ -109,7 +109,7 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Find the papyros project root for a given `.prs` file: nearest ancestor containing `+document.prs`,
+/// Find the papyros project root for a given `.ppr` file: nearest ancestor containing `+document.ppr`,
 /// or the file's parent directory.
 pub fn find_project_root(file_path: &Path) -> Option<PathBuf> {
     let mut cur = file_path.parent()?;
@@ -195,11 +195,11 @@ pub fn diagnose(uri: &str, open_docs: &HashMap<String, String>) -> Vec<Json> {
     let mut diags: Vec<Diagnostic> = Vec::new();
 
     // 1. Always run single-file parse/CSS/frontmatter validation immediately.
-    if let Err(errs) = compiler::parse_prs(&rel_current, text) {
+    if let Err(errs) = compiler::parse_ppr(&rel_current, text) {
         diags.extend(errs);
     }
 
-    // 2. If a valid project exists (e.g. with `+document.prs`), also run full project check
+    // 2. If a valid project exists (e.g. with `+document.ppr`), also run full project check
     //    for cross-file component, prop, CSS class, and expression diagnostics.
     if diags.is_empty() {
         let project = if files.contains_key(papyros::ENTRY) {
@@ -329,7 +329,7 @@ fn collect_context(uri: &str, open_docs: &HashMap<String, String>) -> Option<Doc
         let full = compiler::join(&dir, pattern.trim());
         let matched = match_local_paths(&files, &full);
         for p in matched {
-            if p.ends_with(".prs") {
+            if p.ends_with(".ppr") {
                 if let Some(bytes) = files.get(&p)
                     && let Ok(src) = std::str::from_utf8(bytes)
                 {
@@ -353,7 +353,7 @@ fn collect_context(uri: &str, open_docs: &HashMap<String, String>) -> Option<Doc
         .keys()
         .filter(|p| {
             *p != &rel_current
-                && (p.ends_with(".prs") || p.ends_with(".css") || p.ends_with(".ttf") || p.ends_with(".otf") || p.ends_with(".bib"))
+                && (p.ends_with(".ppr") || p.ends_with(".css") || p.ends_with(".ttf") || p.ends_with(".otf") || p.ends_with(".bib"))
         })
         .cloned()
         .collect();
@@ -719,7 +719,7 @@ pub fn definition(uri: &str, line: usize, character: usize, open_docs: &HashMap<
         }
     }
 
-    // 2. Component tag -> local component `.prs` file
+    // 2. Component tag -> local component `.ppr` file
     let ident = word_at(cur_line, byte_col, |c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if ident.is_empty() {
         return None;

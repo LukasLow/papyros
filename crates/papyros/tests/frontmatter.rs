@@ -4,7 +4,7 @@ use papyros::front::{self, Head, Ty};
 use papyros::{Diagnostic, Options, Project};
 
 fn kopf(yaml: &str) -> Result<front::Front, Vec<Diagnostic>> {
-    front::parse(yaml, 2, "doc.prs")
+    front::parse(yaml, 2, "doc.ppr")
 }
 
 fn fehler(e: &[Diagnostic]) -> String {

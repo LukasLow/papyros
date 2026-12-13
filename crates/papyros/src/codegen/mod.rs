@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashMap};
 use akku::json::Value as Json;
 
 use crate::ast::{Align, AttrValue, Block, Element, Inline, Item};
-use crate::compiler::{Component, PrsFile, Unit, join, norm_key};
+use crate::compiler::{Component, PprFile, Unit, join, norm_key};
 use crate::css::{self, Display, Position, Rule, Selector, Styled, Wrapper};
 use crate::diag::{Diagnostic, suggest};
 use crate::expr::quote;
@@ -34,7 +34,7 @@ use util::dedupe;
 
 const PRELUDE: &str = include_str!("../prelude.typ");
 
-pub const BUILTIN_ELEMENTS: &[&str] = &["cmp", "slot", "br", "hr", "Include", "Header", "Footer", "Background", "Foreground"];
+pub const BUILTIN_ELEMENTS: &[&str] = &["comp", "slot", "br", "hr", "Include", "Header", "Footer", "Background", "Foreground"];
 
 /// Marke in `Gen::marks` für die Stelle der automatischen Bibliografie. Sie steht
 /// nie im erzeugten Code; Marks wandern durch Captures und Hoisting mit, deshalb
@@ -58,7 +58,7 @@ pub struct Input<'a> {
 
 #[derive(Clone, Copy)]
 struct Ctx<'a> {
-    file: &'a PrsFile,
+    file: &'a PprFile,
     comp: Option<&'a Component>,
     pre_line: bool,
     /// Innerhalb einer flex-Zeile: Blöcke nicht auf volle Breite ziehen.
@@ -87,7 +87,7 @@ struct Gen<'a> {
     /// überall (Dokument, Komponenten, Includes).
     global_classes: Vec<(String, Vec<css::Decl>, String)>,
     global_class_elements: Vec<(String, String, Vec<css::Decl>, String)>,
-    /// Klassen aus `<style>` des Dokuments (`+document.prs`): `(Name, Deklarationen, Datei)`.
+    /// Klassen aus `<style>` des Dokuments (`+document.ppr`): `(Name, Deklarationen, Datei)`.
     /// Sie gelten nur im Dokument selbst und in `<Include>`-Dateien, nicht in Komponenten.
     doc_classes: Vec<(String, Vec<css::Decl>, String)>,
     doc_class_elements: Vec<(String, String, Vec<css::Decl>, String)>,

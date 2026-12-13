@@ -1,0 +1,45 @@
+---
+# DIN 5008 right-hand info block (date, reference, contact details).
+props:
+  form: string = "B"
+  date: string?
+  info: object?
+  positioned: bool = false
+---
+<style>
+.box { width: 75mm; font-size: 8.4pt; margin: 0; }
+.box-pos { position: fixed; left: 125mm; top: {32mm if form.upper() == "A" else 50mm}; width: 75mm; font-size: 8.4pt; margin: 0; }
+.rows { display: grid; grid-template-columns: auto 1fr; column-gap: 3.5mm; row-gap: 1.4mm; margin: 0; }
+.key { color: var(--muted); margin: 0; }
+.val { margin: 0; }
+</style>
+
+{@let date_label = "Datum" if lang.lower().startswith("de") else "Date"}
+{@let base_rows = [{"k": k, "v": v} for k, v in info.items() if v != None] if info != None else []}
+{@let all_rows = base_rows + ([{"k": date_label, "v": date}] if date != None else [])}
+
+{#if positioned}
+<comp class="box-pos">
+{#if has_slot()}
+<slot/>
+{:else}
+<comp class="rows">
+{#each all_rows as row}
+<comp class="key">{row.k}</comp><comp class="val">{row.v}</comp>
+{/each}
+</comp>
+{/if}
+</comp>
+{:else}
+<comp class="box">
+{#if has_slot()}
+<slot/>
+{:else}
+<comp class="rows">
+{#each all_rows as row}
+<comp class="key">{row.k}</comp><comp class="val">{row.v}</comp>
+{/each}
+</comp>
+{/if}
+</comp>
+{/if}

@@ -1,14 +1,14 @@
 {
   "name": "papyros",
   "displayName": "papyros",
-  "description": "Language support, syntax highlighting, LSP (autocomplete, live diagnostics, formatting), and icons for papyros (.prs)",
+  "description": "Language support, syntax highlighting, LSP (autocomplete, live diagnostics, formatting), and icons for papyros (.ppr)",
   "version": "0.1.0",
   "publisher": "lukaslow",
   "license": "MIT OR Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/LukasLow/papyros.git", "directory": "editors/vscode" },
   "engines": { "vscode": "^1.75.0" },
   "categories": ["Programming Languages", "Formatters", "Themes"],
-  "keywords": ["papyros", "prs", "pdf", "markdown", "typst", "lsp"],
+  "keywords": ["papyros", "ppr", "pdf", "markdown", "typst", "lsp"],
   "icon": "icon.png",
   "main": "./extension.js",
   "activationEvents": ["onLanguage:papyros"],
@@ -17,8 +17,8 @@
     "languages": [
       {
         "id": "papyros",
-        "aliases": ["papyros", "prs"],
-        "extensions": [".prs"],
+        "aliases": ["papyros", "ppr"],
+        "extensions": [".ppr"],
         "configuration": "./language-configuration.json",
         "icon": { "light": "./icons/komponente.svg", "dark": "./icons/komponente.svg" }
       }

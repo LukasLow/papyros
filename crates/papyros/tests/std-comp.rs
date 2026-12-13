@@ -136,9 +136,9 @@ fn page_break_am_ende_erzeugt_keine_leere_seite() {
     let p = Project::from_source("---\nuse: std/comp/page-break\n---\nText.\n\n<page-break/>\n");
     assert_eq!(seiten(&p, None).len(), 1, "<page-break/> am Ende erzeugt eine leere Seite");
 
-    // Dasselbe für ein leeres <cmp> mit `break-before`.
-    let p = Project::from_source("Text.\n\n<cmp style=\"break-before: page\"/>\n");
-    assert_eq!(seiten(&p, None).len(), 1, "leeres <cmp> mit break-before erzeugt eine leere Seite");
+    // Dasselbe für ein leeres <comp> mit `break-before`.
+    let p = Project::from_source("Text.\n\n<comp style=\"break-before: page\"/>\n");
+    assert_eq!(seiten(&p, None).len(), 1, "leeres <comp> mit break-before erzeugt eine leere Seite");
 
     // In der Mitte des Textes bricht er weiterhin.
     let p = Project::from_source("---\nuse: std/comp/page-break\n---\nEins.\n\n<page-break/>\n\nZwei.\n");

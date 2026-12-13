@@ -27,16 +27,16 @@ fn must_fail(r: Result<impl std::fmt::Debug, String>) -> String {
 
 #[test]
 fn komponentenname_mit_punkt_ist_ein_fehler() {
-    let p = files(&[("+document.prs", "---\nuse: cmp/*.prs\n---\n<CardV2/>\n"), ("cmp/card.v2.prs", "Karte")]);
+    let p = files(&[("+document.ppr", "---\nuse: comp/*.ppr\n---\n<CardV2/>\n"), ("comp/card.v2.ppr", "Karte")]);
     let e = must_fail(source(&p));
-    assert!(e.contains("cmp/card.v2.prs"), "Datei fehlt in der Meldung: {e}");
+    assert!(e.contains("comp/card.v2.ppr"), "Datei fehlt in der Meldung: {e}");
     assert!(e.contains("Card.v2"), "Name fehlt in der Meldung: {e}");
     assert!(e.contains("rename the file"), "hint missing: {e}");
 }
 
 #[test]
 fn komponentenname_ohne_buchstaben_ist_ein_fehler() {
-    let p = files(&[("+document.prs", "---\nuse: [cmp/2karten.prs]\n---\nText\n"), ("cmp/2karten.prs", "Karte")]);
+    let p = files(&[("+document.ppr", "---\nuse: [comp/2karten.ppr]\n---\nText\n"), ("comp/2karten.ppr", "Karte")]);
     let e = must_fail(source(&p));
     assert!(e.contains("2karten"), "Datei fehlt in der Meldung: {e}");
 }
@@ -45,23 +45,23 @@ fn komponentenname_ohne_buchstaben_ist_ein_fehler() {
 
 #[test]
 fn duplikat_ueber_use_transitiv() {
-    // `a/Card.prs` zieht selbst `b/Card.prs` herein – gleicher Komponentenname.
+    // `a/Card.ppr` zieht selbst `b/Card.ppr` herein – gleicher Komponentenname.
     let p = files(&[
-        ("+document.prs", "---\nuse: a/Card.prs\n---\n<Card/>\n"),
-        ("a/Card.prs", "---\nuse: ../b/Card.prs\n---\nA\n"),
-        ("b/Card.prs", "B\n"),
+        ("+document.ppr", "---\nuse: a/Card.ppr\n---\n<Card/>\n"),
+        ("a/Card.ppr", "---\nuse: ../b/Card.ppr\n---\nA\n"),
+        ("b/Card.ppr", "B\n"),
     ]);
     let e = must_fail(source(&p));
     assert!(e.contains("duplicate"), "unexpected message: {e}");
-    assert!(e.contains("a/Card.prs") && e.contains("b/Card.prs"), "Pfade fehlen: {e}");
+    assert!(e.contains("a/Card.ppr") && e.contains("b/Card.ppr"), "Pfade fehlen: {e}");
 }
 
 #[test]
 fn duplikat_direkt() {
     let p = files(&[
-        ("+document.prs", "---\nuse: [a/Card.prs, b/Card.prs]\n---\n<Card/>\n"),
-        ("a/Card.prs", "A\n"),
-        ("b/Card.prs", "B\n"),
+        ("+document.ppr", "---\nuse: [a/Card.ppr, b/Card.ppr]\n---\n<Card/>\n"),
+        ("a/Card.ppr", "A\n"),
+        ("b/Card.ppr", "B\n"),
     ]);
     let e = must_fail(source(&p));
     assert!(e.contains("duplicate"), "unexpected message: {e}");
@@ -72,9 +72,9 @@ fn duplikat_direkt() {
 #[test]
 fn reihenfolge_ueber_fussnote() {
     let p = files(&[
-        ("+document.prs", "---\nuse: [a.prs, b.prs]\n---\n<A/>\n\n<B/>\n"),
-        ("a.prs", "Ein Satz mit Fußnote[^1].\n\n[^1]: Siehe <B/>.\n"),
-        ("b.prs", "<cmp>B</cmp>\n"),
+        ("+document.ppr", "---\nuse: [a.ppr, b.ppr]\n---\n<A/>\n\n<B/>\n"),
+        ("a.ppr", "Ein Satz mit Fußnote[^1].\n\n[^1]: Siehe <B/>.\n"),
+        ("b.ppr", "<comp>B</comp>\n"),
     ]);
     let r = render(&p);
     assert!(r.is_ok(), "Fußnoten-Abhängigkeit nicht berücksichtigt: {r:?}");
@@ -83,9 +83,9 @@ fn reihenfolge_ueber_fussnote() {
 #[test]
 fn reihenfolge_ueber_typst_block() {
     let p = files(&[
-        ("+document.prs", "---\nuse: [a.prs, b.prs]\n---\n<A/>\n\n<B/>\n"),
-        ("a.prs", "<typst>#__c_B()</typst>\n\nText\n"),
-        ("b.prs", "<cmp>B</cmp>\n"),
+        ("+document.ppr", "---\nuse: [a.ppr, b.ppr]\n---\n<A/>\n\n<B/>\n"),
+        ("a.ppr", "<typst>#__c_B()</typst>\n\nText\n"),
+        ("b.ppr", "<comp>B</comp>\n"),
     ]);
     let r = render(&p);
     assert!(r.is_ok(), "`__c_*`-Aufruf im <typst>-Block nicht berücksichtigt: {r:?}");
@@ -93,12 +93,12 @@ fn reihenfolge_ueber_typst_block() {
 
 #[test]
 fn reihenfolge_ueber_include_datei() {
-    // `a.prs` bindet eine Datei ein, die `<B/>` benutzt → B muss zuerst definiert sein.
+    // `a.ppr` bindet eine Datei ein, die `<B/>` benutzt → B muss zuerst definiert sein.
     let p = files(&[
-        ("+document.prs", "---\nuse: [a.prs, b.prs]\n---\n<Include src=\"teil.prs\"/>\n\n<A/>\n\n<B/>\n"),
-        ("a.prs", "<Include src=\"teil.prs\"/>\n\nA\n"),
-        ("teil.prs", "Siehe <B/>.\n"),
-        ("b.prs", "<cmp>B</cmp>\n"),
+        ("+document.ppr", "---\nuse: [a.ppr, b.ppr]\n---\n<Include src=\"teil.ppr\"/>\n\n<A/>\n\n<B/>\n"),
+        ("a.ppr", "<Include src=\"teil.ppr\"/>\n\nA\n"),
+        ("teil.ppr", "Siehe <B/>.\n"),
+        ("b.ppr", "<comp>B</comp>\n"),
     ]);
     let r = render(&p);
     assert!(r.is_ok(), "Abhängigkeit über <Include> nicht berücksichtigt: {r:?}");
@@ -108,17 +108,17 @@ fn reihenfolge_ueber_include_datei() {
 
 #[test]
 fn include_glob_ungueltig_ist_ein_fehler() {
-    let p = files(&[("+document.prs", "# Titel\n\n<Include src=\"kap[1.prs\"/>\n"), ("kap/1.prs", "eins\n")]);
+    let p = files(&[("+document.ppr", "# Titel\n\n<Include src=\"kap[1.ppr\"/>\n"), ("kap/1.ppr", "eins\n")]);
     let e = must_fail(source(&p));
-    assert!(e.contains("kap[1.prs"), "Muster fehlt in der Meldung: {e}");
+    assert!(e.contains("kap[1.ppr"), "Muster fehlt in der Meldung: {e}");
     assert!(e.contains("glob pattern"), "unexpected message: {e}");
 }
 
 #[test]
 fn include_glob_ohne_treffer_ist_ein_fehler() {
-    let p = files(&[("+document.prs", "# Titel\n\n<Include src=\"kapitel/*.prs\"/>\n"), ("kap/1.prs", "eins\n")]);
+    let p = files(&[("+document.ppr", "# Titel\n\n<Include src=\"kapitel/*.ppr\"/>\n"), ("kap/1.ppr", "eins\n")]);
     let e = must_fail(source(&p));
-    assert!(e.contains("kapitel/*.prs"), "Muster fehlt in der Meldung: {e}");
+    assert!(e.contains("kapitel/*.ppr"), "Muster fehlt in der Meldung: {e}");
 }
 
 // ── `use:`-Ordner ────────────────────────────────────────────────────
@@ -127,8 +127,8 @@ fn include_glob_ohne_treffer_ist_ein_fehler() {
 fn use_ordner_wie_use_glob() {
     let projekt = |use_zeile: &str| {
         files(&[
-            ("+document.prs", &format!("---\nuse: {use_zeile}\n---\n<cmp class=\"karte\"><Card/></cmp>\n")),
-            ("comp/card.prs", "<cmp class=\"karte\">Karte</cmp>\n"),
+            ("+document.ppr", &format!("---\nuse: {use_zeile}\n---\n<comp class=\"karte\"><Card/></comp>\n")),
+            ("comp/card.ppr", "<comp class=\"karte\">Karte</comp>\n"),
             ("comp/stil.css", ".karte { font-weight: bold; }\n"),
         ])
     };
@@ -141,8 +141,8 @@ fn use_ordner_wie_use_glob() {
 fn use_ordner_meldet_unbekannten_dateityp() {
     let projekt = |use_zeile: &str| {
         files(&[
-            ("+document.prs", &format!("---\nuse: {use_zeile}\n---\n<Card/>\n")),
-            ("comp/card.prs", "Karte\n"),
+            ("+document.ppr", &format!("---\nuse: {use_zeile}\n---\n<Card/>\n")),
+            ("comp/card.ppr", "Karte\n"),
             ("comp/notizen.txt", "intern\n"),
         ])
     };

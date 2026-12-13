@@ -73,7 +73,7 @@ fn tabellen_header_wird_auf_die_spaltenzahl_aufgefuellt() {
 fn klassenfehler_im_grid_wird_nur_einmal_gemeldet() {
     // `element_style` wurde im Grid einmal für colspan/rowspan und einmal beim
     // Ausgeben ausgewertet – der Fehler kam dadurch doppelt.
-    let e = fehler("<cmp style=\"display: grid\">\n<cmp class=\"gibtsnicht\">X</cmp>\n</cmp>\n");
+    let e = fehler("<comp style=\"display: grid\">\n<comp class=\"gibtsnicht\">X</comp>\n</comp>\n");
     // (Der Hinweis nennt die Klasse noch einmal – deshalb auf die Meldung zählen.)
     assert_eq!(e.matches("undefined CSS class").count(), 1, "Fehler doppelt gemeldet:\n{e}");
 }
@@ -81,15 +81,15 @@ fn klassenfehler_im_grid_wird_nur_einmal_gemeldet() {
 #[test]
 fn display_none_erzeugt_keine_leere_grid_zelle() {
     let c = code(
-        "<cmp style=\"display: grid; grid-template-columns: 1fr 1fr\">\n\
-         <cmp style=\"display: none\">weg</cmp>\n<cmp>da</cmp>\n</cmp>\n",
+        "<comp style=\"display: grid; grid-template-columns: 1fr 1fr\">\n\
+         <comp style=\"display: none\">weg</comp>\n<comp>da</comp>\n</comp>\n",
     );
     assert!(!c.contains("[]"), "verstecktes Element belegt eine leere Zelle:\n{c}");
 }
 
 #[test]
 fn let_im_grid_wird_vor_die_zellen_gezogen() {
-    let s = seiten("<cmp style=\"display: grid\">\n{@let x = 2}\n<cmp>{x}</cmp>\n</cmp>\n");
+    let s = seiten("<comp style=\"display: grid\">\n{@let x = 2}\n<comp>{x}</comp>\n</comp>\n");
     assert!(s[0].contains('2'), "gehoistetes {{@let}} wirkt nicht: {s:?}");
 }
 
@@ -121,21 +121,21 @@ fn block_svg_ohne_baseline_inline_svg_mit() {
 
 #[test]
 fn css_deklaration_ohne_doppelpunkt_meldet_fehler() {
-    let e = fehler("<style>\n.x { color red; }\n</style>\n<cmp class=\"x\">a</cmp>\n");
+    let e = fehler("<style>\n.x { color red; }\n</style>\n<comp class=\"x\">a</comp>\n");
     assert!(e.contains("color red"), "stumm geschluckt:\n{e}");
     assert!(e.contains("`:`"), "Hinweis auf das fehlende `:` fehlt:\n{e}");
 }
 
 #[test]
 fn css_fehlendes_semikolon_meldet_fehler() {
-    let e = fehler("<style>\n.x { color: red\n  background: blue }\n</style>\n<cmp class=\"x\">a</cmp>\n");
+    let e = fehler("<style>\n.x { color: red\n  background: blue }\n</style>\n<comp class=\"x\">a</comp>\n");
     assert!(e.contains("`;`"), "fehlendes `;` nicht gemeldet:\n{e}");
 }
 
 #[test]
 fn css_fuehrender_punkt_ist_erlaubt() {
     // `.5pt`/`.5mm` sind gültige CSS-Längen (schon behoben, Test bleibt).
-    let c = code("<style>\n.x { padding: .5pt; margin: .5mm; }\n</style>\n<cmp class=\"x\">a</cmp>\n");
+    let c = code("<style>\n.x { padding: .5pt; margin: .5mm; }\n</style>\n<comp class=\"x\">a</comp>\n");
     assert!(c.contains("0.5pt") && c.contains("0.5mm"), "führender Punkt nicht unterstützt:\n{c}");
 }
 
@@ -203,9 +203,9 @@ fn bild_fehler_meldet_die_richtige_zeile() {
 
 #[test]
 fn ungueltige_namen_in_grid_und_flex_werden_geprueft() {
-    let e = fehler("<cmp style=\"display: grid\">\n{#each [1] as 1x}\n<cmp>a</cmp>\n{/each}\n</cmp>\n");
+    let e = fehler("<comp style=\"display: grid\">\n{#each [1] as 1x}\n<comp>a</comp>\n{/each}\n</comp>\n");
     assert!(e.contains("invalid"), "ungültiger Name in {{#each}} im Grid nicht gemeldet:\n{e}");
-    let e = fehler("<cmp style=\"display: grid\">\n{#each [1] as x}\n{@let 2y = 3}\n<cmp>{x}</cmp>\n{/each}\n</cmp>\n");
+    let e = fehler("<comp style=\"display: grid\">\n{#each [1] as x}\n{@let 2y = 3}\n<comp>{x}</comp>\n{/each}\n</comp>\n");
     assert!(e.contains("invalid"), "ungültiger Name in {{@let}} im Grid nicht gemeldet:\n{e}");
 }
 
@@ -230,13 +230,13 @@ fn svg_mit_dynamischer_klasse() {
 fn display_none_auf_komponente_und_svg() {
     let p = Project::from_files([
         (
-            "+document.prs".to_string(),
-            "---\nuse: comp/*.prs\n---\n<style>\n.weg { display: none; }\n</style>\n\
+            "+document.ppr".to_string(),
+            "---\nuse: comp/*.ppr\n---\n<style>\n.weg { display: none; }\n</style>\n\
              <Karte class=\"weg\"/>\n\n<sVg class=\"weg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\"/></sVg>\n\nSichtbar\n"
                 .as_bytes()
                 .to_vec(),
         ),
-        ("comp/karte.prs".to_string(), b"KARTE".to_vec()),
+        ("comp/karte.ppr".to_string(), b"KARTE".to_vec()),
     ])
     .unwrap();
     let s = p.extract_text(&opts()).unwrap_or_else(|e| panic!("{}", fehler_text(e)));

@@ -21,7 +21,7 @@ props:
 .card { border-left: 1mm solid var(--accent); background: var(--surface); }
 </style>
 {@let total = sum([x.price for x in items if x.price > 0])}
-<cmp class="card">{f"Total: {total | currency('USD')}"}</cmp>
+<comp class="card">{f"Total: {total | currency('USD')}"}</comp>
 "#,
     );
     let data = parse_json(r#"{"items":[{"name":"A","price":10},{"name":"B","price":25.5}]}"#).unwrap();

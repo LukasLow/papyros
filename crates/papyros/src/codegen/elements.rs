@@ -17,7 +17,7 @@ impl<'a> Gen<'a> {
     pub(super) fn element_markup_styled(&mut self, ctx: &Ctx, el: &Element, pre: Option<&Styled>) {
         let lower = el.name.to_ascii_lowercase();
         match lower.as_str() {
-            "cmp" => {
+            "comp" => {
                 // `class={ausdruck}`: die Klassen stehen erst zur Laufzeit fest.
                 let dyn_class = self.dyn_class_attr(ctx, el);
                 let styled = match &dyn_class {
@@ -70,7 +70,7 @@ impl<'a> Gen<'a> {
                     None
                 };
                 match styled {
-                    // `display: none` gilt genauso für eigene Komponenten wie für <cmp>.
+                    // `display: none` gilt genauso für eigene Komponenten wie für <comp>.
                     Some(s) if s.display == Display::None && dyn_class.is_none() => {}
                     Some(styled) => {
                         self.w("#");
@@ -99,7 +99,7 @@ impl<'a> Gen<'a> {
         }
         let wanted = norm_key(&el.name);
         let file_match = self.files.keys().find(|k| {
-            k.to_lowercase().ends_with(".prs") && norm_key(&crate::compiler::component_name(k)) == wanted
+            k.to_lowercase().ends_with(".ppr") && norm_key(&crate::compiler::component_name(k)) == wanted
         });
         if let Some(f) = file_match {
             d = d.hint(format!("file `{f}` exists – import it in frontmatter: `use: {f}`"));
@@ -107,7 +107,7 @@ impl<'a> Gen<'a> {
             .iter()
             .find(|(p, _)| norm_key(&crate::compiler::component_name(p)) == wanted)
         {
-            let short = std_path.strip_suffix(".prs").unwrap_or(std_path);
+            let short = std_path.strip_suffix(".ppr").unwrap_or(std_path);
             d = d.hint(format!("<{}> is in the standard library – import it in frontmatter: `use: {short}`", el.name));
         }
         self.errors.push(d);
@@ -154,7 +154,7 @@ impl<'a> Gen<'a> {
         paths.sort();
         for p in paths {
             let Some(file) = self.unit.includes.get(&p).cloned() else { continue };
-            // Zyklusschutz: a.prs → b.prs → a.prs würde sonst endlos einbinden.
+            // Zyklusschutz: a.ppr → b.ppr → a.ppr würde sonst endlos einbinden.
             if let Some(start) = self.inc_stack.iter().position(|s| *s == p) {
                 let mut kette: Vec<&str> = self.inc_stack[start..].iter().map(String::as_str).collect();
                 kette.push(&p);
@@ -225,8 +225,8 @@ impl<'a> Gen<'a> {
     /// Fußnotentext zu `[^id]`: erst in der aktuellen Datei, dann in der
     /// Einstiegsdatei, den Includes und Komponenten – Fußnoten gelten projektweit,
     /// damit eine Fußnote auch über eine `<Include>`-Grenze hinweg funktioniert.
-    pub(super) fn footnote_body(&self, ctx: &Ctx, id: &str) -> Option<(std::rc::Rc<PrsFile>, Vec<Inline>)> {
-        let mut kandidaten: Vec<std::rc::Rc<PrsFile>> = vec![];
+    pub(super) fn footnote_body(&self, ctx: &Ctx, id: &str) -> Option<(std::rc::Rc<PprFile>, Vec<Inline>)> {
+        let mut kandidaten: Vec<std::rc::Rc<PprFile>> = vec![];
         if let Some(f) = self.file_for(&ctx.file.path) {
             kandidaten.push(f);
         }

@@ -6,11 +6,11 @@ use akku::archive::deflate::CompressionLevel;
 use akku::archive::zip::ZipWriter;
 use papyros::{Options, Project};
 
-/// Kleines Projekt mit `+document.prs`, Komponenten und optional weiteren Dateien.
+/// Kleines Projekt mit `+document.ppr`, Komponenten und optional weiteren Dateien.
 fn dateien(zusatz: &[(&str, &[u8])]) -> Vec<(String, Vec<u8>)> {
     let mut out: Vec<(String, Vec<u8>)> = vec![
-        ("+document.prs".into(), b"# Hallo\n".to_vec()),
-        ("karte.prs".into(), b"<cmp>Karte</cmp>\n".to_vec()),
+        ("+document.ppr".into(), b"# Hallo\n".to_vec()),
+        ("karte.ppr".into(), b"<comp>Karte</comp>\n".to_vec()),
     ];
     for (pfad, inhalt) in zusatz {
         out.push(((*pfad).to_string(), inhalt.to_vec()));
@@ -39,32 +39,32 @@ fn zip_ignoriert_macosx_und_appledouble() {
     let eintraege = vec![
         ("projekt.papyros/.DS_Store".to_string(), fuellung(64)),
         (
-            "projekt.papyros/+document.prs".to_string(),
+            "projekt.papyros/+document.ppr".to_string(),
             b"# Echt\n".to_vec(),
         ),
         (
-            "projekt.papyros/karte.prs".to_string(),
-            b"<cmp>Karte</cmp>\n".to_vec(),
+            "projekt.papyros/karte.ppr".to_string(),
+            b"<comp>Karte</comp>\n".to_vec(),
         ),
         (
-            "__MACOSX/projekt.papyros/._+document.prs".to_string(),
+            "__MACOSX/projekt.papyros/._+document.ppr".to_string(),
             fuellung(500),
         ),
         (
-            "__MACOSX/projekt.papyros/._karte.prs".to_string(),
+            "__MACOSX/projekt.papyros/._karte.ppr".to_string(),
             fuellung(500),
         ),
-        ("projekt.papyros/._+document.prs".to_string(), fuellung(500)),
+        ("projekt.papyros/._+document.ppr".to_string(), fuellung(500)),
     ];
     let projekt = Project::from_zip(&als_zip(&eintraege)).expect("macOS-Zip lesen");
-    assert_eq!(projekt.entry(), "+document.prs");
+    assert_eq!(projekt.entry(), "+document.ppr");
     assert!(
-        projekt.files().contains_key("+document.prs"),
+        projekt.files().contains_key("+document.ppr"),
         "echte Einstiegsdatei fehlt: {:?}",
         projekt.files().keys()
     );
     assert!(
-        projekt.files().contains_key("karte.prs"),
+        projekt.files().contains_key("karte.ppr"),
         "echte Komponente fehlt: {:?}",
         projekt.files().keys()
     );
@@ -148,34 +148,34 @@ fn schreibe(root: &Path, rel: &str, inhalt: &str) {
 #[test]
 fn einzeldatei_behaelt_komponenten_in_unterordnern() {
     let root = temp_ordner("komponenten");
-    schreibe(&root, "+document.prs", "# Haupt\n");
-    schreibe(&root, "kapitel.prs", "# Kapitel\n");
-    schreibe(&root, "comp/karte.prs", "<cmp>Karte</cmp>\n");
-    let projekt = Project::open(&root.join("+document.prs")).expect("Einzeldatei öffnen");
+    schreibe(&root, "+document.ppr", "# Haupt\n");
+    schreibe(&root, "kapitel.ppr", "# Kapitel\n");
+    schreibe(&root, "comp/karte.ppr", "<comp>Karte</comp>\n");
+    let projekt = Project::open(&root.join("+document.ppr")).expect("Einzeldatei öffnen");
     assert!(
-        projekt.files().contains_key("comp/karte.prs"),
+        projekt.files().contains_key("comp/karte.ppr"),
         "Unterordner-Komponente weggefiltert: {:?}",
         projekt.files().keys()
     );
     assert!(
-        !projekt.files().contains_key("kapitel.prs"),
-        "andere Wurzel-.prs muss wegbleiben: {:?}",
+        !projekt.files().contains_key("kapitel.ppr"),
+        "andere Wurzel-.ppr muss wegbleiben: {:?}",
         projekt.files().keys()
     );
-    assert_eq!(projekt.entry(), "+document.prs");
+    assert_eq!(projekt.entry(), "+document.ppr");
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn einzeldatei_liest_nur_bis_zur_tiefe_drei() {
     let root = temp_ordner("tiefe");
-    schreibe(&root, "text.prs", "# Text\n");
+    schreibe(&root, "text.ppr", "# Text\n");
     schreibe(&root, "fonts/tief.ttf", "ttf");
     // Tiefe 3 (Ordner, Ordner, Datei) ist noch erlaubt …
     schreibe(&root, "a/b/c.txt", "ok");
     // … alles darunter wird nicht mehr eingesammelt.
     schreibe(&root, "tiefer/eins/zwei/drei/vier/riesig.bin", "zu tief");
-    let projekt = Project::open(&root.join("text.prs")).expect("Einzeldatei öffnen");
+    let projekt = Project::open(&root.join("text.ppr")).expect("Einzeldatei öffnen");
     assert!(
         projekt.files().contains_key("fonts/tief.ttf"),
         "flache Datei fehlt: {:?}",

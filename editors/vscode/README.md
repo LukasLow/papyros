@@ -4,7 +4,7 @@ Syntax highlighting, Language Server (LSP), formatting, and file icons for [papy
 
 ## Features
 
-- **Syntax highlighting (`.prs`)**: YAML frontmatter, Markdown, `<cmp>` and custom components, Python-style `{expressions | filter}`, `{#if}` / `{#each}` / `{@let}`, `<style>` CSS, math, citations, and references.
+- **Syntax highlighting (`.ppr`)**: YAML frontmatter, Markdown, `<comp>` and custom components, Python-style `{expressions | filter}`, `{#if}` / `{#each}` / `{@let}`, `<style>` CSS, math, citations, and references.
 - **Language Server (`papyros lsp`)**:
   - **Live diagnostics** as you type (frontmatter, CSS, unknown components, props, expressions).
   - **Autocomplete** for frontmatter props (including nested object fields), `std/` modules, local project files, component tags & attributes, CSS classes, prop types, and filters.

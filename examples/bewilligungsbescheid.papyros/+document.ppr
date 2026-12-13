@@ -1,0 +1,47 @@
+---
+title: Bewilligungsbescheid
+use: std/norm/din5008-b
+data: beispiel.json
+output: "Bescheid-{aktenzeichen}"
+props:
+  aktenzeichen: string
+  datum: date
+  person: { anrede: string, name: string, strasse: string, ort: string }
+  antrag: { art: string, eingang: date, betrag: number, zeitraum: string }
+---
+<style>
+.amt { text-align: right; padding: 12mm 0 0 0; font-size: 9pt; color: #333; }
+.bescheid { text-align: center; font-size: 17pt; font-weight: bold; letter-spacing: 0.2em; margin: 2mm 0 7mm 0; }
+.betrag { background: #f3f5f8; border-left: 1.2mm solid #1d4e89; padding: 3mm 5mm; margin: 4mm 0; }
+.rechtsbehelf { font-size: 8.5pt; color: #444; border-top: 0.5pt solid #999; padding: 3mm 0 0 0; margin: 8mm 0 0 0; }
+</style>
+
+{@let eingang = antrag.eingang | date}
+{@let anschrift = person.name + "\n" + person.strasse + "\n" + person.ort}
+
+<din5008-b
+  sender="Stadt Musterhausen · Marktplatz 1 · 12345 Musterhausen"
+  recipient={anschrift}
+  date={datum | date}
+  info={{"Aktenzeichen": aktenzeichen, "Ihr Antrag vom": eingang, "Sachbearbeitung": "Frau Beispiel", "Telefon": "01234 5678-90"}}
+  subject={"Ihr Antrag auf " + antrag.art}
+  name="Im Auftrag – A. Beispiel"
+>
+  <comp slot="header" class="amt">**Stadt Musterhausen**\
+  Amt für Bildungsförderung</comp>
+
+  {person.anrede},
+
+  <comp class="bescheid">BEWILLIGUNGSBESCHEID</comp>
+
+  auf Ihren Antrag vom {eingang} wird Ihnen eine **{antrag.art}** in folgender Höhe bewilligt:
+
+  <comp class="betrag">**{antrag.betrag | eur}** für den Zeitraum {antrag.zeitraum}</comp>
+
+  Der Betrag wird in monatlichen Raten auf das von Ihnen angegebene Konto überwiesen.
+  Bitte teilen Sie uns Änderungen Ihrer Verhältnisse unverzüglich mit.
+
+  <comp class="rechtsbehelf">**Rechtsbehelfsbelehrung:** Gegen diesen Bescheid kann innerhalb eines Monats nach
+  Bekanntgabe Widerspruch erhoben werden. Der Widerspruch ist schriftlich oder zur Niederschrift bei der
+  Stadt Musterhausen, Amt für Bildungsförderung, Marktplatz 1, 12345 Musterhausen einzulegen.</comp>
+</din5008-b>

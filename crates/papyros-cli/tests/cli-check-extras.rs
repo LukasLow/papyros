@@ -18,11 +18,11 @@ fn wurzel(name: &str) -> PathBuf {
     dir
 }
 
-/// Minimales Projekt: `+document.prs` mit Kopf (`kopf` = YAML ohne `---`) und Rumpf.
+/// Minimales Projekt: `+document.ppr` mit Kopf (`kopf` = YAML ohne `---`) und Rumpf.
 fn projekt(wurzel: &Path, name: &str, kopf: &str, rumpf: &str) -> PathBuf {
     let dir = wurzel.join(name);
     std::fs::create_dir_all(&dir).expect("Projektordner anlegen");
-    std::fs::write(dir.join("+document.prs"), format!("---\n{kopf}---\n\n{rumpf}\n")).expect("Projekt schreiben");
+    std::fs::write(dir.join("+document.ppr"), format!("---\n{kopf}---\n\n{rumpf}\n")).expect("Projekt schreiben");
     dir
 }
 
@@ -219,7 +219,7 @@ fn unpack_und_pack_sind_ein_rundlauf() {
     let out = lauf(&["unpack", datei.to_str().unwrap()]);
     assert!(out.status.success(), "unpack scheiterte: {}", stderr(&out));
     let entpackt = w.join("brief");
-    assert_eq!(dateien(&entpackt), vec!["+document.prs"], "der entpackte Ordner enthält das Projekt");
+    assert_eq!(dateien(&entpackt), vec!["+document.ppr"], "der entpackte Ordner enthält das Projekt");
 
     // Der entpackte Ordner baut wie das Original.
     let out = lauf(&["build", entpackt.to_str().unwrap()]);
@@ -237,7 +237,7 @@ fn unpack_schreibt_in_ein_ziel() {
 
     let out = lauf(&["unpack", w.join("brief.papyros").to_str().unwrap(), ziel.to_str().unwrap()]);
     assert!(out.status.success(), "unpack ins Ziel scheiterte: {}", stderr(&out));
-    assert_eq!(dateien(&ziel), vec!["+document.prs"], "die Dateien liegen im Zielordner");
+    assert_eq!(dateien(&ziel), vec!["+document.ppr"], "die Dateien liegen im Zielordner");
 }
 
 #[test]

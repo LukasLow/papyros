@@ -6,7 +6,7 @@ use super::util::{align_kw, args, pagebreak, pseudo_file, wrap_expr};
 
 impl<'a> Gen<'a> {
     /// Element-/Root-Regel als show/set ausgeben. `class_scope`: nur Regeln für diese Klasse.
-    pub(super) fn element_rule(&mut self, file: &PrsFile, rule: &Rule, class_scope: Option<&str>) {
+    pub(super) fn element_rule(&mut self, file: &PprFile, rule: &Rule, class_scope: Option<&str>) {
         let elem = match (&rule.selector, class_scope) {
             (Selector::Root, None) => None,
             (Selector::Element(e), None) => Some(e.clone()),
@@ -36,7 +36,7 @@ impl<'a> Gen<'a> {
                 self.w(&format!("#show: it => {}\n", wrap_expr(wr, "it")));
             }
             if styled.pre_line {
-                self.err(file, rule.line, "white-space is not supported on body – apply it to <cmp>");
+                self.err(file, rule.line, "white-space is not supported on body – apply it to <comp>");
             }
             return;
         };
@@ -250,7 +250,7 @@ impl<'a> Gen<'a> {
     }
     /// Eigenschaften, die ein Element-Selektor (`p`, `h1`, `.klasse p`) nicht abbilden
     /// kann, melden statt sie still zu schlucken.
-    pub(super) fn warn_element_unsupported(&mut self, file: &PrsFile, styled: &Styled, line: usize, elem: &str) {
+    pub(super) fn warn_element_unsupported(&mut self, file: &PprFile, styled: &Styled, line: usize, elem: &str) {
         if let Some([_, r, _, l]) = &styled.margin {
             // Seitenränder von 0 (z. B. `margin: 7mm 0 3mm 0`) ändern nichts – keine Warnung.
             let null = |v: &str| matches!(v.trim(), "0" | "0pt" | "(0pt)" | "0mm" | "0cm" | "0em" | "0in");
@@ -264,7 +264,7 @@ impl<'a> Gen<'a> {
             if !parts.is_empty() {
                 self.warnings.push(
                     Diagnostic::warning(format!(
-                        "{} is not supported on `{elem}` – use a class (`<cmp class=\"...\">`) or `padding`",
+                        "{} is not supported on `{elem}` – use a class (`<comp class=\"...\">`) or `padding`",
                         parts.join(", ")
                     ))
                     .at(&file.path, line),
@@ -280,7 +280,7 @@ impl<'a> Gen<'a> {
             if gesetzt {
                 self.warnings.push(
                     Diagnostic::warning(format!(
-                        "{what} is not supported on `{elem}` – use a class (`<cmp class=\"...\">`)"
+                        "{what} is not supported on `{elem}` – use a class (`<comp class=\"...\">`)"
                     ))
                     .at(&file.path, line),
                 );
@@ -306,11 +306,11 @@ impl<'a> Gen<'a> {
         }
         out
     }
-    /// Gelten die Dokument-Klassen (`+document.prs`) im aktuellen Kontext?
+    /// Gelten die Dokument-Klassen (`+document.ppr`) im aktuellen Kontext?
     pub(super) fn doc_class_scope(&self, ctx: &Ctx) -> bool {
         ctx.comp.is_none() && ctx.file.path != self.unit.entry.path
     }
-    pub(super) fn vars_for(&self, file: &PrsFile) -> css::Vars {
+    pub(super) fn vars_for(&self, file: &PprFile) -> css::Vars {
         let has_local = file.rules.iter().any(|r| r.selector == Selector::Root && r.decls.iter().any(|d| d.prop.starts_with("--")));
         if !has_local {
             return self.theme_vars.clone();
@@ -325,7 +325,7 @@ impl<'a> Gen<'a> {
     }
     /// Nur die `:root`-Tokens dieser Datei – aufgelöst mit allen geltenden
     /// Variablen, damit `var(--…)` in einem lokalen Token auf globale zeigen darf.
-    pub(super) fn local_theme_vars(&self, file: &PrsFile) -> css::Vars {
+    pub(super) fn local_theme_vars(&self, file: &PprFile) -> css::Vars {
         let mut own = css::Vars::new();
         for r in &file.rules {
             if r.selector == Selector::Root {
@@ -338,7 +338,7 @@ impl<'a> Gen<'a> {
         let all = self.vars_for(file);
         own.into_iter().map(|(k, v)| (k, theme_value(&css::resolve_vars(&v, &all).unwrap_or(v)))).collect()
     }
-    pub(super) fn compute(&mut self, file: &PrsFile, decls: &[css::Decl]) -> Option<Styled> {
+    pub(super) fn compute(&mut self, file: &PprFile, decls: &[css::Decl]) -> Option<Styled> {
         let files = self.files;
         let dir = file.dir.clone();
         let vars = self.vars_for(file);

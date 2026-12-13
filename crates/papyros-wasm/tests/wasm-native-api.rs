@@ -6,9 +6,9 @@ use papyros_wasm::{check_result_json, decode_data, diagnostics_to_json, parse_se
 #[test]
 fn structured_diagnostics_json_preserves_fields() {
     let err = Diagnostic::error("unknown component <Logo>")
-        .at("+document.prs", 4)
+        .at("+document.ppr", 4)
         .hint("did you mean <Icon>?");
-    let warn = Diagnostic::warning("unused data field `foo`").in_file("+document.prs");
+    let warn = Diagnostic::warning("unused data field `foo`").in_file("+document.ppr");
 
     let json = diagnostics_to_json(&[err, warn]);
     let arr = json.as_array().expect("diagnostics array");
@@ -16,14 +16,14 @@ fn structured_diagnostics_json_preserves_fields() {
 
     let first = arr[0].as_object().unwrap();
     assert_eq!(first["severity"].as_str(), Some("error"));
-    assert_eq!(first["file"].as_str(), Some("+document.prs"));
+    assert_eq!(first["file"].as_str(), Some("+document.ppr"));
     assert_eq!(first["line"].as_i64(), Some(4));
     assert_eq!(first["message"].as_str(), Some("unknown component <Logo>"));
     assert_eq!(first["hints"].as_array().unwrap()[0].as_str(), Some("did you mean <Icon>?"));
 
     let second = arr[1].as_object().unwrap();
     assert_eq!(second["severity"].as_str(), Some("warning"));
-    assert_eq!(second["file"].as_str(), Some("+document.prs"));
+    assert_eq!(second["file"].as_str(), Some("+document.ppr"));
     assert_eq!(second["line"], Json::Null);
 }
 

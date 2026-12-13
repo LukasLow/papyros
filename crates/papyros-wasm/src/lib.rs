@@ -5,11 +5,11 @@
 //! await init();
 //!
 //! // One-shot rendering
-//! const pdf = render({ "+document.prs": "# Hello {name}" }, JSON.stringify({ name: "World" }));
-//! const svgs = renderSvg({ "+document.prs": "# Hello {name}" }, JSON.stringify({ name: "World" }));
+//! const pdf = render({ "+document.ppr": "# Hello {name}" }, JSON.stringify({ name: "World" }));
+//! const svgs = renderSvg({ "+document.ppr": "# Hello {name}" }, JSON.stringify({ name: "World" }));
 //!
 //! // Reusable Prepared handle (caches parsed AST & FontBook across renders)
-//! const doc = Prepared.fromFiles({ "+document.prs": "# Hello {name}" });
+//! const doc = Prepared.fromFiles({ "+document.ppr": "# Hello {name}" });
 //! const schema = doc.propsSchema();
 //! const pdf1 = doc.render(JSON.stringify({ name: "Alice" }));
 //! const svg2 = doc.renderSvg(JSON.stringify({ name: "Bob" }));
@@ -286,7 +286,7 @@ impl Prepared {
         Ok(Prepared { inner: prepare_project(project, &fonts)?, security: SecurityPolicy::permissive() })
     }
 
-    /// Prepare a single `.prs` source string, optionally registering additional font buffers.
+    /// Prepare a single `.ppr` source string, optionally registering additional font buffers.
     #[wasm_bindgen(js_name = fromSource)]
     pub fn from_source(source: &str, fonts: JsValue) -> Result<Prepared, JsValue> {
         let project = Project::from_source(source);
@@ -400,7 +400,7 @@ pub fn render(files: JsValue, data: JsValue, today: Option<String>) -> Result<Ve
     run_pdf(project, &data, today)
 }
 
-/// Render a single `.prs` source -> PDF.
+/// Render a single `.ppr` source -> PDF.
 #[wasm_bindgen(js_name = renderSource)]
 pub fn render_source(source: &str, data: JsValue, today: Option<String>) -> Result<Vec<u8>, JsValue> {
     run_pdf(Project::from_source(source), &data, today)
@@ -420,7 +420,7 @@ pub fn render_svg(files: JsValue, data: JsValue, today: Option<String>) -> Resul
     run_svg(project, &data, today)
 }
 
-/// Render a single `.prs` source -> SVG pages (`string[]`).
+/// Render a single `.ppr` source -> SVG pages (`string[]`).
 #[wasm_bindgen(js_name = renderSourceSvg)]
 pub fn render_source_svg(source: &str, data: JsValue, today: Option<String>) -> Result<Array, JsValue> {
     run_svg(Project::from_source(source), &data, today)
@@ -472,7 +472,7 @@ pub fn typst_source(files: JsValue, data: JsValue) -> Result<String, JsValue> {
     project.typst_source(&Options { data: data.as_ref(), today: None , ..Default::default() }).map_err(js_err)
 }
 
-/// Format a `.prs` source document canonically.
+/// Format a `.ppr` source document canonically.
 #[wasm_bindgen(js_name = formatSource)]
 pub fn format_source(source: &str) -> String {
     papyros::fmt::format_source(source)

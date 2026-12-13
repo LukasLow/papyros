@@ -6,11 +6,11 @@ use papyros::ast::{Block, Inline, Item};
 use papyros::parse::{Body, parse_body};
 
 fn ok(src: &str) -> Body {
-    parse_body(src, 1, "t.prs").unwrap_or_else(|e| panic!("unerwarteter Fehler in {src:?}: {e:?}"))
+    parse_body(src, 1, "t.ppr").unwrap_or_else(|e| panic!("unerwarteter Fehler in {src:?}: {e:?}"))
 }
 
 fn fehler(src: &str) -> String {
-    let e = parse_body(src, 1, "t.prs").expect_err(src);
+    let e = parse_body(src, 1, "t.ppr").expect_err(src);
     e.iter().map(|d| format!("{} | {}", d.message, d.hints.join(" | "))).collect::<Vec<_>>().join("\n")
 }
 
@@ -108,9 +108,9 @@ fn spitze_klammern_im_fliessetext_sind_kein_tag() {
 #[test]
 fn bekannte_und_paarige_tags_bleiben_tags() {
     let body = ok(
-        "<cmp>a</cmp>\n\n<callout title=\"x\">b</callout>\n\n<toc/>\n\n<spacer size={gap}/>\n\n<Logo/>\n\n<br/>\n",
+        "<comp>a</comp>\n\n<callout title=\"x\">b</callout>\n\n<toc/>\n\n<spacer size={gap}/>\n\n<Logo/>\n\n<br/>\n",
     );
-    assert_eq!(elementnamen(&body), ["cmp", "callout", "toc", "spacer", "Logo", "br"]);
+    assert_eq!(elementnamen(&body), ["comp", "callout", "toc", "spacer", "Logo", "br"]);
 }
 
 #[test]
@@ -132,16 +132,16 @@ fn mathe_erkennt_leerzeichen_wie_markdown() {
 
 #[test]
 fn escaptes_dollar_schliesst_die_formel_nicht() {
-    // `\$` gehört zur Formel (wie in markdown.rs): `<cmp>` darin ist Text, kein Tag.
-    let body = ok("Bleibt $a \\$ b <cmp>kein Tag</cmp>$ Text.\n");
+    // `\$` gehört zur Formel (wie in markdown.rs): `<comp>` darin ist Text, kein Tag.
+    let body = ok("Bleibt $a \\$ b <comp>kein Tag</comp>$ Text.\n");
     assert!(elementnamen(&body).is_empty(), "{:?}", body.blocks);
-    assert!(absatz(&body).iter().any(|i| matches!(i, Inline::Math(t) if t.contains("<cmp>"))), "{:?}", body.blocks);
+    assert!(absatz(&body).iter().any(|i| matches!(i, Inline::Math(t) if t.contains("<comp>"))), "{:?}", body.blocks);
 }
 
 #[test]
 fn formel_ueber_zeilenumbruch_bleibt_formel() {
     // Wie in markdown.rs endet die Formel erst am schließenden `$` im Absatz.
-    let body = ok("Der Term $a +\n<cmp>b</cmp>$ ist Text.\n");
+    let body = ok("Der Term $a +\n<comp>b</comp>$ ist Text.\n");
     assert!(elementnamen(&body).is_empty(), "{:?}", body.blocks);
 }
 

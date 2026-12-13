@@ -484,7 +484,7 @@ fn typ_name(pdf_name: &str) -> String {
 
 /// Projektordner zu einer `.papyros`-Datei packen.
 ///
-/// Gepackt werden nur Ordner: Eine einzelne `.prs`-Datei und eine bereits
+/// Gepackt werden nur Ordner: Eine einzelne `.ppr`-Datei und eine bereits
 /// gepackte `.papyros`-Datei ergeben kein sinnvolles Paket – beide werden mit
 /// klarer Meldung abgelehnt. Der Name kommt vom echten Ordnernamen, damit
 /// `papyros pack .` nicht plötzlich `projekt.papyros` heißt; ein Ordner
@@ -561,7 +561,7 @@ pub fn unpack_ziel(datei: &Path) -> PathBuf {
 }
 
 
-/// Format a `.prs` file or all `.prs` files in a project directory.
+/// Format a `.ppr` file or all `.ppr` files in a project directory.
 /// When `check` is true, reports unformatted files without modifying them.
 pub fn format_path(path: &Path, check: bool) -> Result<(usize, usize), Vec<Diagnostic>> {
     let meta = std::fs::metadata(path).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", path.display()))])?;
@@ -575,7 +575,7 @@ pub fn format_path(path: &Path, check: bool) -> Result<(usize, usize), Vec<Diagn
             .sort_by_name(true);
         for entry in walker.build().flatten() {
             if entry.is_file()
-                && entry.path.extension().and_then(|e| e.to_str()) == Some("prs")
+                && entry.path.extension().and_then(|e| e.to_str()) == Some("ppr")
                 && !entry.path.components().any(|c| matches!(c.as_os_str().to_str(), Some(".out" | "target" | "node_modules")))
             {
                 files.push(entry.path);
@@ -620,9 +620,9 @@ pub fn print_std() {
             };
             println!("\n{label}");
         }
-        let short = path.strip_suffix(".prs").unwrap_or(path);
+        let short = path.strip_suffix(".ppr").unwrap_or(path);
         let tag = papyros::compiler::component_name(path);
-        let props = papyros::compiler::parse_prs(path, src)
+        let props = papyros::compiler::parse_ppr(path, src)
             .map(|f| {
                 f.front
                     .props

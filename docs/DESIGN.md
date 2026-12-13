@@ -7,13 +7,13 @@
 
 | Concept | What it is |
 |---|---|
-| `.prs` | A papyros file: Markdown + `<cmp>` elements + expressions + `<style>` |
+| `.ppr` | A papyros file: Markdown + `<comp>` elements + expressions + `<style>` |
 | `name.papyros/` | A project as a **directory** bundle |
 | `name.papyros` (file) | The same project **packed as a single Zip archive** — for sharing, WASM, or APIs |
 
-A single `.prs` file can also be compiled standalone (`papyros build letter.prs`).
+A single `.ppr` file can also be compiled standalone (`papyros build letter.ppr`).
 
-Under the hood: `.prs` -> (papyros compiler) -> Typst source -> (Typst engine) -> PDF / SVG.
+Under the hood: `.ppr` -> (papyros compiler) -> Typst source -> (Typst engine) -> PDF / SVG.
 Typst is an implementation detail; users write papyros (math formulas use Typst math, and `<typst>` is an explicit escape hatch).
 
 ### Why Markdown — but not *only* Markdown
@@ -21,13 +21,13 @@ Typst is an implementation detail; users write papyros (math formulas use Typst 
 Markdown excels at **prose** (headings, emphasis, lists, tables), where HTML is verbose. For **layout and styling** (alignment, spacing, borders, typography), Markdown offers nothing. Therefore:
 
 - **Prose** -> Markdown
-- **Styling & layout** -> a single HTML-like element: `<cmp>` + CSS (including CSS variables `var(--...)`)
-- **Reuse** -> components in `cmp/` (and built-in `std/` components)
+- **Styling & layout** -> a single HTML-like element: `<comp>` + CSS (including CSS variables `var(--...)`)
+- **Reuse** -> components in `comp/` (and built-in `std/` components)
 
 ### Design Principles
 
-1. **Tolerant parser, strict tag pairs.** `<` opens a tag only when followed by a valid name (`<cmp`, `<Logo`, `<slot`...); `a < b` in prose stays text. Component calls are case-insensitive (`<din5008-b>` or `<Din5008B>`), while opening and closing tags must match exactly (`<a4>...</a4>`).
-2. **No blank-line rule.** Markdown works everywhere inside `<cmp>` and components. Indented text never turns into a code block (code blocks always use ```` ``` ````).
+1. **Tolerant parser, strict tag pairs.** `<` opens a tag only when followed by a valid name (`<comp`, `<Logo`, `<slot`...); `a < b` in prose stays text. Component calls are case-insensitive (`<din5008-b>` or `<Din5008B>`), while opening and closing tags must match exactly (`<a4>...</a4>`).
+2. **No blank-line rule.** Markdown works everywhere inside `<comp>` and components. Indented text never turns into a code block (code blocks always use ```` ``` ````).
 3. **In-memory sandbox (`MemoryWorld`).** The compiler core never accesses the host filesystem, shell, or network; all inputs live in an in-memory map `path -> bytes`. *(Note for multi-tenant servers: `<typst>` and large loops can still consume CPU/RAM or read files within the same bundle via `std.read`, so servers should enforce process/memory/time limits.)*
 4. **Actionable diagnostics** with file, line, and suggestions (`did you mean <Logo>?`).
 5. **Everything is a component with `<slot/>`** (including named slots) — no separate `layout:` concept.
@@ -37,12 +37,12 @@ Markdown excels at **prose** (headings, emphasis, lists, tables), where HTML is 
 
 ```
 my-proposal.papyros/
-├── +document.prs        Entry point — imports, props, and composition
+├── +document.ppr        Entry point — imports, props, and composition
 ├── sample.json          Default/sample data (`data:` in frontmatter)
-├── cmp/                 Any folder name — imported explicitly via `use:`
-│   ├── Logo.prs         -> <Logo/>
-│   └── title-page.prs   -> <TitlePage/>
-├── chapters/            Included via <Include src="chapters/*.prs"/>
+├── comp/                 Any folder name — imported explicitly via `use:`
+│   ├── Logo.ppr         -> <Logo/>
+│   └── title-page.ppr   -> <TitlePage/>
+├── chapters/            Included via <Include src="chapters/*.ppr"/>
 ├── assets/
 ├── fonts/
 ├── references.bib
@@ -50,22 +50,22 @@ my-proposal.papyros/
 ```
 
 Rules:
-- **One special entry filename:** `+document.prs` declares `use:`, `data:`, `props:`, `lang:`, `output:` and composes components.
+- **One special entry filename:** `+document.ppr` declares `use:`, `data:`, `props:`, `lang:`, `output:` and composes components.
 - **No magic directories** (except the reserved `std/` prefix). Import explicitly with `use:`:
   ```yaml
   use:
-    - cmp/*.prs          # Components (filename -> tag name)
+    - comp/*.ppr          # Components (filename -> tag name)
     - fonts/*.ttf        # Fonts
     - style.css          # Global styles
     - references.bib     # Bibliography
     - std/norm/report    # Standard library
   ```
-- **File extensions determine role:** `.prs` component, `.css` global styles, `.ttf`/`.otf` font, `.bib`/`.yml` bibliography. Unknown extensions are errors.
+- **File extensions determine role:** `.ppr` component, `.css` global styles, `.ttf`/`.otf` font, `.bib`/`.yml` bibliography. Unknown extensions are errors.
 - **Case-insensitive paths & tolerant keys:** File paths match case-insensitively (`src="Assets/Logo.PNG"` matches `assets/logo.png`). Prop/attribute keys match across `snake_case`, `kebab-case`, and `camelCase`.
 
-## 3. Anatomy of a `.prs` File
+## 3. Anatomy of a `.ppr` File
 
-```prs
+```ppr
 ---
 use: std/norm/report
 lang: en
@@ -84,19 +84,19 @@ props:
 
   # {title}
 
-  <cmp class="sub">{subtitle}</cmp>
+  <comp class="sub">{subtitle}</comp>
 </Report>
 ```
 
 Three optional sections:
 1. **Frontmatter** (`---` ... `---`, YAML): `use:`, `lang:`, `data:`, `output:`, `props:`, metadata (`title`, `author`, `description`, `keywords`, `date`, `numbering`, `citation-style`).
 2. **`<style>`** (anywhere in the file).
-3. **Body**: Markdown with `<cmp>`, components, control flow, and expressions.
+3. **Body**: Markdown with `<comp>`, components, control flow, and expressions.
 
 ## 4. Content Syntax
 
-- **Markdown (CommonMark + GFM tables/strikethrough/task lists)** works inside `<cmp>` and components.
-- **`<cmp>`**: block on its own line (`<div>`), inline within a sentence (`<span>`). Supports static and dynamic `class` and `style`.
+- **Markdown (CommonMark + GFM tables/strikethrough/task lists)** works inside `<comp>` and components.
+- **`<comp>`**: block on its own line (`<div>`), inline within a sentence (`<span>`). Supports static and dynamic `class` and `style`.
 - **Math (Typst math)**: inline `$d = 0$`, display `$$ E = m c^2 $$`.
 - **Expressions `{...}` (Python-like)**:
   - Logic & comparisons: `and`, `or`, `not`, `in`, `not in`, `==`, `!=`, `<`, `<=`, `>`, `>=` (including chained comparisons `0 < x <= 10`)
@@ -108,7 +108,7 @@ Three optional sections:
   - Filters (`|`): `eur`, `currency`, `num`, `percent`, `date`, `upper`, `lower`, `round`, `default`, `join`, `str`, `lines`
 - **Localization (`lang`)**: defaults to `en` (`1,234.50`, `$1,234.50`, `12%`, `December 6, 2026`). Setting `lang: de` formats German numbers, currencies, and dates (`1.234,50`, `1.234,50 €`, `12 %`, `06.12.2026`). The active language is also readable as `lang` in expressions.
 - **Control flow (Svelte-like)**: `{#if ...}...{:else if ...}...{:else}...{/if}`, `{#each items as item, i}...{/each}`, `{@let total = ...}`.
-- **Named slots**: `<cmp slot="header">...</cmp>` as direct children of a component call; `<slot name="header"/>`, dynamic `<slot name={expr}/>`, `<slot/>`, and `has_slot()` / `has_slot("name")` inside components.
+- **Named slots**: `<comp slot="header">...</comp>` as direct children of a component call; `<slot name="header"/>`, dynamic `<slot name={expr}/>`, `<slot/>`, and `has_slot()` / `has_slot("name")` inside components.
 - **Page headers, footers & layers**: `<Header>`, `<Footer>`, `<Background>`, and `<Foreground>` support per-page-type targeting via `page="first|rest|even|odd|left|right|all"` (or `skip-first`), merge cleanly within a scope, and expose `page`/`pages` (formatted) plus numeric `page_num`/`page_count`.
 - **Escape hatch**: `<typst>...</typst>`.
 
@@ -133,7 +133,7 @@ Three optional sections:
   - `Project::props`, `props_json`, `props_json_schema` (JSON Schema Draft 2020-12)
   - `CompiledDocument` (single compile -> PDF, SVG, extracted text, warnings)
   - Optional Cargo feature `embedded-fonts` (enabled by default; disable with `--no-default-features`) + `FontCatalog` for eager or lazy on-demand font loading
-  - `papyros::fmt::format_source` for idempotent `.prs` formatting
+  - `papyros::fmt::format_source` for idempotent `.ppr` formatting
 - **WASM (`papyros-wasm`)**:
   - `render`, `renderSource`, `renderZip`, `renderSvg`, `renderSourceSvg`, `renderZipSvg`, `check`, `props`, `propsSchema`, `typstSource`, `formatSource`
   - Reusable `Prepared` class (AST & font cache across renders)
@@ -147,7 +147,7 @@ Three optional sections:
 ```
 crates/
 ├── papyros/        Core: front -> parse -> markdown -> css -> expr -> codegen -> Typst -> PDF/SVG, schema, fmt
-│   └── std/        Embedded standard library (.prs via build.rs)
+│   └── std/        Embedded standard library (.ppr via build.rs)
 ├── papyros-lsp/    Language Server Protocol (JSON-RPC 2.0 over stdio)
 ├── papyros-cli/    CLI binary `papyros` (build, check, watch, new, pack, unpack, schema, fmt, lsp, std)
 └── papyros-wasm/   wasm-bindgen bindings + browser playground (demo/index.html)

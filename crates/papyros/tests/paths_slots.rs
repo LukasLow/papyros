@@ -57,9 +57,9 @@ fn meldungen(p: &Project, data: Option<&str>) -> String {
 #[test]
 fn pfad_attribut_ist_case_insensitiv() {
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Bild src=\"Bilder/Logo.PNG\"/>\n"),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Bild src=\"Bilder/Logo.PNG\"/>\n"),
         ("bilder/logo.png", "\u{89}PNG"),
-        ("cmp/bild.prs", "---\nprops:\n  src: image\n---\n{src}\n"),
+        ("comp/bild.ppr", "---\nprops:\n  src: image\n---\n{src}\n"),
     ]);
     let c = code(&p, None);
     assert!(c.contains("/bilder/logo.png"), "Attribute-Pfad wird nicht case-insensitiv aufgelöst:\n{c}");
@@ -69,7 +69,7 @@ fn pfad_attribut_ist_case_insensitiv() {
 #[test]
 fn css_url_ist_case_insensitiv() {
     let p = files(&[
-        ("+document.prs", "---\nuse: styles/base.css\n---\n<cmp class=\"foto\">Bild</cmp>\n"),
+        ("+document.ppr", "---\nuse: styles/base.css\n---\n<comp class=\"foto\">Bild</comp>\n"),
         ("styles/base.css", ".foto { background-image: url(\"BILD.png\"); width: 20mm; height: 5mm; }\n"),
         ("styles/bild.png", "\u{89}PNG"),
     ]);
@@ -80,7 +80,7 @@ fn css_url_ist_case_insensitiv() {
 #[test]
 fn beispieldaten_sind_case_insensitiv() {
     let p = files(&[
-        ("+document.prs", "---\ndata: Beispiel.JSON\nprops:\n  name: string\n---\n{name}\n"),
+        ("+document.ppr", "---\ndata: Beispiel.JSON\nprops:\n  name: string\n---\n{name}\n"),
         ("beispiel.json", r#"{"name": "Max"}"#),
     ]);
     assert!(p.default_data().expect("Beispieldaten").is_some(), "`data:` findet die Datei nur mit exakter Schreibweise");
@@ -90,8 +90,8 @@ fn beispieldaten_sind_case_insensitiv() {
 #[test]
 fn include_ist_case_insensitiv() {
     let p = files(&[
-        ("+document.prs", "---\n---\n<Include src=\"Kapitel/Eins.prs\"/>\n"),
-        ("kapitel/eins.prs", "Aus dem Kapitel.\n"),
+        ("+document.ppr", "---\n---\n<Include src=\"Kapitel/Eins.ppr\"/>\n"),
+        ("kapitel/eins.ppr", "Aus dem Kapitel.\n"),
     ]);
     assert!(text(&p, None).contains("Aus dem Kapitel"));
 }
@@ -102,10 +102,10 @@ fn include_ist_case_insensitiv() {
 fn daten_schluessel_werden_wie_attribute_normalisiert() {
     let p = files(&[
         (
-            "+document.prs",
-            "---\nuse: cmp/*.prs\nprops:\n  first_name: string\n  user: { first_name: string }\n---\n<Gruss vorname={first_name} user={user}/>\n",
+            "+document.ppr",
+            "---\nuse: comp/*.ppr\nprops:\n  first_name: string\n  user: { first_name: string }\n---\n<Gruss vorname={first_name} user={user}/>\n",
         ),
-        ("cmp/gruss.prs", "---\nprops:\n  vorname: string\n  user: { first_name: string }\n---\n{vorname}|{user.first_name}\n"),
+        ("comp/gruss.ppr", "---\nprops:\n  vorname: string\n  user: { first_name: string }\n---\n{vorname}|{user.first_name}\n"),
     ]);
     let daten = r#"{"firstName": "Max", "user": {"firstName": "Erika"}}"#;
     assert!(text(&p, Some(daten)).contains("Max|Erika"), "JSON-Schlüssel `firstName` erreicht `first_name` nicht: {}", text(&p, Some(daten)));
@@ -118,8 +118,8 @@ fn objekt_schluessel_werden_zur_laufzeit_normalisiert() {
     // Der Aufrufer schreibt den Schlüssel selbst – das Objekt wird erst zur Laufzeit
     // (`__pp_obj`) an die deklarierten Feldnamen angepasst.
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Gruss user={{\"first-name\": \"Erika\"}}/>\n"),
-        ("cmp/gruss.prs", "---\nprops:\n  user: { first_name: string = \"—\" }\n---\n{user.first_name}\n"),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Gruss user={{\"first-name\": \"Erika\"}}/>\n"),
+        ("comp/gruss.ppr", "---\nprops:\n  user: { first_name: string = \"—\" }\n---\n{user.first_name}\n"),
     ]);
     assert!(text(&p, None).contains("Erika"), "`first-name` erreicht das Feld `first_name` nicht");
 }
@@ -129,12 +129,12 @@ fn objekt_schluessel_werden_zur_laufzeit_normalisiert() {
 #[test]
 fn verschachtelte_pfade_gelten_relativ_zum_aufrufer() {
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Include src=\"kapitel/*.prs\"/>\n"),
-        ("kapitel/eins.prs", "<Bild portrait={{src: \"foto.png\"}} galerie={[{src: \"zwei.png\"}]}/>\n"),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Include src=\"kapitel/*.ppr\"/>\n"),
+        ("kapitel/eins.ppr", "<Bild portrait={{src: \"foto.png\"}} galerie={[{src: \"zwei.png\"}]}/>\n"),
         ("kapitel/foto.png", "\u{89}PNG"),
         ("kapitel/zwei.png", "\u{89}PNG"),
         (
-            "cmp/bild.prs",
+            "comp/bild.ppr",
             "---\nprops:\n  portrait: { src: image }\n  galerie: [{ src: image }]\n---\n{portrait.src}|{galerie[0].src}\n",
         ),
     ]);
@@ -163,10 +163,10 @@ fn pages_wird_wie_page_formatiert() {
 fn fehlplatzierter_slot_wird_gemeldet() {
     let p = files(&[
         (
-            "+document.prs",
-            "---\nuse: cmp/*.prs\n---\n<Karte>{#if true}<cmp slot=\"fuss\">Fuß</cmp>{/if}Text</Karte>\n",
+            "+document.ppr",
+            "---\nuse: comp/*.ppr\n---\n<Karte>{#if true}<comp slot=\"fuss\">Fuß</comp>{/if}Text</Karte>\n",
         ),
-        ("cmp/karte.prs", "---\n---\n<cmp><slot/></cmp>\n\n<cmp><slot name=\"fuss\">Standard</slot></cmp>\n"),
+        ("comp/karte.ppr", "---\n---\n<comp><slot/></comp>\n\n<comp><slot name=\"fuss\">Standard</slot></comp>\n"),
     ]);
     let m = meldungen(&p, None);
     assert!(m.contains("slot") || m.contains("Slot"), "fehlplatzierter Slot wird still verschluckt:\n{m}");
@@ -177,8 +177,8 @@ fn fehlplatzierter_slot_wird_gemeldet() {
 fn direkter_slot_bleibt_ohne_meldung() {
     // Ein Slot-Element auf eigener Zeile ist ein direktes Kind – keine Meldung.
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Karte>\n<cmp slot=\"fuss\">Fuß</cmp>\n\nText\n</Karte>\n"),
-        ("cmp/karte.prs", "---\n---\n<cmp><slot/></cmp>\n\n<cmp><slot name=\"fuss\">Standard</slot></cmp>\n"),
+        ("+document.ppr", "---\nuse: comp/*.ppr\n---\n<Karte>\n<comp slot=\"fuss\">Fuß</comp>\n\nText\n</Karte>\n"),
+        ("comp/karte.ppr", "---\n---\n<comp><slot/></comp>\n\n<comp><slot name=\"fuss\">Standard</slot></comp>\n"),
     ]);
     let m = meldungen(&p, None);
     assert!(m.trim().is_empty(), "erwartete keine Meldung, bekam:\n{m}");
@@ -190,8 +190,8 @@ fn direkter_slot_bleibt_ohne_meldung() {
 #[test]
 fn include_lang_gilt_fuer_filter() {
     let p = files(&[
-        ("+document.prs", "---\n---\n<Include src=\"kapitel/*.prs\"/>\n"),
-        ("kapitel/eins.prs", "---\nlang: en\n---\n{d | date(\"MMMM\")}|{1234.5 | eur}\n"),
+        ("+document.ppr", "---\n---\n<Include src=\"kapitel/*.ppr\"/>\n"),
+        ("kapitel/eins.ppr", "---\nlang: en\n---\n{d | date(\"MMMM\")}|{1234.5 | eur}\n"),
     ]);
     let t = text(&p, Some(r#"{"d": "2026-12-06"}"#));
     assert!(t.contains("December"), "`lang: en` der Include-Datei erreicht den `date`-Filter nicht: {t}");
@@ -201,8 +201,8 @@ fn include_lang_gilt_fuer_filter() {
 #[test]
 fn include_numbering_gilt_fuer_ueberschriften() {
     let p = files(&[
-        ("+document.prs", "---\n---\n<Include src=\"kapitel/*.prs\"/>\n"),
-        ("kapitel/eins.prs", "---\nnumbering: \"1.1\"\n---\n# Eins\n\nText\n"),
+        ("+document.ppr", "---\n---\n<Include src=\"kapitel/*.ppr\"/>\n"),
+        ("kapitel/eins.ppr", "---\nnumbering: \"1.1\"\n---\n# Eins\n\nText\n"),
     ]);
     // Muster `1.1` nummeriert eine `#`-Überschrift (Ebene 1) als `1`.
     assert!(text(&p, None).contains("1 Eins"), "`numbering:` der Include-Datei wird ignoriert: {}", text(&p, None));
@@ -211,8 +211,8 @@ fn include_numbering_gilt_fuer_ueberschriften() {
 #[test]
 fn include_page_regel_gilt() {
     let p = files(&[
-        ("+document.prs", "---\n---\n<Include src=\"kapitel/*.prs\"/>\n"),
-        ("kapitel/eins.prs", "---\n---\n<style>\n@page { size: A5; margin: 2cm; }\n</style>\n\nText\n"),
+        ("+document.ppr", "---\n---\n<Include src=\"kapitel/*.ppr\"/>\n"),
+        ("kapitel/eins.ppr", "---\n---\n<style>\n@page { size: A5; margin: 2cm; }\n</style>\n\nText\n"),
     ]);
     let c = code(&p, None);
     assert!(c.contains("#set std.page("), "`@page` der Include-Datei wird still ignoriert:\n{c}");
@@ -224,9 +224,9 @@ fn include_page_regel_gilt() {
 #[test]
 fn komponenten_lang_gilt_fuer_filter() {
     let p = files(&[
-        ("+document.prs", "---\nlang: de\nuse: cmp/*.prs\n---\n<En/>\n\n<De/>\n"),
-        ("cmp/en.prs", "---\nlang: en\n---\nA:[{1234.5 | eur}][{today | date(\"MMMM\")}]\n"),
-        ("cmp/de.prs", "---\n---\nB:[{1234.5 | eur}][{today | date(\"MMMM\")}]\n"),
+        ("+document.ppr", "---\nlang: de\nuse: comp/*.ppr\n---\n<En/>\n\n<De/>\n"),
+        ("comp/en.ppr", "---\nlang: en\n---\nA:[{1234.5 | eur}][{today | date(\"MMMM\")}]\n"),
+        ("comp/de.ppr", "---\n---\nB:[{1234.5 | eur}][{today | date(\"MMMM\")}]\n"),
     ]);
     let t = text(&p, None);
     assert!(t.contains("A:[€1,234.50][January]"), "komponenten-lokales `lang: en` erreicht die Filter nicht: {t}");

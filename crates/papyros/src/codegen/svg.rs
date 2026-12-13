@@ -87,7 +87,7 @@ impl<'a> Gen<'a> {
             // `std.read(none)` die Kompilierung abbricht.
             img = format!("context {{ let __pp_svg_src = ({e}); if __pp_svg_src == none {{ none }} else {{ {img} }} }}");
         }
-        // Klassen/Style wie bei <cmp> (Farbe, Abstände, Position …); Größe steuern width/height
+        // Klassen/Style wie bei <comp> (Farbe, Abstände, Position …); Größe steuern width/height
         let mut styled_el = el.clone();
         styled_el.attrs.retain(|a| !matches!(a.name.as_str(), "width" | "height" | "src" | "viewBox" | "xmlns" | "fill" | "stroke"));
         let has_style = styled_el.attr("class").is_some() || styled_el.attr("style").is_some();
@@ -95,7 +95,7 @@ impl<'a> Gen<'a> {
             self.w(&format!("#{img};"));
             return;
         }
-        // `class={ausdruck}`: Klassen wie bei <cmp> zur Laufzeit mischen
+        // `class={ausdruck}`: Klassen wie bei <comp> zur Laufzeit mischen
         let dyn_class = self.dyn_class_attr(ctx, &styled_el);
         let mut styled = match &dyn_class {
             Some(_) => match self.inline_style(ctx, &styled_el) {

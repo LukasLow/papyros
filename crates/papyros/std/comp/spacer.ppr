@@ -1,0 +1,6 @@
+---
+# Vertikaler Abstand.
+props:
+  size: length = 10mm
+---
+<comp style="height: {size}"/>

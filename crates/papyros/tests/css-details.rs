@@ -11,7 +11,7 @@ use papyros::{Options, Project};
 /// Einzelne Deklaration auswerten, Fehler als Text.
 fn styled(decl: &str) -> Result<Styled, String> {
     let decls = parse_decls(decl, 1);
-    compute(&decls, "test.prs", &default_vars(), &|_| Ok(String::new()))
+    compute(&decls, "test.ppr", &default_vars(), &|_| Ok(String::new()))
         .map_err(|e| e.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("\n"))
 }
 
@@ -29,7 +29,7 @@ fn assert_err(decl: &str, needle: &str) {
 /// `@page`-Deklaration auswerten.
 fn page(decl: &str) -> Result<Styled, String> {
     let decls = parse_decls(decl, 1);
-    compute_page(&decls, "test.prs", &default_vars(), &|_| Ok(String::new()))
+    compute_page(&decls, "test.ppr", &default_vars(), &|_| Ok(String::new()))
         .map_err(|e| e.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("\n"))
 }
 
@@ -107,8 +107,8 @@ fn partieller_rand_nullt_gegenseite_nicht() {
     assert!(code.contains("below: 3mm"), "{code}");
     assert!(!code.contains("above: 0pt"), "{code}");
 
-    // Klassen auf <cmp>: dito.
-    let code = source_typst("<style>\n.kopf { margin-top: 6mm; }\n</style>\n\n<cmp class=\"kopf\">Kopf</cmp>\n");
+    // Klassen auf <comp>: dito.
+    let code = source_typst("<style>\n.kopf { margin-top: 6mm; }\n</style>\n\n<comp class=\"kopf\">Kopf</comp>\n");
     assert!(code.contains("above: 6mm"), "{code}");
     assert!(!code.contains("below: 0pt"), "{code}");
 }
@@ -178,7 +178,7 @@ fn partial_pagerand_ohne_basis_bleibt_gueltig() {
 #[test]
 fn url_in_globaler_css_relativ_zur_css_datei() {
     let p = files(&[
-        ("+document.prs", "---\nuse: styles/base.css\n---\n\n<cmp class=\"foto\">Bild</cmp>\n"),
+        ("+document.ppr", "---\nuse: styles/base.css\n---\n\n<comp class=\"foto\">Bild</comp>\n"),
         ("styles/base.css", ".foto { background-image: url(\"bild.png\"); width: 20mm; height: 10mm; }\n"),
         ("styles/bild.png", "\u{89}PNG"),
     ]);

@@ -1,0 +1,39 @@
+---
+# 4× DIN A6 (1/4 DIN A4, je 105 × 148.5 mm) auf einem Bogen DIN A4 hochkant mit Schnittmarken.
+# Standard-Slot (<slot/>) wiederholt ein Motiv 4×; alternativ Slots: tl, tr, bl, br (optional Rückseite: slot="back").
+use: std/comp/page-break
+props:
+  marks: bool = true
+---
+<style>
+@page { size: 210mm 297mm; margin: 0pt; header: none; footer: none; }
+.sheet { width: 210mm; height: 297mm; margin: 0; }
+.panels { display: grid; grid-template-columns: 105mm 105mm; grid-template-rows: 148.5mm 148.5mm; margin: 0; }
+.panel { width: 100%; height: 148.5mm; overflow: hidden; margin: 0; }
+.mark-top { position: absolute; top: 0; left: 105mm; height: 4mm; border-left: 0.3pt solid #919191; }
+.mark-bottom { position: absolute; bottom: 0; left: 105mm; height: 4mm; border-left: 0.3pt solid #919191; }
+.mark-left { position: absolute; top: 148.5mm; left: 0; width: 4mm; border-top: 0.3pt solid #919191; }
+.mark-right { position: absolute; top: 148.5mm; right: 0; width: 4mm; border-top: 0.3pt solid #919191; }
+</style>
+
+<comp class="sheet">
+<comp class="panels">
+<comp class="panel"><slot name="tl"><slot/></slot></comp>
+<comp class="panel"><slot name="tr"><slot/></slot></comp>
+<comp class="panel"><slot name="bl"><slot/></slot></comp>
+<comp class="panel"><slot name="br"><slot/></slot></comp>
+</comp>
+{#if marks}<hr class="mark-top"/><hr class="mark-bottom"/><hr class="mark-left"/><hr class="mark-right"/>{/if}
+</comp>
+{#if has_slot("back")}
+<page-break/>
+<comp class="sheet">
+<comp class="panels">
+<comp class="panel"><slot name="back"/></comp>
+<comp class="panel"><slot name="back"/></comp>
+<comp class="panel"><slot name="back"/></comp>
+<comp class="panel"><slot name="back"/></comp>
+</comp>
+{#if marks}<hr class="mark-top"/><hr class="mark-bottom"/><hr class="mark-left"/><hr class="mark-right"/>{/if}
+</comp>
+{/if}

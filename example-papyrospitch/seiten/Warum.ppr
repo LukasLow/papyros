@@ -1,0 +1,33 @@
+<style>
+.weg { display: grid; grid-template-columns: 38mm 1fr; gap: 0 4mm; border-top: 0.3mm solid #4a4a4a; padding: 3.8mm 0; margin: 0; }
+.antwort { background: #1a1a1a; padding: 7mm; margin: 6mm 0 0 0; border-radius: 1.5mm; }
+.zahl { color: #ffd84d; font-size: 30pt; font-weight: bold; line-height: 1; letter-spacing: -0.02em; margin: 0 0 3.5mm 0; }
+.messung { font-size: 8.5pt; margin: 0 0 7mm 0; }
+.punkte { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm 6mm; }
+</style>
+
+<Seite nummer={2}>
+<comp class="luftig">
+  <comp class="ueberschrift">PDFs erzeugen sollte<br/>kein Projekt sein.</comp>
+  <comp class="einleitung">Rechnung, Bescheid, Serienbrief: Fast jede Software muss irgendwann Papier erzeugen. Die üblichen Wege sind mühsam.</comp>
+
+  <comp class="weg"><comp>**Headless-Browser**</comp><comp>Auf dem Server läuft ein kompletter Browser mit, nur um zu drucken.</comp></comp>
+  <comp class="weg"><comp>**LaTeX**</comp><comp>Eigene Sprache, große Installation, rätselhafte Fehlermeldungen.</comp></comp>
+  <comp class="weg"><comp>**Word-Vorlagen**</comp><comp>Das Layout verrutscht, und Änderungen sind in Git kaum lesbar.</comp></comp>
+
+  <comp class="antwort">
+    <comp class="zahl">3 Briefe in unter 0,1 s</comp>
+    <comp class="messung">Gemessen mit den Briefen auf der Titelseite, auf einem Mac im Linux-Container.</comp>
+    <comp class="punkte">
+      <comp>**Du kannst es schon.**\
+      Text ist Markdown, Gestaltung ist CSS.</comp>
+      <comp>**Ein einziges Programm.**\
+      Satz, Schriften und Vorlagen stecken drin.</comp>
+      <comp>**Deutsche Normen dabei.**\
+      Briefe nach DIN 5008 mit Falzmarken.</comp>
+      <comp>**Daten bleiben bei dir.**\
+      Vorlagen haben keinen Netzzugriff.</comp>
+    </comp>
+  </comp>
+</comp>
+</Seite>

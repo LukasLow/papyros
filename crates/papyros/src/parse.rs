@@ -1,8 +1,8 @@
-//! Struktur-Parser: findet Tags (`<cmp>`, `<Logo/>`), Steuerblöcke (`{#if}`),
+//! Struktur-Parser: findet Tags (`<comp>`, `<Logo/>`), Steuerblöcke (`{#if}`),
 //! Ausdrücke (`{x}`) und `<style>`. Der Text dazwischen geht an den
 //! Markdown-Parser.
 //!
-//! Tolerant: `<` ist nur ein Tag, wenn ein bekannter Name folgt (`cmp`, `slot`,
+//! Tolerant: `<` ist nur ein Tag, wenn ein bekannter Name folgt (`comp`, `slot`,
 //! `style`, `typst` …), der Name großgeschrieben ist (`<Logo/>`) oder im
 //! Dokument ein passendes Gegenstück steht (`</Name>` bzw. `<Name … />`).
 
@@ -82,7 +82,7 @@ struct Parser<'a> {
 }
 
 /// Namen, die immer ein Tag sind – auch ohne Schließtag. So wird ein
-/// vergessenes `</cmp>` oder `</style>` zu einer klaren Fehlermeldung.
+/// vergessenes `</comp>` oder `</style>` zu einer klaren Fehlermeldung.
 /// Grundlage sind die eingebauten Elemente aus `codegen`, dazu die reinen
 /// Parser-Tags `<style>`, `<typst>` und `<svg>`.
 fn known_tag_name(name: &str) -> bool {
@@ -685,7 +685,7 @@ impl<'a> Parser<'a> {
     /// Prüft, ob bei `at` ein Tag beginnt. Liefert (schließend?, Name).
     ///
     /// Tolerant wie in CommonMark-Erweiterungen: `<` ist nur dann ein Tag, wenn
-    /// der Name zu einem eingebauten Element gehört (`cmp`, `slot`, `style` …),
+    /// der Name zu einem eingebauten Element gehört (`comp`, `slot`, `style` …),
     /// großgeschrieben ist (Komponenten wie `<Logo/>`) oder im Dokument ein
     /// passendes Gegenstück steht – entweder ein Schließtag `</Name>` oder ein
     /// selbstschließendes `<Name … />`. Fließtext wie „Ersetze <name> durch …“
@@ -1047,14 +1047,14 @@ mod tests {
 
     #[test]
     fn toleranter_text_und_komponenten() {
-        let body = parse_body("Wenn a < b gilt, dann <cmp class=\"x\">**ok**</cmp>.", 1, "test.prs").unwrap();
+        let body = parse_body("Wenn a < b gilt, dann <comp class=\"x\">**ok**</comp>.", 1, "test.ppr").unwrap();
         assert_eq!(body.blocks.len(), 1);
     }
 
     #[test]
     fn verschachtelte_bloecke_und_style_template() {
-        let src = "{#if a}\n{#each xs as x}\n<cmp style=\"height: {x}\">{x}</cmp>\n{/each}\n{:else}\nleer\n{/if}\n";
-        let body = parse_body(src, 1, "test.prs").unwrap();
+        let src = "{#if a}\n{#each xs as x}\n<comp style=\"height: {x}\">{x}</comp>\n{/each}\n{:else}\nleer\n{/if}\n";
+        let body = parse_body(src, 1, "test.ppr").unwrap();
         assert_eq!(body.blocks.len(), 1);
         let Block::Item(item) = &body.blocks[0] else { panic!("If erwartet") };
         assert!(matches!(item.as_ref(), Item::If { branches, otherwise: Some(_), .. } if branches.len() == 1));
@@ -1063,16 +1063,16 @@ mod tests {
     #[test]
     fn fehlerfaelle_parser() {
         // Ungleiches Öffnen/Schließen
-        let e = parse_body("<a4>Hallo</A4>", 1, "t.prs").unwrap_err();
+        let e = parse_body("<a4>Hallo</A4>", 1, "t.ppr").unwrap_err();
         assert!(e[0].message.contains("</A4>") && e[0].message.contains("<a4>"));
         // Nicht geschlossenes {#if}
-        let e = parse_body("{#if x}\nHallo", 1, "t.prs").unwrap_err();
+        let e = parse_body("{#if x}\nHallo", 1, "t.ppr").unwrap_err();
         assert!(e[0].message.contains("{/if}"));
-        // Nicht geschlossenes <cmp>
-        let e = parse_body("<cmp>Hallo", 1, "t.prs").unwrap_err();
-        assert!(e[0].message.contains("<cmp>"));
+        // Nicht geschlossenes <comp>
+        let e = parse_body("<comp>Hallo", 1, "t.ppr").unwrap_err();
+        assert!(e[0].message.contains("<comp>"));
         // Leerer Ausdruck
-        let e = parse_body("Hallo {}", 1, "t.prs").unwrap_err();
+        let e = parse_body("Hallo {}", 1, "t.ppr").unwrap_err();
         assert!(e[0].message.contains("empty expression"));
     }
 
@@ -1087,7 +1087,7 @@ mod tests {
 
     /// Rohtwert einer `title="…"`-Attributangabe (leer bei Fehler).
     fn attr_raw(src: &str) -> String {
-        let body = parse_body(src, 1, "t.prs").unwrap();
+        let body = parse_body(src, 1, "t.ppr").unwrap();
         let Block::Item(item) = &body.blocks[0] else { panic!("Element erwartet") };
         let Item::Element(el) = item.as_ref() else { panic!("Element erwartet") };
         match &el.attr("title").expect("title fehlt").value {
@@ -1118,20 +1118,20 @@ mod tests {
     #[test]
     fn attributwert_loest_escapes_auf() {
         // `\"` innerhalb `{…}` beendet den Attributwert nicht
-        assert_eq!(attr_raw("<cmp title=\"{\\\"x\\\"}\"/>"), "__pp_str(\"x\")");
+        assert_eq!(attr_raw("<comp title=\"{\\\"x\\\"}\"/>"), "__pp_str(\"x\")");
         // Escapes innerhalb eines Strings im Ausdruck bleiben dem Ausdruck überlassen
-        assert_eq!(attr_raw("<cmp title=\"{'a\\\"b'}\"/>"), "__pp_str('a\\\"b')");
+        assert_eq!(attr_raw("<comp title=\"{'a\\\"b'}\"/>"), "__pp_str('a\\\"b')");
         // im Literal wird das escapte Anführungszeichen aufgelöst
-        assert_eq!(attr_raw("<cmp title=\"sag \\\"hallo\\\"\"/>"), "sag \"hallo\"");
+        assert_eq!(attr_raw("<comp title=\"sag \\\"hallo\\\"\"/>"), "sag \"hallo\"");
     }
 
     #[test]
     fn leerzeichen_um_gleich_im_tag() {
-        assert_eq!(attr_raw("<cmp title = \"a\"/>"), "a");
-        assert_eq!(attr_raw("<cmp title= \"a\"/>"), "a");
-        assert_eq!(attr_raw("<cmp title =\"a\"/>"), "a");
+        assert_eq!(attr_raw("<comp title = \"a\"/>"), "a");
+        assert_eq!(attr_raw("<comp title= \"a\"/>"), "a");
+        assert_eq!(attr_raw("<comp title =\"a\"/>"), "a");
         // Flag-Attribute bleiben Flags
-        let body = parse_body("<cmp disabled title = \"a\"/>", 1, "t.prs").unwrap();
+        let body = parse_body("<comp disabled title = \"a\"/>", 1, "t.ppr").unwrap();
         let Block::Item(item) = &body.blocks[0] else { panic!("Element erwartet") };
         let Item::Element(el) = item.as_ref() else { panic!("Element erwartet") };
         assert_eq!(el.attr("disabled").map(|a| dump(&a.value)), Some("flag".into()));

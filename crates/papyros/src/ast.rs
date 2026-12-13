@@ -1,4 +1,4 @@
-//! Syntaxbaum einer `.prs`-Datei.
+//! Syntaxbaum einer `.ppr`-Datei.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {

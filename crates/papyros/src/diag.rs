@@ -8,11 +8,11 @@ pub enum Severity {
     Warning,
 }
 
-/// Eine Meldung, die auf eine Stelle in einer `.prs`-Datei zeigt.
+/// Eine Meldung, die auf eine Stelle in einer `.ppr`-Datei zeigt.
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
     pub severity: Severity,
-    /// Projektpfad der Datei, z. B. `cmp/Logo.prs`.
+    /// Projektpfad der Datei, z. B. `comp/Logo.ppr`.
     pub file: Option<String>,
     /// Zeile, 1-basiert.
     pub line: Option<usize>,

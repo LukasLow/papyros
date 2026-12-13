@@ -20,7 +20,7 @@ fn padding_ausdruck_mit_komma_bleibt_heil() {
     // `inset_sides` zerlegte das fertige Typst-Dict am Komma: ein Ausdruck wie
     // `{min(2mm, 4mm)}` enthält selbst eins und wurde abgeschnitten.
     let p = project(&[
-        ("+document.prs", "<cmp style=\"padding: {min(2mm, 4mm)}; background: url(bild.png); height: 10mm\">X</cmp>\n"),
+        ("+document.ppr", "<comp style=\"padding: {min(2mm, 4mm)}; background: url(bild.png); height: 10mm\">X</comp>\n"),
         ("bild.png", "\u{89}PNG"),
     ]);
     let code = typst(&p);
@@ -40,7 +40,7 @@ const BIB: &str = "@book{knuth1997,\n  author = {Knuth, Donald E.},\n  title = {
 #[test]
 fn bibliografie_ohne_steuerzeichen_im_code() {
     let p = project(&[
-        ("+document.prs", "---\nuse: literatur.bib\n---\nText [@knuth1997].\n"),
+        ("+document.ppr", "---\nuse: literatur.bib\n---\nText [@knuth1997].\n"),
         ("literatur.bib", BIB),
     ]);
     let code = typst(&p);

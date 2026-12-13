@@ -285,7 +285,7 @@ impl<'a> Gen<'a> {
         }
         self.out.push_str(&tail);
     }
-    pub(super) fn data_bindings(&mut self, entry: &PrsFile, data: Option<&Json>) {
+    pub(super) fn data_bindings(&mut self, entry: &PprFile, data: Option<&Json>) {
         let mut problems = vec![];
         let obj = match data {
             Some(Json::Object(o)) => Some(o),

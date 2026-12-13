@@ -3,10 +3,10 @@
 use super::*;
 
 impl<'a> Gen<'a> {
-    pub(super) fn mark(&mut self, file: &PrsFile, line: usize) {
+    pub(super) fn mark(&mut self, file: &PprFile, line: usize) {
         self.mark_path(&file.path, line);
     }
-    /// Marke für Code, der nicht direkt aus einer `.prs`-Zeile stammt.
+    /// Marke für Code, der nicht direkt aus einer `.ppr`-Zeile stammt.
     pub(super) fn mark_path(&mut self, path: &str, line: usize) {
         if line > 0 {
             self.marks.push((self.out.len(), path.to_string(), line));
@@ -15,13 +15,13 @@ impl<'a> Gen<'a> {
     pub(super) fn w(&mut self, s: &str) {
         self.out.push_str(s);
     }
-    pub(super) fn err(&mut self, file: &PrsFile, line: usize, msg: impl Into<String>) {
+    pub(super) fn err(&mut self, file: &PprFile, line: usize, msg: impl Into<String>) {
         self.errors.push(Diagnostic::error(msg).at(&file.path, line));
     }
     /// Standardwert eines Props als Typst-Code – Literale werden typspezifisch
     /// übersetzt (`color = navy`, `date = 2026-01-01`, `width = 3cm`), alles andere
     /// ist ein papyros-Ausdruck.
-    pub(super) fn prop_default(&mut self, file: &PrsFile, line: usize, p: &Prop) -> String {
+    pub(super) fn prop_default(&mut self, file: &PprFile, line: usize, p: &Prop) -> String {
         let Some(d) = p.default.as_deref() else { return "none".into() };
         let mut problems = vec![];
         let code = front::default_to_typst(d, &p.ty, &p.name, &mut problems);
@@ -31,10 +31,10 @@ impl<'a> Gen<'a> {
         code
     }
     /// Sprache einer Datei: eigenes `lang:` oder die des Dokuments.
-    pub(super) fn lang_of(&self, file: &PrsFile) -> String {
+    pub(super) fn lang_of(&self, file: &PprFile) -> String {
         file.front.lang.clone().unwrap_or_else(|| self.unit.entry.front.lang.clone().unwrap_or_else(|| "en".into()))
     }
-    pub(super) fn expr(&mut self, file: &PrsFile, line: usize, e: &str) -> String {
+    pub(super) fn expr(&mut self, file: &PprFile, line: usize, e: &str) -> String {
         let lang = self.lang_of(file);
         match crate::expr::translate_lang(e, &lang) {
             Ok(t) => t,
@@ -46,7 +46,7 @@ impl<'a> Gen<'a> {
     }
     /// Projektpfad prüfen und als absoluten Pfad liefern. Groß-/Kleinschreibung ist
     /// egal (`Bilder/Logo.PNG` findet `bilder/logo.png`), ausgegeben wird der echte Pfad.
-    pub(super) fn resolve_path(&mut self, file: &PrsFile, line: usize, src: &str) -> String {
+    pub(super) fn resolve_path(&mut self, file: &PprFile, line: usize, src: &str) -> String {
         if src.starts_with("http://") || src.starts_with("https://") {
             self.err(file, line, format!("`{src}`: remote files are not fetched – add the file to your project"));
             return "\"\"".into();
@@ -82,7 +82,7 @@ impl<'a> Gen<'a> {
             self.marks.push((base + off, file, line));
         }
     }
-    pub(super) fn file_for(&self, path: &str) -> Option<std::rc::Rc<PrsFile>> {
+    pub(super) fn file_for(&self, path: &str) -> Option<std::rc::Rc<PprFile>> {
         if self.unit.entry.path == path {
             return Some(self.unit.entry.clone());
         }
@@ -228,8 +228,8 @@ pub(super) fn pagebreak(kind: &str) -> String {
     }
 }
 
-pub(super) fn pseudo_file(path: &str) -> PrsFile {
-    PrsFile {
+pub(super) fn pseudo_file(path: &str) -> PprFile {
+    PprFile {
         path: path.to_string(),
         dir: crate::compiler::dir_of(path),
         front: Default::default(),

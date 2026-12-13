@@ -1,4 +1,4 @@
-//! Deterministic, idempotent code formatter for `.prs` files.
+//! Deterministic, idempotent code formatter for `.ppr` files.
 //!
 //! Formats frontmatter, `<style>` CSS blocks, and Markdown/component/control-flow
 //! markup while preserving `<typst>`, `<svg>`, display math (`$$`), and fenced
@@ -9,10 +9,10 @@ use crate::front;
 const INDENT: &str = "  ";
 const CSS_SINGLE_LINE_MAX: usize = 90;
 
-/// Format a `.prs` document canonically.
+/// Format a `.ppr` document canonically.
 ///
 /// The formatter is idempotent (`format_source(&format_source(x)) == format_source(x)`)
-/// and never alters semantics of valid `.prs` files.
+/// and never alters semantics of valid `.ppr` files.
 pub fn format_source(src: &str) -> String {
     let normalized = src.replace("\r\n", "\n").replace('\r', "\n");
     let mut out = String::with_capacity(normalized.len() + 16);
@@ -726,7 +726,7 @@ mod tests {
             let once = format_source(src);
             let twice = format_source(&once);
             assert_eq!(once, twice, "stdlib `{path}` is not idempotent");
-            let parsed = crate::compiler::parse_prs(path, &once);
+            let parsed = crate::compiler::parse_ppr(path, &once);
             assert!(parsed.is_ok(), "formatted stdlib `{path}` failed to parse: {:?}", parsed.err());
         }
     }

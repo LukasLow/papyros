@@ -213,8 +213,8 @@ mod tests {
 
     #[test]
     fn lsp_lifecycle_diagnostics_completion_hover_and_formatting() {
-        let uri = "file:///tmp/papyros-lsp-test/+document.prs";
-        let doc = "---\nuse: std/comp/callout\nprops:\n  customer: { name: string, city: string? }\n  total: number = 10\n---\n<style>\n.hero{color:red;padding:4mm;margin:2mm;background:#fff}\n</style>\n\n<callout title=\"Hi\">\nHello {customer.name} ({total | eur})\n<cmp class=\"hero\">Box</cmp>\n</callout>\n";
+        let uri = "file:///tmp/papyros-lsp-test/+document.ppr";
+        let doc = "---\nuse: std/comp/callout\nprops:\n  customer: { name: string, city: string? }\n  total: number = 10\n---\n<style>\n.hero{color:red;padding:4mm;margin:2mm;background:#fff}\n</style>\n\n<callout title=\"Hi\">\nHello {customer.name} ({total | eur})\n<comp class=\"hero\">Box</comp>\n</callout>\n";
 
         let mut server = Server::new();
 
@@ -324,12 +324,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("papyros-lsp-def-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("comp")).unwrap();
-        let card_path = dir.join("comp/card.prs");
+        let card_path = dir.join("comp/card.ppr");
         std::fs::write(&card_path, "---\nprops:\n  heading: string\n---\n# {heading}\n").unwrap();
-        let doc_path = dir.join("+document.prs");
+        let doc_path = dir.join("+document.ppr");
         let doc = r#"---
 use:
-  - comp/card.prs
+  - comp/card.ppr
   - std/
 props:
   amount: 
@@ -361,7 +361,7 @@ props:
             .filter_map(|i| i.as_object()?.get("label")?.as_str().map(str::to_string))
             .collect();
         assert!(labels.contains(&"std/paper/a4".to_string()), "missing std/paper/a4: {labels:?}");
-        assert!(labels.contains(&"comp/card.prs".to_string()), "missing comp/card.prs: {labels:?}");
+        assert!(labels.contains(&"comp/card.ppr".to_string()), "missing comp/card.ppr: {labels:?}");
 
         // 2. Prop type completion after `amount: `
         let req = akku::json::parse(&format!(
@@ -391,14 +391,14 @@ props:
             .collect();
         assert!(labels.contains(&"currency".to_string()) && labels.contains(&"date".to_string()), "{labels:?}");
 
-        // 4. Go-to-definition on `<Card` jumps to `comp/card.prs`
+        // 4. Go-to-definition on `<Card` jumps to `comp/card.ppr`
         let req = akku::json::parse(&format!(
             r#"{{"jsonrpc":"2.0","id":13,"method":"textDocument/definition","params":{{"textDocument":{{"uri":"{uri}"}},"position":{{"line":7,"character":2}}}}}}"#
         ))
         .unwrap();
         let res = server.handle_message(&req);
         let def_uri = res[0].as_object().unwrap()["result"].as_object().unwrap()["uri"].as_str().unwrap();
-        assert!(def_uri.ends_with("comp/card.prs"), "got definition uri: {def_uri}");
+        assert!(def_uri.ends_with("comp/card.ppr"), "got definition uri: {def_uri}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
