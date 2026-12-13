@@ -29,21 +29,24 @@ fn alle_beispiele_bauen() {
         );
         let text = project.extract_text(&opts).unwrap().join("\n");
         let name = path.file_name().unwrap().to_string_lossy();
-        if name.contains("bewilligungsbescheid") {
+        if name == "bewilligungsbescheid.papyros" {
             assert!(text.contains("BEWILLIGUNGSBESCHEID"), "text: {text}");
             assert!(text.contains("€"), "text: {text}");
-        } else if name.contains("rechnung") {
+        } else if name == "rechnung.papyros" {
             assert!(text.contains("Rechnung Nr."), "text: {text}");
             assert!(text.contains("Zwischensumme (netto)"), "text: {text}");
             assert!(text.contains("IBAN"), "text: {text}");
-        } else if name.contains("pendel-paper") {
+        } else if name == "pendel-paper.papyros" {
             assert!(text.contains("Bewegungsgleichung"), "text: {text}");
             assert!(text.contains("9,8"), "berechnetes g fehlt: {text}");
             assert!(text.contains("Literatur"), "text: {text}");
+        } else if name == "zugferd-xrechnung.papyros" {
+            let raw = String::from_utf8_lossy(&out.pdf);
+            assert!(raw.contains("factur-x.xml"), "zugferd-xrechnung muss factur-x.xml einbetten");
         }
         count += 1;
     }
-    assert!(count >= 3, "nur {count} Beispiele gefunden");
+    assert!(count >= 55, "erwartet mindestens 55 Beispiele, gefunden: {count}");
 
     // Auch den 6-seitigen Pitch-Flyer mitprüfen
     let pitch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../example-papyrospitch");

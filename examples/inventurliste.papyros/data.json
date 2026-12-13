@@ -1,0 +1,15 @@
+{
+  "warehouse": "Zentrallager Halle A",
+  "items": [
+    { "sku": "EL-1001", "name": "USB-C Netzteil 65 W GaN", "bin": "A-01-1", "expected": 140 },
+    { "sku": "EL-1002", "name": "USB-C Kabel 2 m geflochten", "bin": "A-01-2", "expected": 320 },
+    { "sku": "EL-1003", "name": "HDMI 2.1 Kabel 3 m", "bin": "A-01-3", "expected": 95 },
+    { "sku": "EL-1004", "name": "Dockingstation 11-in-1 Aluminium", "bin": "A-02-1", "expected": 48 },
+    { "sku": "EL-1005", "name": "Mechanische Tastatur ISO-DE", "bin": "A-02-2", "expected": 62 },
+    { "sku": "EL-1006", "name": "Vertikale Funkmaus ergonomisch", "bin": "A-02-3", "expected": 84 },
+    { "sku": "EL-1007", "name": "Monitorarm Gasdruckfeder", "bin": "A-03-1", "expected": 31 },
+    { "sku": "EL-1008", "name": "Laptop-Ständer klappbar", "bin": "A-03-2", "expected": 77 },
+    { "sku": "EL-1009", "name": "Webcam 4K Autofokus", "bin": "A-03-3", "expected": 29 },
+    { "sku": "EL-1010", "name": "LED-Schreibtischlampe dimmbar", "bin": "A-04-1", "expected": 54 }
+  ]
+}

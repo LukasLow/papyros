@@ -1,0 +1,31 @@
+---
+title: Qualifiziertes Arbeitszeugnis
+lang: de
+use:
+  - std/paper/a4
+  - std/comp/signature
+---
+<style>
+:root { --accent: #1d4e89; }
+.firm { text-align: right; font-size: 8.5pt; color: var(--muted); border-bottom: 1pt solid var(--accent); padding-bottom: 3mm; margin-bottom: 6mm; }
+h1 { text-align: center; font-size: 15pt; letter-spacing: 0.12em; color: var(--accent); margin-bottom: 5mm; }
+</style>
+
+<A4>
+  <comp class="firm">**AlpenTech Automation GmbH** · Werkstraße 22 · 86153 Augsburg</comp>
+
+  # ARBEITSZEUGNIS
+
+  **Herr David Krüger**, geboren am 11.06.1993 in Augsburg, war vom **01.04.2022 bis zum 31.12.2026** als **Projektleiter Softwareentwicklung** in unserem Unternehmen tätig.
+
+  Zu seinem verantwortungsvollen Aufgabengebiet gehörten insbesondere:
+  - Technische Leitung eines sechsköpfigen Produktteams für industrielle Steuerungssoftware
+  - Architektur und Qualitätssicherung sicherheitskritischer Schnittstellen (ISO 9001)
+  - Direktbetreuung unserer Schlüsselkunden im DACH-Raum inkl. Anforderungsanalyse
+
+  Herr Krüger verfügt über ein äußerst umfassendes und jederzeit aktuelles Fachwissen, das er auch bei komplexen Fragestellungen sicher und gewinnbringend einsetzte. Seine Arbeitsweise war stets geprägt von hoher Zuverlässigkeit, analytischer Schärfe und außergewöhnlichem Engagement. Die ihm übertragenen Aufgaben erfüllte er stets zu unserer vollsten Zufriedenheit.
+
+  Sein Verhalten gegenüber Vorgesetzten, Kolleginnen und Kollegen sowie Kunden war jederzeit vorbildlich. Herr Krüger verlässt unser Unternehmen auf eigenen Wunsch, um sich einer neuen beruflichen Herausforderung zu widmen. Wir danken ihm für die hervorragende Zusammenarbeit und wünschen ihm für seine Zukunft weiterhin viel Erfolg.
+
+  <signature name="Dr. Stefan Mai (Geschäftsführung)" second_name="Julia Brandt (Personalleitung)" place_date="Augsburg, den 31.12.2026" line={true}/>
+</A4>

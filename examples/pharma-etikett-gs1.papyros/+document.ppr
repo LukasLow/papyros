@@ -1,0 +1,27 @@
+---
+title: Pharma-Etikett GS1-DataMatrix
+lang: de
+use:
+  - std/paper/a7
+  - std/matrix/gs1-datamatrix
+---
+<style>
+.hdr { font-size: 9pt; font-weight: bold; color: #0f766e; border-bottom: 0.8pt solid #0f766e; padding-bottom: 1.5mm; margin-bottom: 3mm; }
+.row { display: grid; grid-template-columns: 24mm 1fr; gap: 3mm; align-items: center; }
+.mono { font-family: monospace; font-size: 7.2pt; line-height: 1.45; }
+.warn { font-size: 6.5pt; color: var(--muted); margin-top: 3mm; border-top: 0.4pt solid var(--border); padding-top: 1.5mm; }
+</style>
+
+<A7 landscape={true} margin="5mm">
+  <comp class="hdr">VERIFIZIERUNGSPFLICHTIGES ARZNEIMITTEL · FMD / EU 2016/161</comp>
+  <comp class="row">
+    <gs1-datamatrix value="01041501234567891728063010LOT2612A^121SN9948271602" size="22mm"/>
+    <comp class="mono">
+      **PC (01):** 04150123456789\
+      **EXP (17):** 280630 (06/2028)\
+      **LOT (10):** LOT2612A\
+      **SN (21):** SN9948271602
+    </comp>
+  </comp>
+  <comp class="warn">Apothekenpflichtig · Für Kinder unzugänglich aufbewahren · PZN 12345678</comp>
+</A7>

@@ -1,0 +1,13 @@
+{
+  "employee": "Jonas Richter",
+  "trip": "Kundenworkshop & Konferenz Berlin",
+  "period": "09.12.2026 – 11.12.2026",
+  "expenses": [
+    { "date": "09.12.2026", "category": "Fahrtkosten", "note": "ICE München – Berlin (2. Kl., Hin & Rück)", "amount": 164.80 },
+    { "date": "09.12.2026", "category": "Übernachtung", "note": "Hotel Mitte (2 Nächte inkl. Frühstück gekürzt)", "amount": 238.00 },
+    { "date": "09.12.2026", "category": "Verpflegung", "note": "Anreisetag (Pauschale 14 €)", "amount": 14.00 },
+    { "date": "10.12.2026", "category": "Verpflegung", "note": "Ganztägige Abwesenheit (Pauschale 28 € - 5,60 € Frühstück)", "amount": 22.40 },
+    { "date": "11.12.2026", "category": "Verpflegung", "note": "Abreisetag (Pauschale 14 € - 5,60 € Frühstück)", "amount": 8.40 },
+    { "date": "10.12.2026", "category": "ÖPNV", "note": "BVG Tageskarte AB", "amount": 9.90 }
+  ]
+}

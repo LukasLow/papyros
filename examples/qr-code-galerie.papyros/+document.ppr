@@ -1,0 +1,68 @@
+---
+title: Papyros Code-Galerie (QR, Barcode & Matrix)
+lang: de
+use:
+  - std/paper/a4
+  - std/qr/qr-code
+  - std/qr/link
+  - std/qr/girocode
+  - std/qr/wifi
+  - std/qr/vcard
+  - std/qr/email
+  - std/qr/phone
+  - std/qr/sms
+  - std/qr/event
+  - std/qr/geo
+  - std/barcode/ean13
+  - std/barcode/code128
+  - std/matrix/datamatrix
+  - std/matrix/aztec
+  - std/matrix/pdf417
+---
+<style>
+:root { --accent: #1d4e89; }
+h1 { color: var(--accent); margin-bottom: 2mm; }
+.g4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 4mm; margin: 4mm 0; }
+.g3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5mm; margin: 4mm 0; align-items: end; }
+</style>
+
+<A4 margin="14mm">
+  # Code-Galerie: QR, Barcodes & Matrixcodes
+
+  ## Stilvolle QR-Codes (Gradient, Logo-Bild & Slot-Emblem)
+  <comp class="g4">
+    <qr-code value="https://papyros.dev" size="32mm" gradient={["#f59e0b", "#1d4e89"]} shape="dots" eye_style="rounded" logo="assets/logo.svg" logo_shape="circle" frame="badge" label="Gradient + Logo"/>
+    <qr-code value="https://papyros.dev/slot" size="32mm" color="#0f766e" shape="classy" eye_style="circle" frame="card" label="Classy + Slot">
+      <comp style="font-weight: bold; color: #0f766e; font-size: 10pt;">P</comp>
+    </qr-code>
+    <girocode name="Muster GmbH" iban="DE89370400440532013000" bic="COBADEFFXXX" amount={99.50} reference="RG-2026-01" size="32mm" frame="card"/>
+    <wifi ssid="Studio-Guest" password="hello2026" size="32mm" color="var(--accent)" shape="rounded" frame="card" label="WLAN"/>
+  </comp>
+
+  ## Strukturierte QR-Payloads
+  <comp class="g4">
+    <link url="https://papyros.dev" size="28mm" label="Link"/>
+    <vcard name="Anna Muster" org="Muster GmbH" email="anna@muster.example" size="28mm" label="vCard"/>
+    <email to="info@muster.example" subject="Hallo" size="28mm" label="E-Mail"/>
+    <phone number="+4930123456" size="28mm" label="Telefon"/>
+  </comp>
+
+  <comp class="g3">
+    <sms number="+49170123456" text="Rückruf bitte" size="26mm" label="SMS"/>
+    <event title="Launch" start="2026-12-20T18:00" end="2026-12-20T20:00" size="26mm" label="Termin"/>
+    <geo lat={52.52} lon={13.405} size="26mm" label="Standort"/>
+  </comp>
+
+  ## 1D-Barcodes & 2D-Matrixcodes
+  <comp class="g3">
+    <ean13 value="400638133393" width="46mm" height="14mm"/>
+    <code128 value="PAPYROS-2026" width="48mm" height="14mm"/>
+    <datamatrix value="DM-PAPYROS-2026" size="22mm" label="DataMatrix"/>
+  </comp>
+
+  <comp class="g3">
+    <aztec value="AZTEC-PAPYROS-2026" size="22mm" label="Aztec"/>
+    <pdf417 value="PDF417-PAPYROS-2026" width="52mm" label="PDF417"/>
+    <comp>Alle Codes: 100 % Pure Rust, Vektor-SVG, 0 Cargo-Deps.</comp>
+  </comp>
+</A4>

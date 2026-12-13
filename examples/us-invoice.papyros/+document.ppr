@@ -1,0 +1,49 @@
+---
+title: Commercial Invoice INV-2026-088
+lang: en
+use:
+  - std/paper/letter
+  - std/comp/line-items
+  - std/qr/link
+---
+<style>
+:root { --accent: #0f172a; }
+.top { display: flex; justify-content: space-between; align-items: start; border-bottom: 1.5pt solid var(--accent); padding-bottom: 4mm; margin-bottom: 6mm; }
+.brand { font-size: 16pt; font-weight: bold; color: var(--accent); }
+.pay { display: grid; grid-template-columns: 1fr 30mm; gap: 6mm; margin-top: 6mm; background: #f8fafc; padding: 4mm; border-radius: 2mm; }
+</style>
+
+<Letter>
+  <comp class="top">
+    <comp>
+      <comp class="brand">CASCADIA CLOUD INC.</comp>
+      400 Pine Street, Suite 900 · Seattle, WA 98101\
+      billing@cascadiacloud.example
+    </comp>
+    <comp>
+      **INVOICE #INV-2026-088**\
+      Issue Date: December 13, 2026\
+      Due Date: January 12, 2027 (Net 30)
+    </comp>
+  </comp>
+
+  **Bill To:**\
+  Redwood Robotics Corp.\
+  750 Howard St, San Francisco, CA 94103
+
+  <line-items
+    items={[{"text": "Enterprise Cluster Hosting (December 2026)", "qty": 1, "unit": "month", "price": 2400.00}, {"text": "Dedicated GPU Workers (A100-80GB)", "qty": 48, "unit": "hrs", "price": 3.50}, {"text": "24/7 Priority SLA Support", "qty": 1, "unit": "month", "price": 450.00}]}
+    vat={0}
+    currency="USD"
+    lang="en"
+  />
+
+  <comp class="pay">
+    <comp>
+      **Payment Instructions (ACH / Wire)**\
+      Bank: Pacific First Bank · Routing: 121000358\
+      Account: 0048-9921-7740 · Reference: `INV-2026-088`
+    </comp>
+    <link url="https://pay.cascadiacloud.example/INV-2026-088" size="26mm" color="var(--accent)" label="Pay Online"/>
+  </comp>
+</Letter>

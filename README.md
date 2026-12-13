@@ -39,11 +39,14 @@ papyros build letter.papyros --data items.json     # JSON array [{...}, {...}] =
 cat rows.jsonl | papyros build letter.papyros -d - # read data from stdin (JSON or JSONL)
 papyros check letter.papyros --strict              # validate; treat warnings as errors (CI)
 papyros build untrusted.papyros --safe             # sandbox mode: blocks user <typst>, math code, source reads, caps pages/loops
+papyros build invoice.papyros --pdf-standard a-3b,ua-1  # PDF/A-2b/3b & PDF/UA-1 conformance (`--tagged` / `--no-tagged`)
+papyros build report.papyros --attach raw.csv      # embed PDF/A-3 file attachments
 papyros schema invoice.papyros                     # export declared props as JSON Schema
 papyros fmt my-letter.papyros                      # format .ppr files (`--check` for CI)
 papyros pack my-letter.papyros                     # pack directory into a single .papyros archive
 papyros unpack my-letter.papyros                   # extract .papyros archive back to a directory
 papyros std                                        # list all built-in std/ modules
+papyros skill --install .agents/skills             # print or install the AI agent SKILL.md
 ```
 
 ## Project Layout
@@ -65,8 +68,13 @@ The `std/` prefix is reserved for the built-in standard library. Single `.ppr` f
 Embedded in the `papyros` crate and imported via `use:` just like local files (case-insensitive, `.ppr` optional):
 
 - **`std/paper/`** – Paper sizes (`a3`, `a4`, `a5`, `a6`, `a7`, `dl`, `letter`, `legal`, `postcard`, `business-card`, `slides`) and A4 multi-up / folded sheets with crop marks (`flyer-third`, `flyer-half`, `flyer-quarter`, `trifold-wrap`, `trifold-z`, `bifold`, `cards-sheet`)
-- **`std/norm/`** – Document layouts & standards (`us-letter`, `report`, `thesis`, `din5008-a`, `din5008-b`, `din5008-invoice`)
+- **`std/norm/`** – Document layouts & standards (`us-letter`, `report`, `thesis`, `din5008-a`, `din5008-b`, `din5008-invoice` with optional GiroCode & ZUGFeRD / XRechnung 3.0)
 - **`std/comp/`** – Reusable components (`callout`, `checklist`, `figure`, `key-value`, `line-items`, `bank-details`, `signature`, `letter-footer`, `letter-infoblock`, `german-letterwindow`, `fold-marks`, `title-page`, `toc`, `list-of-figures`, `bibliography`, `page-number`, `page-break`, `spacer`)
+- **`std/qr/`** – Zero-dep ISO/IEC 18004 styled QR codes (`qr-code`, `link`, `girocode`, `wifi`, `vcard`, `email`, `phone`, `sms`, `event`, `geo`) with gradients, shapes, logos, `<slot/>` emblems, and frames
+- **`std/barcode/`** – Zero-dep 1D barcodes (`barcode`, `ean13`, `ean8`, `code128`, `code39`, `itf`, `isbn`, `issn`) with check-digit validation and HRI text
+- **`std/matrix/`** – Zero-dep 2D matrix codes (`matrix-code`, `datamatrix`, `gs1-datamatrix`, `aztec`, `pdf417`)
+
+See [`examples/`](examples/) for 55+ ready-to-build documents covering invoices (incl. ZUGFeRD / XRechnung), contracts, HR, logistics, tickets, brochures, academia, and compliance reports.
 
 ## Syntax at a Glance
 

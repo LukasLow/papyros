@@ -198,8 +198,8 @@ fn pruefe_praefixe(code: &str) {
             let prev = before.chars().next_back();
             let next = after.chars().next();
             // Treffer nur als ganzes Wort zählen.
-            let wort_anfang = prev.is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-            let wort_ende = next.is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            let wort_anfang = prev.is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '-'));
+            let wort_ende = next.is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '-'));
             if wort_anfang && wort_ende && !ist_erlaubt(before, after) && !ist_kommentar(before) {
                 panic!("`{name}` steht unpräfixiert im erzeugten Code:\n{}", zeile(code, pos));
             }

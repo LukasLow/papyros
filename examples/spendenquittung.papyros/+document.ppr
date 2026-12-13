@@ -1,0 +1,38 @@
+---
+title: Zuwendungsbestätigung (§ 10b EStG)
+lang: de
+use:
+  - std/paper/a4
+  - std/comp/key-value
+  - std/comp/signature
+  - std/comp/callout
+---
+<style>
+:root { --accent: #0f766e; }
+.head { border-bottom: 1.5pt solid var(--accent); padding-bottom: 3mm; margin-bottom: 5mm; }
+.title { font-size: 14pt; font-weight: bold; color: var(--accent); }
+.sub { font-size: 8.5pt; color: var(--muted); }
+.betrag { background: var(--surface); border: 0.6pt solid var(--border); padding: 3.5mm; margin: 4mm 0; border-radius: 2mm; }
+</style>
+
+<A4>
+  <comp class="head">
+    <comp class="title">Bestätigung über Geldzuwendungen</comp>
+    <comp class="sub">im Sinne des § 10b des Einkommensteuergesetzes an eine der in § 5 Abs. 1 Nr. 9 KStG bezeichneten Körperschaften</comp>
+  </comp>
+
+  <key-value items={{"Aussteller": "Förderverein Offene Bildung e. V., Gartenstr. 12, 10115 Berlin", "Zuwendender": "Dr. Hannah Sommer, Parkallee 44, 20144 Hamburg", "Steuernummer": "27/640/51829 (Finanzamt für Körperschaften I Berlin)", "Freistellungsbescheid": "Bescheid vom 14.05.2025 – Förderung von Wissenschaft und Bildung"}}/>
+
+  <comp class="betrag">
+    **Betrag der Zuwendung:** 250,00 € *(in Worten: zweihundertfünfzig Euro)*\
+    **Tag der Zuwendung:** 05.12.2026 · **Verzicht auf Erstattung von Aufwendungen:** Nein
+  </comp>
+
+  Wir sind wegen Förderung der Volks- und Berufsbildung nach dem letzten uns zugegangenen Freistellungsbescheid des Finanzamts für Körperschaften I Berlin von der Körperschaftsteuer befreit. Es wird bestätigt, dass die Zuwendung nur zur Förderung der genannten steuerbegünstigten Zwecke verwendet wird.
+
+  <callout title="Hinweis für Ihre Steuererklärung">
+    Bitte bewahren Sie diese Zuwendungsbestätigung zur Vorlage beim Finanzamt auf (Aufbewahrungsfrist bis ein Jahr nach Bekanntgabe des Steuerbescheids).
+  </callout>
+
+  <signature name="Vorstand – Förderverein Offene Bildung e. V." place_date="Berlin, den 13.12.2026" line={true}/>
+</A4>

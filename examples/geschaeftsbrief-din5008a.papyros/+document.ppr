@@ -1,0 +1,19 @@
+---
+title: Geschäftsbrief DIN 5008 Form A
+lang: de
+use: std/norm/din5008-a
+---
+<din5008-a
+  sender="Kanzlei Bergmann & Partner · Friedrichstr. 101 · 10117 Berlin"
+  recipient="Mittelstand Logistik AG\nVorstand\nHafenstraße 30\n28217 Bremen"
+  date="13.12.2026"
+  subject="Jahresabschlussprüfung 2026 – Terminabstimmung"
+  info={{"Unser Zeichen": "BP-2026/412", "Durchwahl": "+49 30 9018-24", "E-Mail": "bergmann@kanzlei.example"}}
+  greeting="Sehr geehrte Damen und Herren,"
+>
+  wie im Herbstgespräch vereinbart, möchten wir die Termine für die Vorprüfung und Hauptprüfung Ihres Jahresabschlusses 2026 frühzeitig festlegen.
+
+  Wir schlagen vor, die digitale Belegprüfung in der **KW 4/2027** zu starten und das Abschlussgespräch am **19.02.2027** in Ihren Räumlichkeiten durchzuführen.
+
+  Bitte geben Sie uns bis zum 20.12.2026 kurz Rückmeldung, ob diese Termine für Ihr Team passen.
+</din5008-a>

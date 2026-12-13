@@ -1,0 +1,31 @@
+---
+title: E-Rechnung RE-2026-1042
+author: Atelier Nord GmbH
+date: 2026-12-13
+lang: de
+pdf-standard: [a-3b, ua-1]
+use: std/norm/din5008-invoice
+data: data.json
+output: "XRechnung-{number}"
+props:
+  number: string
+  date: date
+  buyer_reference: string
+  sender: object
+  customer: object
+  items: list
+---
+<din5008-invoice
+  number={number}
+  date={date}
+  due_days={14}
+  vat={19}
+  girocode={true}
+  zugferd="xrechnung"
+  buyer_reference={buyer_reference}
+  sender={sender}
+  customer={customer}
+  items={items}
+>
+  Diese Rechnung enthält eine maschinenlesbare **XRechnung 3.0 / EN 16931** (`factur-x.xml`) als PDF/A-3b-Anhang.
+</din5008-invoice>

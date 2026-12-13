@@ -1,0 +1,31 @@
+---
+title: Programmheft Herbstfestival
+lang: de
+use: std/paper/bifold
+---
+<style>
+:root { --accent: #7c2d12; }
+.title { font-size: 18pt; font-weight: bold; color: var(--accent); }
+</style>
+
+<bifold>
+  <comp slot="cover">
+    <comp class="title">Kulturtage am See 2026</comp>
+    18. – 20. Dezember · Musik · Literatur · Architektur
+  </comp>
+  <comp slot="inside-left">
+    **Freitag, 18.12.**
+    - 18:00 Eröffnungskonzert (Pavillon)
+    - 20:30 Lesung: *Stimmen des Nordens*
+  </comp>
+  <comp slot="inside-right">
+    **Samstag, 19.12.**
+    - 11:00 Architekturführung Seeufer
+    - 16:00 Jazz-Matinee im Glashaus
+    - 20:00 Abschlusskonzert
+  </comp>
+  <comp slot="back">
+    **Veranstalter**\
+    Kulturamt Seestadt · Eintritt frei für Kinder & Jugendliche bis 16 Jahre.
+  </comp>
+</bifold>

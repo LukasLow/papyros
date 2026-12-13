@@ -1,0 +1,27 @@
+---
+title: Urlaubsantrag
+lang: de
+use:
+  - std/paper/a4
+  - std/comp/key-value
+  - std/comp/checklist
+  - std/comp/signature
+---
+<style>
+:root { --accent: #0369a1; }
+h1 { color: var(--accent); }
+.box { border: 0.5pt solid var(--border); padding: 4mm; border-radius: 2mm; margin: 4mm 0; background: #f8fafc; }
+</style>
+
+<A4>
+  # Antrag auf Erholungsurlaub
+
+  <key-value items={{"Mitarbeiter/in": "Tobias Fischer (Personal-Nr. 204)", "Abteilung": "Produktentwicklung", "Urlaubsart": "Erholungsurlaub", "Zeitraum": "22.02.2027 – 05.03.2027 (10 Arbeitstage)", "Resturlaub nach Genehmigung": "20 Arbeitstage", "Vertretung": "Nina Schröder"}}/>
+
+  <comp class="box">
+    **Übergabe-Checkliste vor Urlaubsantritt**
+    <checklist items={["Vertretung über laufende Projekte informiert", "Abwesenheitsnotiz im E-Mail-Postfach eingerichtet", "Offene Pull Requests übergeben"]}/>
+  </comp>
+
+  <signature name="Unterschrift Antragsteller/in" second_name="Genehmigt (Teamleitung / HR)" place_date="Köln, den 13.12.2026" line={true}/>
+</A4>

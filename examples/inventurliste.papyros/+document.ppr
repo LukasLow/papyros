@@ -1,0 +1,38 @@
+---
+title: Lager-Inventurliste 2026
+lang: de
+use:
+  - std/paper/a4
+  - std/barcode/code128
+data: data.json
+props:
+  warehouse: string
+  items: [{ sku: string, name: string, bin: string, expected: int }]
+---
+<style>
+:root { --accent: #1d4e89; }
+.hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4mm; }
+.inv { table-columns: 24mm 1fr 20mm 18mm 22mm 22mm; column-align: left left center right center center; }
+.inv tr:nth-child(even) { background: #f8fafc; }
+.ftr { font-size: 8pt; color: var(--muted); text-align: right; }
+</style>
+
+<A4>
+  <Footer><comp class="ftr">Inventur {warehouse} · Seite {page} von {pages}</comp></Footer>
+
+  <comp class="hdr">
+    <comp>**Stichtagsinventur 2026** — {warehouse}</comp>
+    <code128 value="INV-2026-HALLE-A" width="46mm" height="11mm"/>
+  </comp>
+
+  <table class="inv">
+    <thead repeat>
+      <tr><th>SKU</th><th>Artikelbezeichnung</th><th>Fach</th><th>Soll</th><th>Ist</th><th>Diff.</th></tr>
+    </thead>
+    <tbody>
+      {#each items as p}
+      <tr><td>`{p.sku}`</td><td>{p.name}</td><td>{p.bin}</td><td>{p.expected}</td><td></td><td></td></tr>
+      {/each}
+    </tbody>
+  </table>
+</A4>

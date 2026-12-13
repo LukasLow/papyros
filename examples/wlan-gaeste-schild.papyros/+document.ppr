@@ -1,0 +1,39 @@
+---
+title: Gäste-WLAN Aufsteller
+lang: de
+use:
+  - std/paper/a5
+  - std/qr/wifi
+---
+<style>
+:root { --accent: #1d4e89; }
+.card { border: 1.5pt solid var(--accent); border-radius: 3mm; padding: 8mm; text-align: center; }
+.h1 { font-size: 20pt; font-weight: bold; color: var(--accent); margin-bottom: 2mm; }
+.qr { display: flex; justify-content: center; margin: 6mm 0; }
+.cred { background: #f8fafc; border: 0.5pt solid var(--border); border-radius: 2mm; padding: 3.5mm; font-family: monospace; font-size: 10pt; }
+</style>
+
+<A5 margin="12mm">
+  <comp class="card">
+    <comp class="h1">Willkommen im Studio!</comp>
+    Scanne den QR-Code mit deiner Kamera, um dich automatisch mit unserem Gäste-WLAN zu verbinden.
+
+    <comp class="qr">
+      <wifi
+        ssid="Papyros-Guest-5G"
+        password="PrintFast2026!"
+        size="52mm"
+        gradient={["#f59e0b", "#1d4e89"]}
+        shape="dots"
+        eye_style="rounded"
+        frame="badge"
+        label="Kamera draufhalten"
+      />
+    </comp>
+
+    <comp class="cred">
+      Netzwerk: **Papyros-Guest-5G**\
+      Passwort: **PrintFast2026!**
+    </comp>
+  </comp>
+</A5>

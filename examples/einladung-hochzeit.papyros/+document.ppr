@@ -1,0 +1,34 @@
+---
+title: Einladung zur Hochzeit
+lang: de
+use:
+  - std/paper/a5
+  - std/qr/event
+  - std/qr/link
+---
+<style>
+:root { --accent: #9f1239; }
+.box { border: 1.2pt solid var(--accent); padding: 8mm; text-align: center; border-radius: 2mm; }
+.kicker { font-size: 8.5pt; letter-spacing: 0.22em; color: var(--accent); }
+.names { font-size: 22pt; font-weight: bold; margin: 4mm 0; color: #1f2937; }
+.date { font-size: 11pt; font-weight: bold; color: var(--accent); margin: 3mm 0; }
+.qrs { display: flex; justify-content: center; gap: 10mm; margin-top: 6mm; }
+</style>
+
+<A5 margin="10mm">
+  <comp class="box">
+    <comp class="kicker">WIR HEIRATEN</comp>
+    <comp class="names">Sophie & Moritz</comp>
+    <comp class="date">Samstag, 12. Juni 2027 · 14:30 Uhr</comp>
+
+    Orangerie am Schlosspark · 14469 Potsdam\
+    Wir möchten diesen besonderen Tag gemeinsam mit euch feiern – mit Sektempfang im Garten, Abendessen und Musik bis tief in die Nacht.
+
+    Bitte gebt uns bis zum **15. April 2027** Bescheid, ob ihr dabei seid.
+
+    <comp class="qrs">
+      <event title="Hochzeit Sophie & Moritz" start="2027-06-12T14:30" end="2027-06-13T02:00" location="Orangerie Potsdam" size="24mm" color="var(--accent)" shape="dots" label="Termin speichern"/>
+      <link url="https://sophie-moritz.example/rsvp" size="24mm" color="var(--accent)" shape="dots" label="Online RSVP"/>
+    </comp>
+  </comp>
+</A5>

@@ -1,0 +1,36 @@
+---
+title: Retourenschein RMA-2026-559
+lang: de
+use:
+  - std/paper/a4
+  - std/barcode/code39
+  - std/comp/checklist
+---
+<style>
+:root { --accent: #0f766e; }
+.top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1pt solid var(--accent); padding-bottom: 3mm; margin-bottom: 5mm; }
+.tbl { table-columns: 26mm 1fr 20mm 28mm; column-align: left left center center; margin: 4mm 0; }
+</style>
+
+<A4>
+  <comp class="top">
+    <comp>**Retourenschein** · Bestellung #ORD-88412</comp>
+    <code39 value="RMA-2026-559" width="54mm" height="13mm"/>
+  </comp>
+
+  Bitte legen Sie diesen Retourenschein gut sichtbar Ihrer Rücksendung bei und markieren Sie den jeweiligen Rücksendegrund:
+
+  <table class="tbl">
+    <thead>
+      <tr><th>Artikel-Nr.</th><th>Artikel</th><th>Menge</th><th>Grund (1–5)</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>SH-441-M</td><td>Merino-Pullover Navy, Größe M</td><td>1</td><td></td></tr>
+      <tr><td>SH-802-42</td><td>Leder-Sneaker Weiß, Größe 42</td><td>1</td><td></td></tr>
+    </tbody>
+  </table>
+
+  **Rücksendegründe:** (1) Größe passt nicht · (2) Gefällt nicht · (3) Artikel beschädigt · (4) Falschlieferung · (5) Sonstiges
+
+  <checklist items={["Artikel ungetragen und möglichst in Originalverpackung", "Retourenlabel außen auf dem Paket anbringen", "Erstattung erfolgt automatisch auf das ursprüngliche Zahlungsmittel"]}/>
+</A4>

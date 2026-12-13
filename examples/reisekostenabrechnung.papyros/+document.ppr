@@ -1,0 +1,44 @@
+---
+title: Reisekostenabrechnung RK-2026-118
+lang: de
+use:
+  - std/paper/a4
+  - std/comp/key-value
+  - std/comp/signature
+data: data.json
+props:
+  employee: string
+  trip: string
+  period: string
+  expenses: [{ date: string, category: string, note: string, amount: number }]
+---
+<style>
+:root { --accent: #1d4e89; }
+h1 { color: var(--accent); margin-bottom: 2mm; }
+.rk-table { table-columns: 24mm 32mm 1fr 28mm; column-align: left left left right; margin: 5mm 0; }
+.rk-table tr:nth-child(even) { background: #f8fafc; }
+.total-box { text-align: right; font-size: 11pt; font-weight: bold; margin-top: 3mm; }
+</style>
+
+{@let summe = sum([e.amount for e in expenses])}
+
+<A4>
+  # Reisekostenabrechnung
+
+  <key-value items={{"Mitarbeiter": employee, "Dienstreise / Anlass": trip, "Zeitraum": period, "Kostenstelle": "KST-4200 (Engineering)"}}/>
+
+  <table class="rk-table">
+    <thead repeat>
+      <tr><th>Datum</th><th>Kategorie</th><th>Beleg / Beschreibung</th><th>Betrag</th></tr>
+    </thead>
+    <tbody>
+      {#each expenses as e}
+      <tr><td>{e.date}</td><td>{e.category}</td><td>{e.note}</td><td>{e.amount | eur}</td></tr>
+      {/each}
+    </tbody>
+  </table>
+
+  <comp class="total-box">Erstattungsbetrag gesamt: {summe | eur}</comp>
+
+  <signature name="Unterschrift Reisende/r" second_name="Geprüft & freigegeben (Vorgesetzte/r)" place_date="München, den 13.12.2026" line={true}/>
+</A4>

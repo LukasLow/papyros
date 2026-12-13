@@ -1,0 +1,34 @@
+---
+title: Sitzungsprotokoll Sprint-Review
+lang: de
+use:
+  - std/paper/a4
+  - std/comp/key-value
+---
+<style>
+:root { --accent: #0f766e; }
+.act { table-columns: 1fr 32mm 24mm 22mm; column-align: left left center center; margin-top: 3mm; }
+.act tr:nth-child(even) { background: #f8fafc; }
+</style>
+
+<A4>
+  # Sitzungsprotokoll · Architektur- & Release-Sync
+
+  <key-value items={{"Datum & Ort": "13.12.2026 · 10:00–11:00 Uhr · Raum Elbe / Remote", "Teilnehmende": "Lukas, Sara, Jonas, Dr. Maya Lin", "Protokollführung": "Sara Klein", "Thema": "Release-Readiness Papyros v0.0.1"}}/>
+
+  ## 1. Beschlüsse
+  - Alle neuen Code-Generatoren (QR, 1D-Barcodes, 2D-Matrixcodes) bleiben ohne externe Cargo-Abhängigkeiten.
+  - ZUGFeRD-Rechnungen aktivieren PDF/A-3b automatisch, sofern kein anderer PDF/A-Standard vorgegeben wurde.
+  - Vor dem Publishing wird ein vollständiges Review-Audit durchgeführt.
+
+  ## 2. Aufgaben & Maßnahmen
+
+  <table class="act">
+    <thead><tr><th>Aufgabe</th><th>Verantwortlich</th><th>Frist</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>50+ Praxisbeispiele erstellen & im CI prüfen</td><td>Lukas</td><td>14.12.2026</td><td>Erledigt</td></tr>
+      <tr><td>`papyros skill` Subcommand & SKILL.md aktualisieren</td><td>Jonas</td><td>14.12.2026</td><td>Erledigt</td></tr>
+      <tr><td>Publishing-Credentials (crates.io, npm, GitHub) einrichten</td><td>Lukas</td><td>18.12.2026</td><td>Offen</td></tr>
+    </tbody>
+  </table>
+</A4>

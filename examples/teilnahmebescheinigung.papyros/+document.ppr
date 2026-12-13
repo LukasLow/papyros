@@ -1,0 +1,33 @@
+---
+title: Teilnahmezertifikat
+lang: de
+use:
+  - std/paper/a4
+  - std/comp/signature
+  - std/qr/link
+---
+<style>
+:root { --accent: #b45309; }
+.frame { border: 2pt solid var(--accent); padding: 10mm; border-radius: 2mm; text-align: center; }
+.kicker { font-size: 9pt; letter-spacing: 0.25em; color: var(--accent); font-weight: bold; }
+.big { font-size: 24pt; font-weight: bold; margin: 3mm 0; }
+.who { font-size: 18pt; font-weight: bold; color: #0f172a; margin: 4mm 0; }
+.foot { display: grid; grid-template-columns: 1fr 28mm; gap: 6mm; align-items: end; text-align: left; margin-top: 8mm; }
+</style>
+
+<A4 landscape={true} margin="14mm">
+  <comp class="frame">
+    <comp class="kicker">AKADEMIE FÜR DIGITALE DOKUMENTE</comp>
+    <comp class="big">ZERTIFIKAT</comp>
+    Hiermit wird bestätigt, dass
+
+    <comp class="who">Laura Bergmann</comp>
+
+    am 12. und 13. Dezember 2026 erfolgreich am Intensiv-Workshop **„Barrierefreie PDF/UA-1- und ZUGFeRD-3.0-Workflows“** (16 Unterrichtseinheiten) teilgenommen hat.
+
+    <comp class="foot">
+      <signature name="Dr. Martin König (Seminarleitung)" place_date="Frankfurt am Main, den 13.12.2026" line={true}/>
+      <link url="https://akademie.example/cert/CERT-2026-9041" size="24mm" color="var(--accent)" label="Verifizieren"/>
+    </comp>
+  </comp>
+</A4>

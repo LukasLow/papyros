@@ -1,0 +1,26 @@
+---
+title: Geschenkgutschein
+lang: de
+use:
+  - std/paper/dl
+  - std/qr/link
+  - std/barcode/code128
+---
+<style>
+:root { --accent: #0f766e; }
+.card { border: 1.5pt solid var(--accent); border-radius: 2.5mm; padding: 6mm; display: grid; grid-template-columns: 1fr 32mm; gap: 5mm; align-items: center; }
+.val { font-size: 22pt; font-weight: bold; color: var(--accent); margin: 1mm 0; }
+</style>
+
+<DL landscape={true} margin="7mm">
+  <comp class="card">
+    <comp>
+      **GESCHENKGUTSCHEIN** · Buchhandlung Seitenblick
+      <comp class="val">50,00 €</comp>
+      Für **Marie** – viel Freude beim Stöbern und Lesen!\
+      Einlösbar im Laden & online (3 Jahre gültig).
+      <code128 value="GUT-2026-88412" width="68mm" height="10mm"/>
+    </comp>
+    <link url="https://seitenblick.example/voucher/GUT-2026-88412" size="28mm" color="var(--accent)" shape="classy" label="Online einlösen"/>
+  </comp>
+</DL>

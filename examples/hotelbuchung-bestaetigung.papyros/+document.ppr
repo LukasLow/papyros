@@ -1,0 +1,28 @@
+---
+title: Buchungsbestätigung Hotel Bergblick
+lang: de
+use:
+  - std/paper/a4
+  - std/comp/key-value
+  - std/qr/geo
+  - std/qr/wifi
+  - std/qr/event
+---
+<style>
+:root { --accent: #0f766e; }
+.qr3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6mm; margin-top: 6mm; }
+</style>
+
+<A4>
+  # Buchungsbestätigung · Boutique Hotel Bergblick
+
+  Vielen Dank für Ihre Reservierung! Wir freuen uns darauf, Sie im Allgäu willkommen zu heißen.
+
+  <key-value items={{"Buchungsnummer": "HB-2026-7731", "Gast": "Dr. Clara & Jan Neumann", "Anreise": "22.12.2026 ab 15:00 Uhr", "Abreise": "26.12.2026 bis 11:00 Uhr (4 Nächte)", "Zimmer": "Junior Suite Südbalkon inkl. Frühstück & Spa", "Gesamtpreis": "1.160,00 € (inkl. MwSt., zzgl. Kurtaxe)"}}/>
+
+  <comp class="qr3">
+    <geo lat={47.4095} lon={10.2793} size="26mm" color="var(--accent)" frame="card" label="Anfahrt / Navi"/>
+    <wifi ssid="Bergblick-Guests" password="alpen2026" size="26mm" color="var(--accent)" frame="card" label="Hotel-WLAN"/>
+    <event title="Aufenthalt Hotel Bergblick" start="2026-12-22T15:00" end="2026-12-26T11:00" location="Oberstdorf" size="26mm" color="var(--accent)" frame="card" label="In Kalender"/>
+  </comp>
+</A4>

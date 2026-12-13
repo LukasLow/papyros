@@ -1,0 +1,44 @@
+---
+title: Zahlungserinnerung
+lang: de
+use:
+  - std/norm/din5008-b
+  - std/comp/bank-details
+---
+<style>
+:root { --accent: #b91c1c; }
+.summe { background: #fef2f2; border: 0.6pt solid #fca5a5; padding: 3mm 4mm; border-radius: 2mm; margin: 4mm 0; }
+</style>
+
+<din5008-b
+  sender="MediaService GmbH · Domplatz 4 · 50667 Köln"
+  recipient="EventAgentur Süd GmbH\nRingstraße 88\n60313 Frankfurt am Main"
+  date="13.12.2026"
+  subject="1. Mahnung – Offene Rechnung RE-2026-0774"
+  info={{"Rechnungsnummer": "RE-2026-0774", "Rechnungsdatum": "02.11.2026", "Fällig seit": "16.11.2026", "Kundennummer": "KD-3310"}}
+  greeting="Sehr geehrte Damen und Herren,"
+>
+  bei der Prüfung unserer Buchhaltung mussten wir feststellen, dass unsere Rechnung **RE-2026-0774** bislang noch nicht beglichen wurde.
+
+  <comp class="summe">
+    | Posten | Betrag |
+    |---|---|
+    | Offener Rechnungsbetrag (RE-2026-0774) | 1.190,00 € |
+    | Mahngebühr (1. Mahnstufe) | 5,00 € |
+    | **Gesamtbetrag zahlbar bis 20.12.2026** | **1.195,00 €** |
+  </comp>
+
+  Bitte überweisen Sie den offenen Betrag innerhalb von 7 Tagen (gerne bequem per GiroCode). Sollte sich Ihre Zahlung mit diesem Schreiben gekreuzt haben, betrachten Sie diese Erinnerung bitte als gegenstandslos.
+
+  <bank-details
+    holder="MediaService GmbH"
+    bank="Sparkasse KölnBonn"
+    iban="DE89 3704 0044 0532 0130 00"
+    bic="COBADEFFXXX"
+    reference="Mahnung RE-2026-0774"
+    due_days={7}
+    amount={1195.00}
+    girocode={true}
+    lang="de"
+  />
+</din5008-b>

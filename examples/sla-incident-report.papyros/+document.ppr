@@ -1,0 +1,38 @@
+---
+title: Incident Post-Mortem INC-2026-041
+lang: en
+use:
+  - std/paper/a4
+  - std/comp/key-value
+  - std/comp/callout
+---
+<style>
+:root { --accent: #b91c1c; }
+.tl { table-columns: 24mm 1fr; margin: 3mm 0; }
+.tl tr:nth-child(even) { background: #f8fafc; }
+</style>
+
+<A4>
+  # Incident Post-Mortem: INC-2026-041
+
+  <key-value items={{"Severity": "SEV-2 (Elevated API Latency)", "Duration": "2026-12-10 14:12–14:39 UTC (27 minutes)", "Impact": "p99 PDF render latency spiked from 45 ms to 1.8 s on EU-Central cluster", "Incident Commander": "Elena Kovacs"}}/>
+
+  ## Root Cause
+  A batch tenant submitted 12,000 uncached fonts per minute without reusing `Prepared` handles, saturating worker threads before the new rate limiter engaged.
+
+  ## Timeline
+  <table class="tl">
+    <thead><tr><th>UTC</th><th>Event</th></tr></thead>
+    <tbody>
+      <tr><td>14:12</td><td>Automated alert triggered: EU-Central p99 > 500 ms.</td></tr>
+      <tr><td>14:18</td><td>Identified font-book rebuild spike on tenant pool B.</td></tr>
+      <tr><td>14:26</td><td>Enabled `Prepared` LRU cache & per-tenant concurrency cap.</td></tr>
+      <tr><td>14:39</td><td>Latency returned to baseline (38 ms p99); incident resolved.</td></tr>
+    </tbody>
+  </table>
+
+  <callout title="Follow-Up Action Items">
+    1. Enforce `Options::safe()` default page & loop limits on all multi-tenant endpoints.\
+    2. Add Prometheus alert for font-cache miss ratio > 5 %.
+  </callout>
+</A4>

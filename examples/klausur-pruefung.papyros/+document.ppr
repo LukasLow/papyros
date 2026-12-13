@@ -1,0 +1,42 @@
+---
+title: Klausur – Einführung in die Mechanik
+lang: de
+use:
+  - std/paper/a4
+  - std/comp/callout
+---
+<style>
+:root { --accent: #1d4e89; }
+.meta { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; border: 0.6pt solid var(--border); padding: 3.5mm; border-radius: 2mm; margin-bottom: 5mm; }
+.pts { table-columns: 1fr 22mm 22mm 22mm 24mm; column-align: left center center center center; margin-top: 6mm; }
+</style>
+
+<A4>
+  # Klausur: Grundlagen der Technischen Mechanik
+
+  <comp class="meta">
+    <comp>**Name, Vorname:** ________________________</comp>
+    <comp>**Matrikelnummer:** _______________________</comp>
+    <comp>**Bearbeitungszeit:** 90 Minuten</comp>
+    <comp>**Hilfsmittel:** Nicht-programmierbarer Taschenrechner</comp>
+  </comp>
+
+  <callout title="Bearbeitungshinweis">
+    Dokumentieren Sie alle Zwischenschritte nachvollziehbar inklusive physikalischer Einheiten.
+  </callout>
+
+  ## Aufgabe 1: Freier Fall & Energieerhaltung (15 Punkte)
+  Eine Kugel der Masse $m = 2,5 "kg"$ fällt reibungsfrei aus der Höhe $h = 18 "m"$ mit $g = 9,81 "m/s"^2$. Berechnen Sie die Aufprallgeschwindigkeit über $E_"pot" = E_"kin"$:
+  $$v = sqrt(2 g h)$$
+
+  ## Aufgabe 2: Harmonischer Oszillator (20 Punkte)
+  Ein Federpendel besitzt die Federkonstante $k = 120 "N/m"$ und die Masse $m = 0,6 "kg"$. Bestimmen Sie die Eigenkreisfrequenz $omega = sqrt(k / m)$ sowie die Periodendauer $T = 2 pi / omega$.
+
+  ## Aufgabe 3: Balkenbiegung (15 Punkte)
+  Skizzieren Sie Querkraft- und Biegemomentverlauf eines beidseitig gelagerten Trägers der Länge $L = 4 "m"$ unter mittiger Einzellast $F = 8 "kN"$.
+
+  <table class="pts">
+    <thead><tr><th>Bewertung</th><th>A1 (15)</th><th>A2 (20)</th><th>A3 (15)</th><th>Gesamt (50)</th></tr></thead>
+    <tbody><tr><td>**Erreichte Punkte**</td><td></td><td></td><td></td><td></td></tr></tbody>
+  </table>
+</A4>

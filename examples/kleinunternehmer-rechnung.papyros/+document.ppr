@@ -1,0 +1,17 @@
+---
+title: Rechnung KU-2026-019
+date: 2026-12-13
+lang: de
+use: std/norm/din5008-invoice
+---
+<din5008-invoice
+  number="KU-2026-019"
+  date="2026-12-13"
+  due_days={10}
+  small_business={true}
+  girocode={true}
+  zugferd="en16931"
+  sender={{"name": "Clara Weber Fotografie", "street": "Lindenallee 8", "city": "04109 Leipzig", "email": "clara@weber-foto.example", "iban": "DE89 3704 0044 0532 0130 00", "bic": "COBADEFFXXX", "tax_id": "231/285/01420"}}
+  customer={{"name": "Kaffeehaus Rösterei OHG", "street": "Grimmaische Str. 21", "city": "04109 Leipzig"}}
+  items={[{"text": "Produktfotografie Kaffeesorten (Halbtag)", "qty": 1, "unit": "Pauschal", "price": 480.00}, {"text": "Bildretusche & Druckaufbereitung", "qty": 15, "unit": "Stk.", "price": 18.00}]}
+/>

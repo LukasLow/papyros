@@ -120,3 +120,23 @@ fn cli_max_pages_enforces_limit() {
 
     let _ = std::fs::remove_dir_all(&w);
 }
+
+#[test]
+fn skill_subcommand_prints_and_installs_skill_md() {
+    let out = Command::new(BIN).args(["skill"]).output().unwrap();
+    assert!(out.status.success(), "papyros skill failed: {}", String::from_utf8_lossy(&out.stderr));
+    let txt = String::from_utf8_lossy(&out.stdout);
+    assert!(txt.contains("name: papyros"), "{txt}");
+    assert!(txt.contains("std/qr/") && txt.contains("girocode"), "{txt}");
+    assert!(txt.contains("zugferd"), "{txt}");
+
+    let dir = std::env::temp_dir().join(format!("papyros-skill-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out2 = Command::new(BIN).args(["skill", "--install", dir.to_str().unwrap()]).output().unwrap();
+    assert!(out2.status.success(), "papyros skill --install failed: {}", String::from_utf8_lossy(&out2.stderr));
+    let installed = dir.join("papyros").join("SKILL.md");
+    assert!(installed.is_file(), "SKILL.md should be installed at {}", installed.display());
+    let content = std::fs::read_to_string(&installed).unwrap();
+    assert!(content.contains("name: papyros"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

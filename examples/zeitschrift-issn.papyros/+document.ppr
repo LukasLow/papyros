@@ -1,0 +1,37 @@
+---
+title: Fachzeitschrift Print & Code – Ausgabe 04/2026
+lang: de
+use:
+  - std/paper/a4
+  - std/barcode/issn
+---
+<style>
+:root { --accent: #be123c; }
+.mast { border-bottom: 2.5pt solid var(--accent); padding-bottom: 3mm; margin-bottom: 6mm; display: flex; justify-content: space-between; align-items: end; }
+.mag { font-size: 26pt; font-weight: bold; color: var(--accent); letter-spacing: 0.06em; }
+.cols { columns: 2; column-gap: 8mm; }
+.foot { display: flex; justify-content: space-between; align-items: end; margin-top: 8mm; border-top: 0.6pt solid var(--border); padding-top: 4mm; }
+</style>
+
+<A4>
+  <comp class="mast">
+    <comp class="mag">PRINT & CODE</comp>
+    <comp>Ausgabe 04/2026 · Dezember · 9,80 €</comp>
+  </comp>
+
+  <comp class="cols">
+    ## Titelthema: E-Rechnungspflicht 2027
+    Ab 2027 wird die strukturierte elektronische Rechnung im deutschen B2B-Verkehr für weitere Unternehmensgruppen verpflichtend. Wir vergleichen ZUGFeRD 2.3 (Factur-X) und XRechnung 3.0 im Praxistest.
+
+    ## Workshop: Barrierefreiheit nach PDF/UA-1
+    Warum Tagged PDF, Alternativtexte für Vektorgrafiken und klare Überschriften-Hierarchien nicht nur gesetzliche Pflicht, sondern auch bessere Dokumentenqualität bedeuten.
+
+    ## Benchmark: Native Rust-Engines vs. Browser
+    Speicherverbrauch, Latenz und Determinismus im Serienbrief-Betrieb mit 10.000 Belegen.
+  </comp>
+
+  <comp class="foot">
+    <comp>**Herausgeber:** Fachverlag Satz & Technik GmbH · München</comp>
+    <issn value="0378-5955" width="44mm" height="16mm"/>
+  </comp>
+</A4>

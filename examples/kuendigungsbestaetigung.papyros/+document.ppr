@@ -1,0 +1,21 @@
+---
+title: Account Closure Confirmation
+lang: en
+use: std/norm/us-letter
+---
+<us-letter
+  sender="Harbor Financial Services · 200 Congress Ave · Austin, TX 78701"
+  recipient="Jordan Patel\n910 Barton Springs Rd\nAustin, TX 78704"
+  date="December 13, 2026"
+  subject="Confirmation of Service Cancellation (Account #HF-88412)"
+  name="Elena Brooks"
+  role="Customer Operations Lead"
+>
+  Dear Mr. Patel,
+
+  This letter confirms that your subscription under account **#HF-88412** has been cancelled effective **December 31, 2026**, in accordance with your request received on December 11, 2026.
+
+  No further recurring charges will be billed after the effective date. Your final statement and data export archive will remain accessible in your portal for 90 days.
+
+  Thank you for having been a customer of Harbor Financial Services.
+</us-letter>

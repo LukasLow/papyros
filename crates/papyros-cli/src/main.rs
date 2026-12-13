@@ -14,7 +14,7 @@
 //! ```
 
 use papyros_cli::watch;
-use papyros_cli::{build_project_with_options, check_all_with_options, format_path, load_data, open, pack, print_diags, print_std, strict_fail, templates, unpack};
+use papyros_cli::{build_project_with_options, check_all_with_options, format_path, install_skill, load_data, open, pack, print_diags, print_skill, print_std, strict_fail, templates, unpack};
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -117,7 +117,17 @@ fn main() -> ExitCode {
                 .arg(Arg::flag("check").long("check").help("Check formatting without writing files (non-zero exit if changes needed)")),
         )
         .subcommand(Command::new("lsp").about("Start the Language Server Protocol (LSP) server over stdio"))
-        .subcommand(Command::new("std").about("List standard library components"));
+        .subcommand(Command::new("std").about("List standard library components"))
+        .subcommand(
+            Command::new("skill")
+                .about("Print or install the embedded Papyros AI agent skill (SKILL.md)")
+                .arg(
+                    Arg::option("install")
+                        .long("install")
+                        .value_name("DIR")
+                        .help("Install SKILL.md into <DIR>/papyros/SKILL.md (e.g. .agents/skills)"),
+                ),
+        );
 
     let matches = cmd.parse();
     let Some((name, m)) = matches.subcommand() else { return ExitCode::FAILURE };
@@ -134,6 +144,16 @@ fn main() -> ExitCode {
         "std" => {
             print_std();
             Ok(())
+        }
+        "skill" => {
+            if let Some(dir) = m.get_str("install") {
+                install_skill(Path::new(dir)).map(|path| {
+                    println!("\x1b[1;32m✓\x1b[0m installed skill to {}", path.display());
+                })
+            } else {
+                print_skill();
+                Ok(())
+            }
         }
         _ => Err(vec![Diagnostic::error(format!("unknown command `{name}`"))]),
     };

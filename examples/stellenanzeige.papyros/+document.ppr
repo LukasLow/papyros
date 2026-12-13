@@ -1,0 +1,49 @@
+---
+title: Stellenanzeige – Rust Developer
+lang: de
+use:
+  - std/paper/a4
+  - std/qr/link
+---
+<style>
+:root { --accent: #4f46e5; }
+.hero { background: #eef2ff; border-left: 3pt solid var(--accent); padding: 6mm; border-radius: 2mm; margin-bottom: 6mm; }
+.tag { font-size: 8.5pt; font-weight: bold; color: var(--accent); letter-spacing: 0.1em; }
+.h1 { font-size: 20pt; font-weight: bold; margin: 1mm 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; margin: 4mm 0; }
+.card { background: #f8fafc; border: 0.5pt solid var(--border); border-radius: 2mm; padding: 4mm; }
+.cta { display: grid; grid-template-columns: 1fr 32mm; gap: 5mm; align-items: center; margin-top: 6mm; border-top: 1pt solid var(--border); padding-top: 4mm; }
+</style>
+
+<A4>
+  <comp class="hero">
+    <comp class="tag">WIR SUCHEN VERSTÄRKUNG · VOLLZEIT / REMOTE (DACH)</comp>
+    <comp class="h1">Senior Rust Engineer (m/w/d)</comp>
+    Dokumenten-Infrastruktur, Compiler & WebAssembly · Standort München oder 100 % Remote
+  </comp>
+
+  <comp class="grid2">
+    <comp class="card">
+      **Deine Aufgaben**
+      - Weiterentwicklung unserer Pure-Rust-Layout- & PDF-Engine
+      - Design typsicherer APIs für Rust, CLI und WebAssembly
+      - Enge Zusammenarbeit mit Open-Source-Community & Kunden
+    </comp>
+    <comp class="card">
+      **Dein Profil**
+      - Fundierte Erfahrung in idiomatischem Rust
+      - Freude an sauberer Architektur, Tests & Performance
+      - Gute Deutsch- oder Englischkenntnisse
+    </comp>
+  </comp>
+
+  **Was wir bieten:** 32 Tage Urlaub · 4.000 € Weiterbildungsbudget · Freie Hardware-Wahl · Transparentes Gehaltsband (75.000 – 95.000 €) · Bahncard 50.
+
+  <comp class="cta">
+    <comp>
+      **Klingt spannend?**\
+      Schick uns einfach dein GitHub-Profil oder deinen Lebenslauf – ganz ohne langes Anschreiben – an **jobs@papyros.example** oder scanne den QR-Code!
+    </comp>
+    <link url="https://careers.papyros.example/rust-engineer" size="28mm" gradient={["#4f46e5", "#0ea5e9"]} shape="rounded" label="Jetzt bewerben"/>
+  </comp>
+</A4>

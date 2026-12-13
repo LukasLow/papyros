@@ -1,0 +1,21 @@
+---
+title: Geschäftsbrief DIN 5008 Form B
+lang: de
+use:
+  - std/norm/din5008-b
+  - std/comp/checklist
+---
+<din5008-b
+  sender="Stadtwerke Flussblick GmbH · Energieweg 1 · 90402 Nürnberg"
+  recipient="Frau Sabine Hartmann\nKastanienweg 17\n90489 Nürnberg"
+  date="13.12.2026"
+  subject="Zählerwechsel & Umstellung auf Ökostrom-Tarif"
+  info={{"Vertragskonto": "VK-5540921", "Zählernummer": "1EMH009841234", "Service-Telefon": "0911 800-1200"}}
+  greeting="Sehr geehrte Frau Hartmann,"
+>
+  vielen Dank für Ihren Wechsel in unseren Tarif **NaturStrom Fix 24**. Der Austausch auf ein modernes Messsystem findet am **18.01.2027 zwischen 09:00 und 11:00 Uhr** statt.
+
+  <checklist items={["Zugang zum Zählerschrank im Keller freihalten", "Zählerstand vor dem Termin optional notieren", "Bei Terminwunsch Rückruf unter 0911 800-1200"]}/>
+
+  **Anlagen:** Preisblatt NaturStrom Fix 24, Datenschutzhinweise gemäß Art. 13 DSGVO.
+</din5008-b>

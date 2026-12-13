@@ -1,0 +1,27 @@
+{
+  "number": "RE-2026-1042",
+  "date": "2026-12-13",
+  "buyer_reference": "991-12345-67",
+  "sender": {
+    "name": "Atelier Nord GmbH",
+    "street": "Speicherstraße 12",
+    "city": "20457 Hamburg",
+    "email": "buchhaltung@atelier-nord.example",
+    "phone": "+49 40 1234567",
+    "iban": "DE89 3704 0044 0532 0130 00",
+    "bic": "COBADEFFXXX",
+    "bank": "Commerzbank Hamburg",
+    "tax_id": "DE298765432"
+  },
+  "customer": {
+    "name": "Senatsverwaltung für Digitales",
+    "street": "Klosterstraße 47",
+    "city": "10179 Berlin",
+    "email": "erechnung@senat.example",
+    "number": "KD-00419"
+  },
+  "items": [
+    { "text": "Barrierefreies Formular-Design (PDF/UA-1)", "qty": 12, "unit": "Std.", "price": 135.00 },
+    { "text": "ZUGFeRD-Schnittstelle & Testabnahme", "qty": 1, "unit": "Pauschal", "price": 980.00 }
+  ]
+}

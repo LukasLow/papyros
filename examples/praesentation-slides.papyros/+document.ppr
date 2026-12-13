@@ -1,0 +1,51 @@
+---
+title: Papyros Architektur-Pitch
+lang: de
+use:
+  - std/paper/slides
+  - std/comp/page-break
+  - std/qr/link
+---
+<style>
+:root { --accent: #1d4e89; }
+.big { font-size: 32pt; font-weight: bold; color: var(--accent); margin-bottom: 4mm; }
+.sub { font-size: 14pt; color: var(--muted); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 6mm; }
+.card { background: #f8fafc; border: 0.6pt solid var(--border); border-radius: 3mm; padding: 6mm; }
+.end { display: grid; grid-template-columns: 1fr 44mm; gap: 10mm; align-items: center; }
+</style>
+
+<Slides>
+  <comp class="big">Papyros</comp>
+  <comp class="sub">Dokumente bauen wie Svelte-Komponenten: Markdown + CSS → PDF/A & SVG.</comp>
+
+  <page-break/>
+
+  # Warum Papyros?
+
+  <comp class="cols">
+    <comp class="card">
+      **Entwicklerfreundlich**
+      - Vertraute Markdown- & CSS-Syntax
+      - Typsichere Props & JSON-Schema
+      - Live-Preview (`papyros watch`) & LSP
+    </comp>
+    <comp class="card">
+      **Produktionsreif**
+      - Pure Rust & WebAssembly (kein Browser)
+      - Safe Mode für Multi-Tenant-Server
+      - PDF/A-3b, PDF/UA-1, ZUGFeRD & alle Codes
+    </comp>
+  </comp>
+
+  <page-break/>
+
+  <comp class="end">
+    <comp>
+      <comp class="big">Los geht’s!</comp>
+      `papyros new invoice meine-rechnung.papyros`\
+      `papyros build meine-rechnung.papyros`
+    </comp>
+    <link url="https://papyros.dev" size="38mm" gradient={["#f59e0b", "#1d4e89"]} shape="dots" eye_style="rounded" frame="badge" label="papyros.dev"/>
+  </comp>
+</Slides>

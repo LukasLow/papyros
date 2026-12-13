@@ -653,6 +653,25 @@ pub fn format_path(path: &Path, check: bool) -> Result<(usize, usize), Vec<Diagn
     Ok((files.len(), changed))
 }
 
+/// Embedded AI agent skill (`skills/papyros/SKILL.md`).
+pub const SKILL_MD: &str = include_str!("../../../skills/papyros/SKILL.md");
+
+/// Print the embedded Papyros `SKILL.md` to stdout.
+pub fn print_skill() {
+    print!("{SKILL_MD}");
+}
+
+/// Install the embedded `SKILL.md` into `<target_dir>/papyros/SKILL.md`.
+pub fn install_skill(target_dir: &Path) -> Result<PathBuf, Vec<Diagnostic>> {
+    let dest_dir = target_dir.join("papyros");
+    std::fs::create_dir_all(&dest_dir)
+        .map_err(|e| vec![Diagnostic::error(format!("{}: {e}", dest_dir.display()))])?;
+    let dest = dest_dir.join("SKILL.md");
+    std::fs::write(&dest, SKILL_MD)
+        .map_err(|e| vec![Diagnostic::error(format!("{}: {e}", dest.display()))])?;
+    Ok(dest)
+}
+
 /// List standard library components and their props.
 pub fn print_std() {
     println!("Standard library – import via `use:` just like local files (case-insensitive)\n");
@@ -667,6 +686,9 @@ pub fn print_std() {
                 "paper" => "std/paper/   – Paper sizes, multi-up sheets & folded brochures",
                 "norm" => "std/norm/    – Standards & document layouts",
                 "comp" => "std/comp/    – Reusable components",
+                "qr" => "std/qr/      – Styled QR codes & structured payloads (GiroCode, Wi-Fi, vCard, …)",
+                "barcode" => "std/barcode/ – 1D barcodes (EAN-13, EAN-8, Code 128, Code 39, ITF, ISBN, ISSN)",
+                "matrix" => "std/matrix/  – 2D matrix codes (DataMatrix, GS1-DataMatrix, Aztec, PDF417)",
                 other => other,
             };
             println!("\n{label}");

@@ -1,0 +1,71 @@
+---
+title: Lebenslauf – Dr. Maya Lin
+lang: de
+use:
+  - std/paper/a4
+  - std/qr/vcard
+---
+<style>
+:root { --accent: #0f766e; }
+.cv { display: grid; grid-template-columns: 58mm 1fr; gap: 8mm; }
+.side { background: #f0fdfa; padding: 5mm; border-radius: 2mm; }
+.name { font-size: 16pt; font-weight: bold; color: var(--accent); margin: 0; }
+.role { font-size: 9.5pt; color: var(--muted); margin-bottom: 4mm; }
+h2 { font-size: 10pt; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); border-bottom: 0.6pt solid var(--accent); padding-bottom: 1mm; margin-top: 4mm; }
+.item { margin-bottom: 3mm; }
+.meta { font-size: 8.5pt; color: var(--muted); }
+</style>
+
+<A4 margin="14mm">
+  <comp class="cv">
+    <comp class="side">
+      <comp class="name">Dr. Maya Lin</comp>
+      <comp class="role">Staff Systems Architect</comp>
+
+      ## Kontakt
+      Berlin, Deutschland\
+      maya.lin@example.dev\
+      +49 170 4412890
+
+      ## Schwerpunkte
+      - Rust & WebAssembly
+      - Compiler & Typst/PDF
+      - Verteilte Systeme
+      - Sicherheitsarchitektur
+
+      ## Sprachen
+      Deutsch (Muttersprache)\
+      Englisch (Verhandlungssicher)
+
+      <vcard name="Dr. Maya Lin" title="Staff Systems Architect" email="maya.lin@example.dev" phone="+49 170 4412890" size="26mm" color="var(--accent)" shape="rounded" label="Kontakt speichern"/>
+    </comp>
+    <comp>
+      ## Berufserfahrung
+
+      <comp class="item">
+        **Principal Engineer · CloudPrint Systems GmbH**\
+        <comp class="meta">2023 – heute · Berlin</comp>\
+        Architektur einer High-Throughput-PDF-Engine in Rust (50 Mio. Dokumente/Monat, PDF/A-3b & ZUGFeRD-Compliance).
+      </comp>
+
+      <comp class="item">
+        **Senior Software Engineer · DataForge AG**\
+        <comp class="meta">2019 – 2023 · München</comp>\
+        Entwicklung fehlertoleranter Streaming-Pipelines und deterministischer Reporting-Services.
+      </comp>
+
+      ## Ausbildung
+
+      <comp class="item">
+        **Dr. rer. nat. Informatik · TU München**\
+        <comp class="meta">2015 – 2019</comp>\
+        Dissertation: *Deterministische Layout-Engines für hochverfügbare Dokumentensysteme*.
+      </comp>
+
+      <comp class="item">
+        **M.Sc. Informatik · RWTH Aachen**\
+        <comp class="meta">2013 – 2015 · Abschlussnote 1,1</comp>
+      </comp>
+    </comp>
+  </comp>
+</A4>

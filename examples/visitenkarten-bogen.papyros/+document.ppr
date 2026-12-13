@@ -1,0 +1,25 @@
+---
+title: Visitenkarten-Druckbogen
+lang: de
+use:
+  - std/paper/cards-sheet
+  - std/qr/vcard
+---
+<style>
+:root { --accent: #1d4e89; }
+.card { display: grid; grid-template-columns: 1fr 22mm; gap: 3mm; align-items: center; padding: 4mm; }
+.name { font-size: 10.5pt; font-weight: bold; color: var(--accent); }
+.role { font-size: 7.5pt; color: var(--muted); margin-bottom: 2.5mm; }
+.info { font-size: 7.5pt; line-height: 1.4; }
+</style>
+
+<cards-sheet>
+  <comp class="card">
+    <comp>
+      <comp class="name">Elena Vogel</comp>
+      <comp class="role">Geschäftsführung · Papyros Studio</comp>
+      <comp class="info">elena@papyros.example\n+49 30 5550140\npapyros.dev</comp>
+    </comp>
+    <vcard name="Elena Vogel" org="Papyros Studio" email="elena@papyros.example" phone="+49 30 5550140" size="20mm" color="var(--accent)" shape="rounded"/>
+  </comp>
+</cards-sheet>

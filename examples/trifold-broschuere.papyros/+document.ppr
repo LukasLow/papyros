@@ -1,0 +1,47 @@
+---
+title: Produktbroschüre (Wickelfalz)
+lang: de
+use:
+  - std/paper/trifold-wrap
+  - std/qr/link
+---
+<style>
+:root { --accent: #0f766e; }
+.h1 { font-size: 15pt; font-weight: bold; color: var(--accent); margin-bottom: 2mm; }
+</style>
+
+<trifold-wrap>
+  <comp slot="cover">
+    <comp class="h1">Papyros Print Engine</comp>
+    Moderne Geschäftsdokumente aus Markdown, Komponenten und CSS – blitzschnell als PDF/A & SVG.
+  </comp>
+
+  <comp slot="back">
+    **Kontakt & Demo**\
+    Papyros Studio GmbH · Berlin\
+    hallo@papyros.example
+    <link url="https://papyros.dev" size="24mm" color="var(--accent)" label="Live-Demo"/>
+  </comp>
+
+  <comp slot="flap">
+    **Auf einen Blick**
+    - Zero LaTeX, Zero Headless Browser
+    - Rust, CLI & WebAssembly
+    - ZUGFeRD 2.3 & XRechnung 3.0
+  </comp>
+
+  <comp slot="inside-left">
+    **1. Daten rein, PDF raus**\
+    JSON oder JSONL anbinden und tausende Rechnungen, Briefe oder Bescheide pro Minute rendern.
+  </comp>
+
+  <comp slot="inside-center">
+    **2. Normgerecht ab Werk**\
+    DIN 5008 Form A/B, US Letter, Falzmarken, Schnittmarken, PDF/A-3b und PDF/UA-1.
+  </comp>
+
+  <comp slot="inside-right">
+    **3. Alle Codes nativ**\
+    Stilvolle QR-Codes (GiroCode, vCard, WLAN), 1D-Barcodes (EAN, Code 128) und DataMatrix/Aztec/PDF417.
+  </comp>
+</trifold-wrap>

@@ -1,0 +1,41 @@
+---
+title: Konferenz-Badge
+lang: en
+use:
+  - std/paper/a6
+  - std/qr/vcard
+---
+<style>
+:root { --accent: #7c3aed; }
+.top { background: var(--accent); color: #ffffff; text-align: center; padding: 4mm; border-radius: 2mm; margin-bottom: 6mm; }
+.conf { font-size: 11pt; font-weight: bold; letter-spacing: 0.14em; }
+.role { font-size: 8pt; letter-spacing: 0.2em; margin-top: 1mm; }
+.name { text-align: center; font-size: 18pt; font-weight: bold; margin: 2mm 0; }
+.org { text-align: center; font-size: 10pt; color: var(--muted); margin-bottom: 6mm; }
+.qr { display: flex; justify-content: center; }
+</style>
+
+<A6 margin="8mm">
+  <comp class="top">
+    <comp class="conf">RUSTCONF EUROPE 2026</comp>
+    <comp class="role">SPEAKER</comp>
+  </comp>
+
+  <comp class="name">Hannah Lindqvist</comp>
+  <comp class="org">Papyros Core Team · Stockholm</comp>
+
+  <comp class="qr">
+    <vcard
+      name="Hannah Lindqvist"
+      org="Papyros Core Team"
+      title="Speaker"
+      email="hannah@papyros.example"
+      url="https://papyros.dev"
+      size="32mm"
+      color="var(--accent)"
+      shape="rounded"
+      frame="card"
+      label="Scan vCard"
+    />
+  </comp>
+</A6>

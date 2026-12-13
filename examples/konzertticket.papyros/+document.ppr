@@ -1,0 +1,35 @@
+---
+title: Konzertticket – Elbphilharmonie
+lang: de
+use:
+  - std/paper/dl
+  - std/qr/link
+  - std/barcode/code128
+---
+<style>
+:root { --accent: #1d4e89; }
+.ticket { display: grid; grid-template-columns: 1fr 34mm; gap: 5mm; align-items: center; }
+.kicker { font-size: 8pt; letter-spacing: 0.18em; color: #d97706; font-weight: bold; }
+.title { font-size: 15pt; font-weight: bold; color: var(--accent); margin: 1mm 0; }
+.meta { font-size: 8.5pt; color: var(--muted); margin-bottom: 3mm; }
+</style>
+
+<DL landscape={true} margin="7mm">
+  <comp class="ticket">
+    <comp>
+      <comp class="kicker">WINTERKONZERT 2026 · GROSSER SAAL</comp>
+      <comp class="title">Nordisches Kammerorchester</comp>
+      <comp class="meta">Samstag, 19. Dezember 2026 · Einlass 19:00 Uhr · Beginn 20:00 Uhr</comp>
+      **Etage 13 · Bereich H · Reihe 4 · Platz 12** · Preis: 68,00 € *(inkl. HVV-Kombiticket)*
+      <code128 value="ELB-2026-1219-H0412" width="76mm" height="10mm"/>
+    </comp>
+    <link
+      url="https://tickets.example/checkin/ELB-2026-1219-H0412"
+      size="28mm"
+      gradient={["#f59e0b", "#1d4e89"]}
+      shape="dots"
+      eye_style="rounded"
+      label="Einlass-QR"
+    />
+  </comp>
+</DL>

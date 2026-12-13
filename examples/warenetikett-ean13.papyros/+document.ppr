@@ -1,0 +1,21 @@
+---
+title: Warenetikett EAN-13
+lang: de
+use:
+  - std/paper/a7
+  - std/barcode/ean13
+---
+<style>
+.cat { font-size: 7pt; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+.prod { font-size: 11pt; font-weight: bold; margin: 1mm 0; }
+.price { font-size: 18pt; font-weight: bold; color: #b91c1c; margin: 2mm 0; }
+.meta { font-size: 7.5pt; color: var(--muted); margin-bottom: 3mm; }
+</style>
+
+<A7 margin="6mm">
+  <comp class="cat">BIO-RÖSTKAFFEE · GANZE BOHNE</comp>
+  <comp class="prod">Äthiopien Yirgacheffe 500 g</comp>
+  <comp class="meta">Charge: CH-2612-A · MHD: 12/2027 · 29,80 € / kg</comp>
+  <comp class="price">14,90 €</comp>
+  <ean13 value="400638133393" width="52mm" height="16mm"/>
+</A7>

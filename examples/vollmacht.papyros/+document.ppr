@@ -1,0 +1,28 @@
+---
+title: Vollmacht
+lang: de
+use:
+  - std/paper/a4
+  - std/comp/key-value
+  - std/comp/signature
+  - std/qr/link
+---
+<style>
+:root { --accent: #0f766e; }
+.row { display: grid; grid-template-columns: 1fr 28mm; gap: 6mm; align-items: center; margin-top: 5mm; }
+</style>
+
+<A4>
+  # Schriftliche Vollmacht
+
+  <key-value items={{"Vollmachtgeber/in": "Thomas Weber, geb. 14.03.1984, Hauptstr. 9, 53111 Bonn", "Bevollmächtigte/r": "Miriam Weber, geb. 22.07.1986, Hauptstr. 9, 53111 Bonn", "Geltungsbereich": "Abholung amtlicher Dokumente & Kfz-Zulassung", "Gültig bis": "31.01.2027"}}/>
+
+  Hiermit bevollmächtige ich die oben genannte Person, mich in der Angelegenheit **Kfz-Ummeldung (Kennzeichen BN-TW 402)** gegenüber der Zulassungsstelle Bonn vollumfänglich zu vertreten, Anträge zu stellen und Dokumente entgegenzunehmen.
+
+  <comp class="row">
+    <comp>Ein gültiges Ausweisdokument der bevollmächtigten Person sowie eine Kopie meines Personalausweises liegen bei.</comp>
+    <link url="https://verify.example/vollmacht/VM-2026-881" size="24mm" label="Prüfcode"/>
+  </comp>
+
+  <signature name="Thomas Weber (Vollmachtgeber)" second_name="Miriam Weber (Bevollmächtigte)" place_date="Bonn, den 13.12.2026" line={true}/>
+</A4>

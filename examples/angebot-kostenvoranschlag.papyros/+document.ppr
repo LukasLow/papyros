@@ -1,0 +1,31 @@
+---
+title: Angebot AN-2026-304
+lang: de
+use:
+  - std/norm/din5008-b
+  - std/comp/line-items
+  - std/comp/callout
+  - std/comp/signature
+---
+<din5008-b
+  sender="Holzbau Meisterbetrieb · Waldweg 3 · 83022 Rosenheim"
+  recipient="Familie Lindner\nSeestraße 22\n83209 Prien am Chiemsee"
+  date="13.12.2026"
+  subject="Angebot Nr. AN-2026-304 – Terrassenüberdachung Lärche"
+  info={{"Angebotsnummer": "AN-2026-304", "Gültig bis": "15.01.2027", "Ansprechpartner": "Markus Huber"}}
+  greeting="Sehr geehrte Familie Lindner,"
+>
+  vielen Dank für das freundliche Gespräch vor Ort. Gerne unterbreiten wir Ihnen folgendes Angebot:
+
+  <line-items
+    items={[{"text": "Konstruktionsvollholz Lärche gehobelt, inkl. Zuschnitt", "qty": 1, "unit": "Pauschal", "price": 2450.00}, {"text": "VSG-Sicherheitsglas 10 mm klar inkl. Alu-Klemmprofile", "qty": 18, "unit": "m²", "price": 135.00}, {"text": "Montage vor Ort durch 2 Fachkräfte", "qty": 16, "unit": "Std.", "price": 78.00}]}
+    vat={19}
+    lang="de"
+  />
+
+  <callout title="Ausführungszeitraum & Zahlungsbedingungen">
+    Lieferzeit ca. 4 Wochen nach Auftragserteilung. 40 % Anzahlung bei Materialbestellung, 60 % nach Abnahme.
+  </callout>
+
+  <signature name="Auftragnehmer (Holzbau Meisterbetrieb)" second_name="Auftraggeber (Auftragserteilung)" place_date="Prien, den _______________" line={true}/>
+</din5008-b>

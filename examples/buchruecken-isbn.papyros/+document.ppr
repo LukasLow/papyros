@@ -1,0 +1,26 @@
+---
+title: Verlags-Umschlagbeiblatt ISBN
+lang: de
+use:
+  - std/paper/a5
+  - std/barcode/isbn
+---
+<style>
+:root { --accent: #1e3a8a; }
+.kicker { font-size: 8.5pt; letter-spacing: 0.16em; color: var(--accent); font-weight: bold; }
+.title { font-size: 18pt; font-weight: bold; margin: 2mm 0; }
+.foot { display: flex; justify-content: space-between; align-items: end; margin-top: 10mm; border-top: 0.5pt solid var(--border); padding-top: 4mm; }
+</style>
+
+<A5 margin="14mm">
+  <comp class="kicker">NORDSTERN FACHBUCHVERLAG · 2. AUFLAGE</comp>
+  <comp class="title">Typografie für digitale Druckstrecken</comp>
+  *Von DIN 5008 über barrierefreies PDF/UA bis zur elektronischen Rechnung.*
+
+  Ob Behördenbescheid, wissenschaftlicher Artikel oder E-Rechnung: Wer Dokumente programmatisch erzeugt, braucht verlässliche Raster, saubere Schriftmischung und normkonforme Ausgaben. Dieses Praxisbuch verbindet klassische Satzregeln mit moderner Rust- und CSS-Architektur.
+
+  <comp class="foot">
+    <comp>**29,90 € [D]** · 30,80 € [A]\nHardcover · 312 Seiten</comp>
+    <isbn value="978-3-16-148410-0" width="46mm" height="17mm"/>
+  </comp>
+</A5>

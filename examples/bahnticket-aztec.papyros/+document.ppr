@@ -1,0 +1,30 @@
+---
+title: Online-Ticket ICE 704
+lang: de
+use:
+  - std/paper/a4
+  - std/matrix/aztec
+  - std/comp/key-value
+---
+<style>
+:root { --accent: #dc2626; }
+.banner { background: var(--accent); color: #ffffff; padding: 4mm 5mm; border-radius: 2mm; display: flex; justify-content: space-between; align-items: center; margin-bottom: 5mm; }
+.btitle { font-size: 14pt; font-weight: bold; }
+.card { display: grid; grid-template-columns: 1fr 44mm; gap: 6mm; border: 0.8pt solid var(--border); border-radius: 2mm; padding: 5mm; align-items: center; }
+.route { font-size: 14pt; font-weight: bold; margin-bottom: 2mm; }
+</style>
+
+<A4>
+  <comp class="banner">
+    <comp class="btitle">ONLINE-TICKET · FERNVERKEHR</comp>
+    <comp>Auftragsnummer: 8K9P2M</comp>
+  </comp>
+
+  <comp class="card">
+    <comp>
+      <comp class="route">München Hbf → Berlin Hbf (tief)</comp>
+      <key-value items={{"Reisedatum": "15.12.2026", "Zug": "ICE 704 (Abfahrt 07:55, Gleis 20 · Ankunft 12:14, Gleis 4)", "Klasse & Platz": "2. Klasse · Wagen 26 · Platz 42 (Fenster, Ruhebereich)", "Reisender": "Lukas Schneider (1 Erwachsener, BahnCard 25)", "Tarif": "Super Sparpreis · Zugbindung"}}/>
+    </comp>
+    <aztec value="OT|8K9P2M|ICE704|2026-12-15|MUC-BER|W26P42|SCHNEIDER" size="38mm" frame="badge" label="Kontrollcode"/>
+  </comp>
+</A4>

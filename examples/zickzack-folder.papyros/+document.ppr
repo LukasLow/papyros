@@ -1,0 +1,38 @@
+---
+title: Stadtrundgang Zickzack-Folder
+lang: de
+use:
+  - std/paper/trifold-z
+  - std/qr/geo
+---
+<style>
+:root { --accent: #1d4e89; }
+.t { font-size: 14pt; font-weight: bold; color: var(--accent); }
+</style>
+
+<trifold-z>
+  <comp slot="cover">
+    <comp class="t">Historischer Stadtrundgang</comp>
+    6 Stationen durch die Altstadt · ca. 90 Minuten · barrierefrei.
+  </comp>
+  <comp slot="inside-left">
+    **Station 1: Rathausplatz**\
+    Erbaut 1482 mit astronomischer Uhr und spätgotischem Laubengang.
+  </comp>
+  <comp slot="inside-center">
+    **Station 2: Alte Münze**\
+    Historische Prägestätte und heutiges Stadtmuseum (Di–So 10–18 Uhr).
+  </comp>
+  <comp slot="inside-right">
+    **Station 3: Dom & Kreuzgang**\
+    Romanische Krypta und mittelalterliche Glasfenster.
+  </comp>
+  <comp slot="flap">
+    **Station 4: Hafenspeicher**\
+    Backstein-Architektur aus dem 19. Jahrhundert mit Cafés am Kai.
+  </comp>
+  <comp slot="back">
+    **Startpunkt auf der Karte**
+    <geo lat={53.5511} lon={9.9937} size="24mm" color="var(--accent)" label="Startpunkt"/>
+  </comp>
+</trifold-z>

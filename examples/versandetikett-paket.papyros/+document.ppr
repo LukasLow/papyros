@@ -1,0 +1,44 @@
+---
+title: Paket-Versandetikett
+lang: de
+use:
+  - std/paper/a6
+  - std/barcode/code128
+  - std/matrix/pdf417
+  - std/matrix/datamatrix
+---
+<style>
+:root { --accent: #111827; }
+.top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5pt solid #111827; padding-bottom: 2mm; margin-bottom: 3mm; }
+.carrier { font-size: 13pt; font-weight: bold; letter-spacing: 0.08em; }
+.route { font-size: 11pt; font-weight: bold; background: #111827; color: #ffffff; padding: 1mm 2.5mm; }
+.addr { display: grid; grid-template-columns: 1fr 22mm; gap: 3mm; margin-bottom: 3mm; }
+.from { font-size: 7pt; color: var(--muted); border-bottom: 0.4pt solid var(--border); padding-bottom: 1.5mm; margin-bottom: 2mm; }
+.to { font-size: 10.5pt; font-weight: bold; line-height: 1.3; }
+.codes { border-top: 1pt solid #111827; padding-top: 3mm; display: grid; grid-template-columns: 1fr; gap: 3mm; }
+</style>
+
+<A6 margin="6mm">
+  <comp class="top">
+    <comp class="carrier">EXPRESS PARCEL</comp>
+    <comp class="route">DE-101</comp>
+  </comp>
+
+  <comp class="from">Absender: NordWerk Logistics GmbH · Speicherstr. 4 · 20457 Hamburg</comp>
+
+  <comp class="addr">
+    <comp class="to">
+      Empfänger:\
+      Kreativdruck Berlin GmbH\
+      Torstraße 114\
+      10119 Berlin\
+      DEUTSCHLAND
+    </comp>
+    <datamatrix value="DE10119-00340434161094042557" size="20mm"/>
+  </comp>
+
+  <comp class="codes">
+    <code128 value="00340434161094042557" width="88mm" height="15mm"/>
+    <pdf417 value="PKG:00340434161094042557|ZIP:10119|WT:4.2KG|SVC:NEXTDAY" width="88mm" height="16mm"/>
+  </comp>
+</A6>

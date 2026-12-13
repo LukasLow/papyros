@@ -1,0 +1,21 @@
+---
+title: Vertragskündigung
+lang: de
+use:
+  - std/norm/din5008-b
+  - std/comp/signature
+---
+<din5008-b
+  sender="Lukas Brenner · Schillerstr. 42 · 70173 Stuttgart"
+  recipient="TeleNetz Mobilfunk GmbH\nKundenbetreuung\nPostfach 10 20 30\n40011 Düsseldorf"
+  date="13.12.2026"
+  subject="Ordentliche Kündigung meines Mobilfunkvertrags (Kunden-Nr. 7749201)"
+  info={{"Kundennummer": "7749201", "Rufnummer": "+49 170 5550192", "Vertragsende": "31.03.2027"}}
+  greeting="Sehr geehrte Damen und Herren,"
+>
+  hiermit kündige ich meinen oben genannten Mobilfunkvertrag ordentlich und fristgerecht zum **31.03.2027**, hilfsweise zum nächstmöglichen Zeitpunkt.
+
+  Gleichzeitig widerrufe ich die Ihnen erteilte SEPA-Lastschriftmandatsermächtigung mit Wirkung nach Ausgleich der Abschlussrechnung. Bitte senden Sie mir innerhalb von 14 Tagen eine schriftliche Kündigungsbestätigung unter Angabe des konkreten Beendigungsdatums zu.
+
+  <signature name="Lukas Brenner" place_date="Stuttgart, den 13.12.2026" line={true}/>
+</din5008-b>

@@ -1,0 +1,37 @@
+---
+title: Deterministische Satzsysteme in WebAssembly
+author: Maximilian Roth
+lang: de
+citation-style: ieee
+use:
+  - std/norm/thesis
+  - std/comp/title-page
+  - std/comp/toc
+  - std/comp/bibliography
+  - literatur.bib
+---
+<Thesis title="Deterministische Satzsysteme in WebAssembly">
+  <title-page
+    title="Deterministische Satzsysteme in WebAssembly"
+    subtitle="Architektur, Sicherheit und Performance moderner Dokumenten-Pipelines"
+    author="Maximilian Roth"
+    meta={["Technische Universität München", "Fakultät für Informatik", "Betreuung: Prof. Dr. Anna Stein"]}
+    date="13. Dezember 2026"
+  />
+
+  <toc title="Inhaltsverzeichnis"/>
+
+  # Einleitung
+
+  Moderne Geschäftsanwendungen erzeugen Millionen von PDF-Dokumenten direkt im Browser oder in mandantenfähigen Server-Umgebungen [@knuth1984]. Klassische Ansätze über Headless-Browser sind ressourcenintensiv und schwer reproduzierbar.
+
+  # Architektur und Methode
+
+  Eine komponentenbasierte Zwischenschicht kombiniert deklaratives Markdown, lokales Print-CSS und reine Rust-Codegeneratoren für Barcodes, Matrixcodes sowie PDF/A-3b-Anhänge [@iso18004].
+
+  # Ergebnisse
+
+  Im Benchmark rendert die Engine einzelne DIN-5008-Rechnungen inklusive eingebettetem ZUGFeRD-XML in unter 15 Millisekunden deterministisch.
+
+  <bibliography title="Literaturverzeichnis"/>
+</Thesis>

@@ -1,0 +1,32 @@
+---
+title: Mutual Non-Disclosure Agreement
+lang: en
+use:
+  - std/paper/letter
+  - std/comp/signature
+---
+<style>
+:root { --accent: #1d4e89; }
+h1 { color: var(--accent); border-bottom: 1pt solid var(--accent); padding-bottom: 2mm; }
+h2 { font-size: 10.5pt; margin-top: 4mm; color: var(--accent); }
+</style>
+
+<Letter>
+  # Mutual Non-Disclosure Agreement (NDA)
+
+  This Mutual Non-Disclosure Agreement ("Agreement") is entered into as of **December 13, 2026**, by and between **Northstar Labs Inc.** ("Party A") and **Helios Photonics GmbH** ("Party B").
+
+  ## 1. Purpose
+  The parties wish to explore a potential technical partnership ("Purpose") and may disclose confidential technical, commercial, and financial information to each other.
+
+  ## 2. Confidentiality Obligations
+  Each receiving party shall hold all Confidential Information in strict confidence using at least the same degree of care it applies to its own confidential information, and shall use it solely for the Purpose.
+
+  ## 3. Exclusions
+  Confidential Information does not include information that is publicly available without breach, independently developed, or rightfully received from a third party without restriction.
+
+  ## 4. Term
+  This Agreement remains effective for **three (3) years** from the Effective Date. Confidentiality obligations survive for two (2) years following termination.
+
+  <signature name="Northstar Labs Inc. (Authorized Signatory)" second_name="Helios Photonics GmbH (Managing Director)" place_date="Date: December 13, 2026" line={true}/>
+</Letter>

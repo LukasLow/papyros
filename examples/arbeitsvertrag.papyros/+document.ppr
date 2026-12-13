@@ -1,0 +1,43 @@
+---
+title: Arbeitsvertrag
+lang: de
+use:
+  - std/paper/a4
+  - std/comp/signature
+---
+<style>
+:root { --accent: #1e293b; }
+h1 { text-align: center; font-size: 16pt; margin-bottom: 6mm; color: var(--accent); }
+h2 { font-size: 10.5pt; color: var(--accent); margin-top: 4mm; margin-bottom: 1.5mm; }
+.hdr { font-size: 8pt; color: var(--muted); display: flex; justify-content: space-between; border-bottom: 0.4pt solid var(--border); padding-bottom: 1.5mm; }
+.ftr { font-size: 8pt; color: var(--muted); text-align: right; border-top: 0.4pt solid var(--border); padding-top: 1.5mm; }
+</style>
+
+<A4>
+  <Header page="rest"><comp class="hdr"><comp>Arbeitsvertrag – Klara Lindemann</comp><comp>Vertraulich</comp></comp></Header>
+  <Footer><comp class="ftr">Seite {page} von {pages}</comp></Footer>
+
+  # Arbeitsvertrag
+
+  Zwischen der **Vektorwerk GmbH**, Am Technologiepark 5, 80992 München *(nachfolgend „Arbeitgeber“)* und **Frau Klara Lindemann**, Sonnenstr. 18, 80331 München *(nachfolgend „Arbeitnehmerin“)* wird folgender Arbeitsvertrag geschlossen:
+
+  ## § 1 Beginn, Tätigkeit und Arbeitsort
+  Das Arbeitsverhältnis beginnt am **01.02.2027** auf unbestimmte Zeit. Die Arbeitnehmerin wird als **Senior Rust Engineer** eingestellt. Arbeitsort ist München mit der Möglichkeit zu mobilem Arbeiten im Umfang von bis zu 3 Tagen pro Woche.
+
+  ## § 2 Probezeit und Kündigungsfristen
+  Die ersten sechs Monate gelten als Probezeit. Nach Ablauf der Probezeit beträgt die Kündigungsfrist für beide Parteien drei Monate zum Monatsende.
+
+  ## § 3 Arbeitszeit und Vergütung
+  Die regelmäßige wöchentliche Arbeitszeit beträgt **40 Stunden**. Die Arbeitnehmerin erhält ein monatliches Bruttogehalt von **6.400,00 €**, fällig jeweils am letzten Werktag eines Monats.
+
+  ## § 4 Erholungsurlaub
+  Die Arbeitnehmerin hat Anspruch auf **30 Arbeitstage** bezahlten Erholungsurlaub pro Kalenderjahr (bezogen auf eine 5-Tage-Woche).
+
+  ## § 5 Geheimhaltung und Arbeitsergebnisse
+  Die Arbeitnehmerin verpflichtet sich, über alle Geschäfts- und Betriebsgeheimnisse Stillschweigen zu bewahren – auch nach Beendigung des Arbeitsverhältnisses.
+
+  ## § 6 Schlussbestimmungen
+  Änderungen und Ergänzungen dieses Vertrages bedürfen der Textform. Sollten einzelne Bestimmungen unwirksam sein, bleibt die Wirksamkeit des Vertrages im Übrigen unberührt.
+
+  <signature name="Vektorwerk GmbH (Geschäftsführung)" second_name="Klara Lindemann (Arbeitnehmerin)" place_date="München, den 13.12.2026" line={true}/>
+</A4>

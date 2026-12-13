@@ -1,0 +1,51 @@
+---
+title: Quartalsbericht Q4/2026
+author: Nordlicht Systems AG
+lang: de
+use:
+  - std/norm/report
+  - std/comp/title-page
+  - std/comp/callout
+---
+<style>
+:root { --accent: #1d4e89; }
+.kpis { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4mm; margin: 4mm 0; }
+.kpi { background: #f8fafc; border: 0.5pt solid var(--border); border-radius: 2mm; padding: 3.5mm; }
+.val { font-size: 16pt; font-weight: bold; color: var(--accent); }
+.tbl { table-columns: 1fr 28mm 28mm 24mm; column-align: left right right right; }
+.tbl tr:nth-child(even) { background: #f8fafc; }
+</style>
+
+<Report title="Quartalsbericht Q4 / 2026">
+  <title-page
+    title="Quartalsbericht Q4 / 2026"
+    subtitle="Geschäftsentwicklung, Kennzahlen & Ausblick 2027"
+    author="Vorstand · Nordlicht Systems AG"
+    date="13. Dezember 2026"
+  />
+
+  # Zusammenfassung
+
+  Im vierten Quartal 2026 steigerte die Nordlicht Systems AG den Umsatz gegenüber dem Vorjahr um **18,4 %** bei gleichzeitig verbesserter operativer Marge.
+
+  <comp class="kpis">
+    <comp class="kpi"><comp class="val">4,82 Mio. €</comp>Quartalsumsatz (+18,4 %)</comp>
+    <comp class="kpi"><comp class="val">24,1 %</comp>EBITDA-Marge (+2,3 Pp.)</comp>
+    <comp class="kpi"><comp class="val">99,98 %</comp>Plattform-Verfügbarkeit</comp>
+  </comp>
+
+  # Umsatz nach Geschäftsbereich
+
+  <table class="tbl">
+    <thead><tr><th>Segment</th><th>Q4 / 2025</th><th>Q4 / 2026</th><th>Veränderung</th></tr></thead>
+    <tbody>
+      <tr><td>Cloud Document API</td><td>2,10 Mio. €</td><td>2,64 Mio. €</td><td>+25,7 %</td></tr>
+      <tr><td>Enterprise On-Premise</td><td>1,42 Mio. €</td><td>1,58 Mio. €</td><td>+11,3 %</td></tr>
+      <tr><td>Beratung & Integration</td><td>0,55 Mio. €</td><td>0,60 Mio. €</td><td>+9,1 %</td></tr>
+    </tbody>
+  </table>
+
+  <callout title="Ausblick Q1 / 2027">
+    Mit der Einführung der automatisierten XRechnung-3.0-Pipeline erwarten wir im ersten Quartal 2027 über 40 neue Bestandskunden-Upgrades im DACH-Raum.
+  </callout>
+</Report>

@@ -1,0 +1,55 @@
+---
+title: Speisekarte – Bistro Kupferkanne
+lang: de
+use:
+  - std/paper/a4
+  - std/qr/wifi
+---
+<style>
+:root { --accent: #92400e; }
+.head { text-align: center; border-bottom: 1pt solid var(--accent); padding-bottom: 3mm; margin-bottom: 6mm; }
+.brand { font-size: 20pt; font-weight: bold; color: var(--accent); letter-spacing: 0.1em; }
+.cols { columns: 2; column-gap: 10mm; }
+h2 { font-size: 11pt; color: var(--accent); text-transform: uppercase; letter-spacing: 0.1em; border-bottom: 0.4pt solid var(--border); padding-bottom: 1mm; }
+.dish { display: flex; justify-content: space-between; font-weight: bold; margin-top: 2.5mm; }
+.desc { font-size: 8.5pt; color: var(--muted); margin-bottom: 2mm; }
+.foot { display: flex; justify-content: space-between; align-items: center; border-top: 0.5pt solid var(--border); padding-top: 4mm; margin-top: 6mm; }
+</style>
+
+<A4 margin="16mm">
+  <comp class="head">
+    <comp class="brand">BISTRO KUPFERKANNE</comp>
+    Saisonale Küche · Winterkarte 2026
+  </comp>
+
+  <comp class="cols">
+    ## Vorspeisen
+    <comp class="dish"><comp>Maronencremesuppe</comp><comp>8,50 €</comp></comp>
+    <comp class="desc">mit gerösteten Haselnüssen & Trüffelöl (G, H)</comp>
+
+    <comp class="dish"><comp>Rote-Bete-Carpaccio</comp><comp>11,20 €</comp></comp>
+    <comp class="desc">mit Ziegenkäsemousse, Walnuss & Feldsalat (G, H)</comp>
+
+    ## Hauptgerichte
+    <comp class="dish"><comp>Geschmorte Ochsenbäckchen</comp><comp>24,90 €</comp></comp>
+    <comp class="desc">in Spätburgundersauce mit Selleriepüree & Wurzelgemüse (G, I)</comp>
+
+    <comp class="dish"><comp>Gebratener Zander</comp><comp>22,50 €</comp></comp>
+    <comp class="desc">auf Belugalinsen mit Safran-Beurre-Blanc (D, G)</comp>
+
+    <comp class="dish"><comp>Kürbis-Salbei-Risotto (vegan)</comp><comp>17,80 €</comp></comp>
+    <comp class="desc">Hokkaido-Kürbis, geröstete Kürbiskerne & Zitronenzeste</comp>
+
+    ## Desserts
+    <comp class="dish"><comp>Warmer Apfelstrudel</comp><comp>7,90 €</comp></comp>
+    <comp class="desc">mit Bourbon-Vanillesauce (A, C, G)</comp>
+
+    <comp class="dish"><comp>Espresso-Crème-Brûlée</comp><comp>8,20 €</comp></comp>
+    <comp class="desc">karamellisierter Rohrzucker & frische Beeren (C, G)</comp>
+  </comp>
+
+  <comp class="foot">
+    <comp>Allergene: A Gluten · C Ei · D Fisch · G Milch · H Schalenfrüchte · I Sellerie</comp>
+    <wifi ssid="Kupferkanne-Gast" password="winter2026" size="22mm" color="var(--accent)" label="Gäste-WLAN"/>
+  </comp>
+</A4>
