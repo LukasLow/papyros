@@ -1,5 +1,5 @@
 ---
-# Bankverbindung & Zahlungshinweis.
+# Bank details and payment instructions card.
 props:
   holder: string?
   bank: string?
@@ -7,6 +7,7 @@ props:
   bic: string?
   reference: string?
   due_days: number = 14
+  lang: string?
 ---
 <style>
 .card {
@@ -19,19 +20,25 @@ props:
   font-size: 8.8pt;
   break-inside: avoid;
 }
-.hinweis { margin-bottom: 2mm; }
+.note { margin-bottom: 2mm; }
 .grid { display: grid; grid-template-columns: auto 1fr; column-gap: 5mm; row-gap: 1.2mm; }
 .k { color: var(--muted); }
 .v { font-weight: bold; }
 </style>
 
+{@let is_de = (lang if lang != None else __pp_lang).lower().startswith("de")}
+
 <cmp class="card">
   {#if due_days > 0}
-  <cmp class="hinweis">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen{#if reference != None} unter Angabe von **{reference}**{/if} auf folgendes Konto:</cmp>
+  {#if is_de}
+  <cmp class="note">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen{#if reference != None} unter Angabe von **{reference}**{/if} auf folgendes Konto:</cmp>
+  {:else}
+  <cmp class="note">Please transfer the amount within {due_days} days{#if reference != None} using reference **{reference}**{/if} to the following account:</cmp>
+  {/if}
   {/if}
   <cmp class="grid">
     {#if holder != None}
-    <cmp class="k">Kontoinhaber</cmp>
+    <cmp class="k">{ "Kontoinhaber" if is_de else "Account holder" }</cmp>
     <cmp class="v">{holder}</cmp>
     {/if}
     {#if bank != None}
@@ -45,7 +52,7 @@ props:
     <cmp class="v">{bic}</cmp>
     {/if}
     {#if reference != None}
-    <cmp class="k">Verwendungszweck</cmp>
+    <cmp class="k">{ "Verwendungszweck" if is_de else "Reference" }</cmp>
     <cmp class="v">{reference}</cmp>
     {/if}
   </cmp>

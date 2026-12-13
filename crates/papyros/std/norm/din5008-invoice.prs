@@ -1,6 +1,7 @@
 ---
 # Deutsche Rechnung nach DIN 5008 Form B und § 14 UStG.
 # Kombiniert din5008-b, line-items und bank-details.
+lang: de
 use:
   - std/norm/din5008-b
   - std/comp/line-items
@@ -59,7 +60,7 @@ props:
 
   <cmp class="einleitung">{intro}</cmp>
 
-  <line-items items={items} vat={vat} small_business={small_business}/>
+  <line-items items={items} vat={vat} small_business={small_business} lang="de"/>
 
   <bank-details
     holder={sender.name}
@@ -68,6 +69,7 @@ props:
     bic={sender.bic}
     reference={f"Rechnung {number}"}
     due_days={due_days}
+    lang="de"
   />
 
   {#if __pp_has(__body)}

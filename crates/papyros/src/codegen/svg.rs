@@ -15,7 +15,7 @@ impl<'a> Gen<'a> {
             String::new()
         } else if source.is_empty() {
             let Some(src) = el.attr_str("src") else {
-                self.err(ctx.file, line, "<svg/> braucht Inhalt oder src=\"datei.svg\"");
+                self.err(ctx.file, line, "<svg/> requires content or src=\"file.svg\"");
                 return;
             };
             let path = join(&ctx.file.dir, src);

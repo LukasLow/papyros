@@ -8,7 +8,7 @@ impl<'a> Gen<'a> {
         let unit = self.unit;
         let entry = unit.entry.clone();
 
-        let lang = entry.front.lang.clone().unwrap_or_else(|| "de".into());
+        let lang = entry.front.lang.clone().unwrap_or_else(|| "en".into());
         self.w(&format!("#let __pp_lang = {}\n", quote(&lang)));
         // Farbtabelle aus `value.rs` – eine Quelle für Rust und Typst.
         self.w(&crate::value::typst_named_colors());
@@ -107,7 +107,7 @@ impl<'a> Gen<'a> {
 
         // Globale Einstellungen
         self.mark(&entry, 1);
-        let lang = entry.front.lang.clone().unwrap_or_else(|| "de".into());
+        let lang = entry.front.lang.clone().unwrap_or_else(|| "en".into());
         self.w(&format!("#set std.text(lang: {})\n", quote(&lang)));
         let mut doc_args = vec![];
         if let Some(t) = &entry.front.title {
@@ -128,7 +128,7 @@ impl<'a> Gen<'a> {
             match crate::value::parse_date(d) {
                 Some((y, m, day)) => doc_args.push(format!("date: std.datetime(year: {y}, month: {m}, day: {day})")),
                 None => self.errors.push(
-                    Diagnostic::error(format!("`date: {d}` ist kein Datum (erwartet JJJJ-MM-TT)"))
+                    Diagnostic::error(format!("`date: {d}` is not a valid date (expected YYYY-MM-DD)"))
                         .in_file(&entry.path)
                         .hint("Beispiel: `date: 2026-01-02`"),
                 ),
@@ -178,18 +178,18 @@ impl<'a> Gen<'a> {
 
         if self.used_bibliography && unit.bibs.is_empty() {
             self.errors.push(
-                Diagnostic::error("<Bibliography/> ohne Literaturdatei")
+                Diagnostic::error("<Bibliography/> used without a bibliography file")
                     .in_file(&entry.path)
-                    .hint("füge im Kopf `use: literatur.bib` hinzu (BibTeX oder Hayagriva-YAML)"),
+                    .hint("add `use: references.bib` to frontmatter (BibTeX or Hayagriva YAML)"),
             );
         }
         let mut bib = String::new();
         if self.used_cite && !self.used_bibliography {
             if unit.bibs.is_empty() {
                 self.errors.push(
-                    Diagnostic::error("Zitate ohne Literaturdatei")
+                    Diagnostic::error("citations used without a bibliography file")
                         .in_file(&entry.path)
-                        .hint("füge im Kopf `use: literatur.bib` hinzu (BibTeX oder Hayagriva-YAML)"),
+                        .hint("add `use: references.bib` to frontmatter (BibTeX or Hayagriva YAML)"),
                 );
             } else {
                 bib = "\n#std.bibliography(__pp_bib, style: __pp_cite_style)\n".to_string();
@@ -317,7 +317,7 @@ impl<'a> Gen<'a> {
             Some(Json::Object(o)) => Some(o),
             Some(Json::Null) | None => None,
             Some(other) => {
-                self.errors.push(Diagnostic::error(format!("Daten müssen ein JSON-Objekt sein, gefunden {}", other.type_name())));
+                self.errors.push(Diagnostic::error(format!("data must be a JSON object, found {}", other.type_name())));
                 return;
             }
         };
@@ -332,9 +332,9 @@ impl<'a> Gen<'a> {
                         // Kein gültiger Bezeichner (`in`, `first-name`, …): stilles Weglassen
                         // sähe wie ein Tippfehler im Code aus – die Daten bleiben über `data` erreichbar.
                         self.warnings.push(
-                            Diagnostic::warning(format!("Datenfeld `{k}` ist kein Typst-Name und wird nicht als Variable gesetzt"))
+                            Diagnostic::warning(format!("data field `{k}` is not a valid Typst identifier and will not be bound as a variable"))
                                 .in_file(&entry.path)
-                                .hint(format!("nutze `data.at({})` oder benenne das Feld um (erlaubt sind Buchstaben, Ziffern und `_`)", quote(k))),
+                                .hint(format!("use `data.at({})` or rename the field (letters, digits, and `_` only)", quote(k))),
                         );
                     }
                 }
@@ -348,7 +348,7 @@ impl<'a> Gen<'a> {
                 let code = match value {
                     // `null` erfüllt ein Pflichtfeld nicht – stilles `none` würde den Fehler verdecken.
                     Some(Json::Null) if p.required => {
-                        problems.push(format!("`{}`: null ist kein gültiger Wert (erwartet {})", p.name, p.ty.name()));
+                        problems.push(format!("`{}`: null is not valid (expected {})", p.name, p.ty.name()));
                         "none".into()
                     }
                     Some(v) => front::value_to_typst(v, &p.ty, &p.name, &mut problems),
@@ -356,14 +356,14 @@ impl<'a> Gen<'a> {
                         Some(_) => self.prop_default(entry, p.line, p),
                         None if p.required => {
                             let msg = if data.is_none() {
-                                format!("Pflichtfeld `{}` fehlt – keine Daten angegeben", p.name)
+                                format!("missing required prop `{}` – no data provided", p.name)
                             } else {
-                                format!("Feld `{}` fehlt in den Daten (erwartet {})", p.name, p.ty.name())
+                                format!("missing required prop `{}` in data (expected {})", p.name, p.ty.name())
                             };
                             self.errors.push(
                                 Diagnostic::error(msg)
                                     .at(&entry.path, p.line)
-                                    .hint("Daten mit `--data datei.json` oder im Kopf `data: beispiel.json` angeben, oder einen Standardwert setzen: `name: typ = wert`"),
+                                    .hint("pass data via `--data data.json`, set `data: sample.json` in frontmatter, or provide a default: `name: type = value`"),
                             );
                             "none".into()
                         }
@@ -376,9 +376,9 @@ impl<'a> Gen<'a> {
                 for (k, _) in o.iter() {
                     if !props.iter().any(|p| norm_key(&p.name) == norm_key(k)) {
                         let hint = suggest(k, props.iter().map(|p| p.name.as_str()));
-                        let mut d = Diagnostic::warning(format!("Datenfeld `{k}` ist in props nicht deklariert und wird ignoriert")).in_file(&entry.path);
+                        let mut d = Diagnostic::warning(format!("data field `{k}` is not declared in props and will be ignored")).in_file(&entry.path);
                         if let Some(h) = hint {
-                            d = d.hint(format!("meintest du `{h}`?"));
+                            d = d.hint(format!("did you mean `{h}`?"));
                         }
                         self.warnings.push(d);
                     }
@@ -411,7 +411,7 @@ impl<'a> Gen<'a> {
                 let p = join(&dir, u);
                 match crate::compiler::find_path(files.keys(), &p) {
                     Some(real) => Ok(quote(&format!("/{real}"))),
-                    None => Err(format!("Datei `{p}` nicht gefunden")),
+                    None => Err(format!("file `{p}` not found")),
                 }
             };
             let vars = self.vars_for(&file);
@@ -445,18 +445,18 @@ impl<'a> Gen<'a> {
                         // nicht – das darf nicht still verschwinden.
                         if s.page_margin.is_some() {
                             self.warnings.push(
-                                Diagnostic::warning("`@page :first { margin: … }` wird nicht unterstützt – Typst kennt keine eigenen Ränder für die erste Seite")
+                                Diagnostic::warning("`@page :first { margin: ... }` is not supported – Typst does not support per-page margins for the first page")
                                     .at(&file.path, r.line),
                             );
                         }
                         if !s.page.is_empty() || s.page_background_image.is_some() {
                             self.warnings.push(
-                                Diagnostic::warning("`@page :first { background: … }`/`size` wird nicht unterstützt – Typst kennt nur einen Seitenhintergrund und ein Format für alle Seiten")
+                                Diagnostic::warning("`@page :first { background: ... }`/`size` is not supported – Typst uses one page background and size for all pages")
                                     .at(&file.path, r.line),
                             );
                         }
                     }
-                    Some(other) => self.err(&file, r.line, format!("`@page :{other}` wird noch nicht unterstützt")),
+                    Some(other) => self.err(&file, r.line, format!("`@page :{other}` is not supported yet")),
                 },
                 Err(mut e) => self.errors.append(&mut e),
             }

@@ -69,21 +69,21 @@ fn join_diags(list: &[Diagnostic]) -> String {
 pub fn build_info(s: &State) -> String {
     if !s.errors.is_empty() {
         let n = s.errors.lines().count();
-        return format!("{n} Fehler");
+        return format!("{n} error{}", if n == 1 { "" } else { "s" });
     }
     // Noch kein Ergebnis: weder Seiten noch Dauer noch Meldungen.
     if s.version == 0 && s.ms == 0 && s.svgs.is_empty() && s.warnings.is_empty() {
-        return "lade …".to_string();
+        return "loading ...".to_string();
     }
     let pages = s.svgs.len();
     let mut info = format!(
-        "{pages} Seite{} · {} ms",
-        if pages == 1 { "" } else { "n" },
+        "{pages} page{} · {} ms",
+        if pages == 1 { "" } else { "s" },
         s.ms
     );
     let n = s.warnings.lines().count();
     if !s.warnings.is_empty() {
-        info.push_str(&format!(" · {n} Warnung{}", if n == 1 { "" } else { "en" }));
+        info.push_str(&format!(" · {n} warning{}", if n == 1 { "" } else { "s" }));
     }
     info
 }
@@ -138,7 +138,7 @@ pub fn apply_success(
 
 /// Vorschau-Seite: pollt `/status` und lädt bei neuer Version die Seiten neu.
 pub const PAGE: &str = r#"<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><title>papyros – Vorschau</title>
+<html lang="en"><head><meta charset="utf-8"><title>papyros – Preview</title>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; min-height: 100%; font-family: system-ui, sans-serif; background: #1f242c; color: #e5e7eb; }
@@ -156,8 +156,8 @@ pub const PAGE: &str = r#"<!doctype html>
 </style></head>
 <body>
   <header>
-    <div><strong>papyros</strong> · <span id="info">lade …</span></div>
-    <a id="pdf-link" href="/pdf" target="_blank">PDF öffnen ↗</a>
+    <div><strong>papyros</strong> · <span id="info">loading ...</span></div>
+    <a id="pdf-link" href="/pdf" target="_blank">Open PDF ↗</a>
   </header>
   <div id="err"></div>
   <div id="warn"></div>
@@ -414,7 +414,7 @@ fn rebuild(path: &Path, data: Option<&str>) {
             let pages = svgs.len();
             apply_success(&mut s, pdf, svgs, ms, &warnings);
             crate::print_diags(&warnings);
-            println!("\x1b[1;32m✓\x1b[0m neu gebaut: {pages} Seiten in {ms} ms");
+            println!("\x1b[1;32m✓\x1b[0m rebuilt: {pages} {} in {ms} ms", if pages == 1 { "page" } else { "pages" });
         }
         Err((errors, warnings)) => {
             apply_warnings(&mut s, &warnings);
@@ -425,12 +425,12 @@ fn rebuild(path: &Path, data: Option<&str>) {
 }
 
 pub fn run(m: &Matches) -> Result<(), Vec<Diagnostic>> {
-    let path = PathBuf::from(m.get_str("projekt").unwrap_or("."));
+    let path = PathBuf::from(m.get_str("project").unwrap_or("."));
     let data = m.get_str("data").map(str::to_string);
     // stdin lässt sich beim nächsten Rebuild nicht erneut lesen.
     if data.as_deref() == Some(crate::STDIN) {
         return Err(vec![
-            Diagnostic::error("`--data -` (stdin) geht nicht mit `watch`").hint("gib eine Datendatei an – jede Änderung löst einen neuen Build aus"),
+            Diagnostic::error("`--data -` (stdin) cannot be used with `watch`").hint("pass a data file – every change triggers a rebuild"),
         ]);
     }
     let host = m.get_str("host").unwrap_or("127.0.0.1").to_string();
@@ -454,7 +454,7 @@ pub fn run(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     });
 
     let addr = format!("{host}:{port}");
-    println!("Vorschau: http://{host}:{port}  (Strg+C zum Beenden)");
+    println!("Preview: http://{host}:{port}  (Ctrl+C to stop)");
     let app = App::new()
         .get("/", index)
         .get("/pdf", pdf)

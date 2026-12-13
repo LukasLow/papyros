@@ -39,7 +39,7 @@ impl<'a> Gen<'a> {
                     if label_ok(l) {
                         self.w(&format!(" <{l}>"));
                     } else {
-                        self.err(ctx.file, *line, format!("ungültiges Label `{l}`"));
+                        self.err(ctx.file, *line, format!("invalid label `{l}`"));
                     }
                 }
             }

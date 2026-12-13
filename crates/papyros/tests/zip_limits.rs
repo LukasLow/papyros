@@ -97,7 +97,7 @@ fn zip_gesamtlimit_verhindert_bombe() {
         .err()
         .expect("Gesamtlimit muss greifen")
         .to_string();
-    assert!(err.contains("entpackt"), "unerwartete Meldung: {err}");
+    assert!(err.contains("unpacked"), "unerwartete Meldung: {err}");
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn zip_gesamtlimit_gilt_nach_entpacken() {
         .err()
         .expect("Gesamtlimit muss greifen")
         .to_string();
-    assert!(err.contains("entpackt"), "unerwartete Meldung: {err}");
+    assert!(err.contains("unpacked"), "unerwartete Meldung: {err}");
 }
 
 #[test]

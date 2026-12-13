@@ -1,127 +1,143 @@
-//! `papyros new <vorlage> <ziel>`
+//! Project templates for `papyros new`.
 
 use std::path::Path;
 
 use papyros::Diagnostic;
 
-const LEER: &[(&str, &str)] = &[
+const EMPTY: &[(&str, &str)] = &[(
+    "+document.prs",
+    r#"---
+title: My Document
+use: std/paper/a4
+---
+<A4>
+  # Hello, World!
+
+  Markdown, components, and CSS -> PDF.
+</A4>
+"#,
+)];
+
+const LETTER: &[(&str, &str)] = &[(
+    "+document.prs",
+    r#"---
+title: Business Letter
+use: std/norm/us-letter
+---
+<us-letter
+  sender="Alex Morgan · 123 Main St · New York, NY 10001"
+  recipient="Acme Corporation\n456 Market St\nSan Francisco, CA 94105"
+  date="December 6, 2026"
+  subject="Project Proposal Follow-Up"
+  name="Alex Morgan"
+  role="Principal Consultant"
+>
+  Dear Ms. Rivera,
+
+  Thank you for taking the time to discuss the upcoming platform redesign.
+  Please find the revised scope and schedule attached for your review.
+
+  We look forward to working with your team.
+</us-letter>
+"#,
+)];
+
+const INVOICE: &[(&str, &str)] = &[
     (
         "+document.prs",
         r#"---
-title: Mein Dokument
+title: Invoice
 use:
   - std/paper/a4
-  - layout.css
+  - std/comp/line-items
+  - std/comp/bank-details
+data: sample.json
+output: "Invoice-{number}"
+props:
+  number: string
+  date: date
+  customer: { name: string, address: string }
+  items: [{ text: string, qty: number = 1, unit: string?, price: number }]
 ---
-<A4 margin="25mm">
-  # Mein Dokument
+<style>
+.header { display: flex; justify-content: space-between; margin-bottom: 10mm; }
+.brand { font-size: 16pt; font-weight: bold; }
+.muted { color: var(--muted); font-size: 9pt; }
+</style>
 
-  Hier beginnt der Text. **Fett**, *kursiv*, Listen, Tabellen – alles Markdown.
+<A4>
+  <cmp class="header">
+    <cmp>
+      <cmp class="brand">Studio North LLC</cmp>
+      <cmp class="muted">123 Main St · New York, NY 10001</cmp>
+    </cmp>
+    <cmp>
+      **Invoice #{number}**\
+      Date: {date | date}
+    </cmp>
+  </cmp>
 
-  <cmp class="hinweis">Gestaltung geht mit `<cmp>` und CSS.</cmp>
+  **Bill to:**\
+  {customer.name}\
+  {customer.address}
+
+  <line-items items={items} vat={0} currency="USD"/>
+
+  <bank-details
+    holder="Studio North LLC"
+    bank="First National Bank"
+    iban="US00 0000 0000 0000 0000 00"
+    reference={f"Invoice {number}"}
+    due_days={14}
+  />
 </A4>
 "#,
     ),
     (
-        "layout.css",
-        r#"body { font-size: 11pt; text-align: justify; }
-.hinweis { background: #eef4ff; padding: 3mm 4mm; border-radius: 2mm; }
-"#,
-    ),
-];
-
-const BRIEF: &[(&str, &str)] = &[(
-    "+document.prs",
-    r#"---
-title: Brief
-use: std/norm/din5008-b
----
-<din5008-b sender="Max Muster · Musterweg 1 · 12345 Berlin" subject="Kündigung meines Vertrags" date="6. Dezember 2026" name="Max Muster" recipient="Beispiel GmbH
-Kundenservice
-Hauptstraße 1
-10115 Berlin">
-  <cmp slot="header" style="text-align: right; padding: 12mm 0 0 0">
-    **Max Muster**\
-    Musterweg 1 · 12345 Berlin\
-    max@example.com
-  </cmp>
-
-  Sehr geehrte Damen und Herren,
-
-  hiermit kündige ich meinen Vertrag fristgerecht zum nächstmöglichen Zeitpunkt.
-  Bitte bestätigen Sie mir die Kündigung schriftlich.
-</din5008-b>
-"#,
-)];
-
-const RECHNUNG: &[(&str, &str)] = &[
-    (
-        "+document.prs",
-        r#"---
-title: Rechnung
-use: std/norm/din5008-invoice
-data: beispiel.json
-output: "Rechnung-{number}"
-props:
-  number: string
-  date: date
-  customer: object
-  items: list
----
-<din5008-invoice
-  number={number}
-  date={date}
-  customer={customer}
-  items={items}
-  sender={{"name": "Max Muster Design", "street": "Musterweg 1", "city": "12345 Berlin", "email": "hallo@example.com", "iban": "DE00 0000 0000 0000 0000 00", "bank": "Musterbank", "tax_id": "12/345/67890"}}
-/>
-"#,
-    ),
-    (
-        "beispiel.json",
+        "sample.json",
         r#"{
   "number": "2026-042",
   "date": "2026-12-06",
-  "customer": { "name": "Beispiel GmbH", "street": "Hauptstraße 1", "city": "10115 Berlin", "number": "K-1001" },
+  "customer": { "name": "Acme Corporation", "address": "456 Market St, San Francisco, CA 94105" },
   "items": [
-    { "text": "Logo-Entwicklung", "qty": 1, "price": 1200 },
-    { "text": "Beratung", "qty": 3.5, "unit": "h", "price": 95 }
+    { "text": "Brand identity design", "qty": 1, "price": 1200 },
+    { "text": "Advisory workshop", "qty": 3.5, "unit": "h", "price": 95 }
   ]
 }
 "#,
     ),
 ];
 
-const HAUSARBEIT: &[(&str, &str)] = &[
+const THESIS: &[(&str, &str)] = &[
     (
         "+document.prs",
         r#"---
-title: Der Einfluss von X auf Y
-author: Max Muster
+title: The Effect of X on Y
+author: Alex Morgan
 citation-style: apa
 use:
   - std/norm/thesis
   - std/comp/title-page
   - std/comp/toc
   - std/comp/bibliography
-  - literatur.bib
+  - references.bib
 ---
-<Thesis title="Der Einfluss von X auf Y">
-  <title-page title="Der Einfluss von X auf Y" subtitle="Hausarbeit im Seminar Z" author="Max Muster" date="Wintersemester 2026/27"/>
+<Thesis title="The Effect of X on Y">
+  <title-page title="The Effect of X on Y" subtitle="Research Paper" author="Alex Morgan" date="Fall 2026"/>
 
   <toc/>
 
-  <Include src="kapitel/*.prs"/>
+  <Include src="chapters/*.prs"/>
 
   <bibliography/>
 </Thesis>
 "#,
     ),
-    ("kapitel/01-einleitung.prs", "# Einleitung {#kap-einleitung}\n\nWie Müller zeigt [@mueller2020, S. 12], ist das Thema relevant.^[Eine Fußnote.]\n"),
-    ("kapitel/02-hauptteil.prs", "# Hauptteil\n\nIn @kap-einleitung wurde gezeigt …\n\n$$ E = m c^2 $$\n"),
+    ("chapters/01-introduction.prs", "# Introduction {#sec-intro}\n\nAs Miller demonstrates [@miller2020, p. 12], the topic is significant.^[A footnote.]\n"),
+    ("chapters/02-main.prs", "# Analysis\n\nIn @sec-intro we introduced the problem...\n\n$$ E = m c^2 $$\n"),
     (
-        "literatur.bib",
-        "@book{mueller2020,\n  author = {Müller, Anna},\n  title = {Ein Buch über X},\n  publisher = {Verlag},\n  year = {2020},\n  address = {Berlin}\n}\n",
+        "references.bib",
+        "@book{miller2020,\n  author = {Miller, Anna},\n  title = {A Study of X},\n  publisher = {Academic Press},\n  year = {2020},\n  address = {London}\n}\n",
     ),
 ];
 
@@ -129,51 +145,51 @@ const REPORT: &[(&str, &str)] = &[
     (
         "+document.prs",
         r#"---
-title: Konzept
-author: Team
+title: Technical Proposal
+author: Engineering Team
 use:
   - std/norm/report
   - std/comp/title-page
   - std/comp/toc
 ---
-<Report title="Konzept">
-  <title-page title="Konzept" subtitle="Version 1.0" date="Dezember 2026"/>
+<Report title="Technical Proposal">
+  <title-page title="Technical Proposal" subtitle="Version 1.0" date="December 2026"/>
 
   <toc/>
 
-  <Include src="kapitel/*.prs"/>
+  <Include src="chapters/*.prs"/>
 </Report>
 "#,
     ),
-    ("kapitel/01-vision.prs", "# Vision\n\n## Kernidee\n\nText …\n"),
+    ("chapters/01-vision.prs", "# Vision\n\n## Core Idea\n\nOverview...\n"),
 ];
 
 const FLYER: &[(&str, &str)] = &[
     (
         "+document.prs",
         r#"---
-title: Flyer
+title: Event Flyer
 use:
   - std/paper/flyer-third
   - flyer.css
 ---
 <flyer-third>
-  <cmp class="seite">
-    <cmp class="kopf">
-      # Großes Event
-      Samstag, 12. Juni · Stadtpark
+  <cmp class="page">
+    <cmp class="hero">
+      # Summer Festival
+      Saturday, June 12 · City Park
     </cmp>
 
-    <cmp class="raster">
-      <cmp class="kachel">**Musik**\
-      Live ab 18 Uhr</cmp>
-      <cmp class="kachel">**Essen**\
-      Regional & lecker</cmp>
-      <cmp class="kachel">**Eintritt**\
-      frei</cmp>
+    <cmp class="grid">
+      <cmp class="tile">**Music**\
+      Live from 6 PM</cmp>
+      <cmp class="tile">**Food**\
+      Local street food</cmp>
+      <cmp class="tile">**Entry**\
+      Free</cmp>
     </cmp>
 
-    <cmp class="stoerer">Gratis!</cmp>
+    <cmp class="badge">Free!</cmp>
   </cmp>
 </flyer-third>
 "#,
@@ -181,32 +197,33 @@ use:
     (
         "flyer.css",
         r#"body { font-size: 10pt; }
-.seite { height: 210mm; background: #fdf6e3; }
-.kopf { background: #264653; color: white; padding: 14mm 8mm; }
-.kopf h1 { font-size: 22pt; }
-.raster { display: flex; flex-direction: column; gap: 4mm; padding: 8mm; }
-.kachel { background: white; padding: 4mm; border-radius: 3mm; text-align: center; }
-.stoerer { position: absolute; top: 10mm; right: 6mm; background: #e76f51; color: white; padding: 3mm 5mm; border-radius: 30mm; transform: rotate(-10deg); font-weight: bold; font-size: 9pt; }
+.page { height: 210mm; background: #fdf6e3; }
+.hero { background: #264653; color: white; padding: 14mm 8mm; }
+.hero h1 { font-size: 22pt; }
+.grid { display: flex; flex-direction: column; gap: 4mm; padding: 8mm; }
+.tile { background: white; padding: 4mm; border-radius: 3mm; text-align: center; }
+.badge { position: absolute; top: 10mm; right: 6mm; background: #e76f51; color: white; padding: 3mm 5mm; border-radius: 30mm; transform: rotate(-10deg); font-weight: bold; font-size: 9pt; }
 "#,
     ),
 ];
 
 pub fn new(template: &str, target: &Path) -> Result<(), Vec<Diagnostic>> {
     let files = match template.to_lowercase().as_str() {
-        "leer" | "empty" => LEER,
-        "brief" | "letter" => BRIEF,
-        "rechnung" | "invoice" => RECHNUNG,
-        "hausarbeit" | "thesis" => HAUSARBEIT,
-        "report" | "bericht" => REPORT,
+        "empty" | "blank" => EMPTY,
+        "letter" => LETTER,
+        "invoice" => INVOICE,
+        "thesis" => THESIS,
+        "report" => REPORT,
         "flyer" => FLYER,
         other => {
             return Err(vec![
-                Diagnostic::error(format!("unbekannte Vorlage `{other}`")).hint("verfügbar: leer, brief, rechnung, hausarbeit, report, flyer"),
+                Diagnostic::error(format!("unknown template `{other}`"))
+                    .hint("available templates: empty, letter, invoice, thesis, report, flyer"),
             ]);
         }
     };
     if target.exists() {
-        return Err(vec![Diagnostic::error(format!("{} existiert schon", target.display()))]);
+        return Err(vec![Diagnostic::error(format!("{} already exists", target.display()))]);
     }
     for (path, content) in files {
         let full = target.join(path);
@@ -215,6 +232,6 @@ pub fn new(template: &str, target: &Path) -> Result<(), Vec<Diagnostic>> {
         }
         std::fs::write(&full, content).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", full.display()))])?;
     }
-    println!("\x1b[1;32m✓\x1b[0m {} angelegt – bauen mit: papyros build {}", target.display(), target.display());
+    println!("\x1b[1;32m✓\x1b[0m created {} – build with: papyros build {}", target.display(), target.display());
     Ok(())
 }

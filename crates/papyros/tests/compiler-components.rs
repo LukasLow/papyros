@@ -31,7 +31,7 @@ fn komponentenname_mit_punkt_ist_ein_fehler() {
     let e = must_fail(source(&p));
     assert!(e.contains("cmp/card.v2.prs"), "Datei fehlt in der Meldung: {e}");
     assert!(e.contains("Card.v2"), "Name fehlt in der Meldung: {e}");
-    assert!(e.contains("benenne die Datei um"), "Hinweis fehlt: {e}");
+    assert!(e.contains("rename the file"), "hint missing: {e}");
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn duplikat_ueber_use_transitiv() {
         ("b/Card.prs", "B\n"),
     ]);
     let e = must_fail(source(&p));
-    assert!(e.contains("doppelt"), "Meldung unerwartet: {e}");
+    assert!(e.contains("duplicate"), "unexpected message: {e}");
     assert!(e.contains("a/Card.prs") && e.contains("b/Card.prs"), "Pfade fehlen: {e}");
 }
 
@@ -64,7 +64,7 @@ fn duplikat_direkt() {
         ("b/Card.prs", "B\n"),
     ]);
     let e = must_fail(source(&p));
-    assert!(e.contains("doppelt"), "Meldung unerwartet: {e}");
+    assert!(e.contains("duplicate"), "unexpected message: {e}");
 }
 
 // ── Topologische Sortierung ───────────────────────────────────────────
@@ -111,7 +111,7 @@ fn include_glob_ungueltig_ist_ein_fehler() {
     let p = files(&[("+document.prs", "# Titel\n\n<Include src=\"kap[1.prs\"/>\n"), ("kap/1.prs", "eins\n")]);
     let e = must_fail(source(&p));
     assert!(e.contains("kap[1.prs"), "Muster fehlt in der Meldung: {e}");
-    assert!(e.contains("Muster"), "Meldung unerwartet: {e}");
+    assert!(e.contains("glob pattern"), "unexpected message: {e}");
 }
 
 #[test]

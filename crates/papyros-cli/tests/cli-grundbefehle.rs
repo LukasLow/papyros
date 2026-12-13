@@ -12,7 +12,7 @@ use std::process::{Command, Output};
 const BIN: &str = env!("CARGO_BIN_EXE_papyros");
 
 /// Alle Vorlagen von `papyros new` (Reihenfolge wie im Hinweis der CLI).
-const VORLAGEN: [&str; 6] = ["leer", "brief", "rechnung", "hausarbeit", "report", "flyer"];
+const VORLAGEN: [&str; 6] = ["empty", "letter", "invoice", "thesis", "report", "flyer"];
 
 /// Wurzel für einen Test: frischer Ordner unter `temp`.
 fn wurzel(name: &str) -> PathBuf {
@@ -94,7 +94,7 @@ fn build_schreibt_ein_pdf_nach_dot_out() {
     // Die Zusammenfassung nennt Datei, Seiten und Format.
     let text = stdout(&out);
     assert!(text.contains("brief.pdf"), "die Zusammenfassung nennt die Datei nicht: {text}");
-    assert!(text.contains("(1 Seite)"), "die Seitenzahl fehlt: {text}");
+    assert!(text.contains("(1 page)"), "page count missing: {text}");
     assert!(text.contains("1 PDF"), "die Anzahl der Dokumente fehlt: {text}");
 }
 
@@ -106,7 +106,7 @@ fn build_meldet_fehler_mit_datei_und_zeile() {
     let out = aufruf(&["build", p.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "ein unbekanntes Element muss build scheitern lassen");
-    assert!(fehler.contains("Fehler"), "Meldung ohne „Fehler“: {fehler}");
+    assert!(fehler.contains("error"), "message missing error prefix: {fehler}");
     assert!(fehler.contains("+document.prs:3:"), "Datei und Zeile fehlen: {fehler}");
     assert!(fehler.contains("Logoo"), "der Name des Elements fehlt: {fehler}");
     // `.out/` legt `build_project` vor dem Kompilieren an; bei einem Fehler bleibt
@@ -124,7 +124,7 @@ fn check_ist_bei_gueltigem_projekt_gruen_und_schreibt_nichts() {
 
     let out = aufruf(&["check", p.to_str().unwrap()]);
     assert!(out.status.success(), "check scheiterte: {}", stderr(&out));
-    assert!(stdout(&out).contains("alles in Ordnung"), "check meldet keinen Erfolg: {}", stdout(&out));
+    assert!(stdout(&out).contains("all checks passed"), "check missing success message: {}", stdout(&out));
     assert!(stderr(&out).is_empty(), "bei einem gültigen Projekt darf nichts auf stderr stehen: {}", stderr(&out));
     assert!(!p.join(".out").exists(), "check darf kein PDF schreiben");
 }
@@ -136,8 +136,8 @@ fn check_ist_bei_fehlern_rot() {
 
     let out = aufruf(&["check", p.to_str().unwrap()]);
     assert!(!out.status.success(), "check muss bei Fehlern mit Exit-Code 1 enden");
-    assert!(stderr(&out).contains("Fehler"), "Meldung ohne „Fehler“: {}", stderr(&out));
-    assert!(!stdout(&out).contains("alles in Ordnung"), "kein Erfolg bei Fehlern: {}", stdout(&out));
+    assert!(stderr(&out).contains("error"), "message missing error prefix: {}", stderr(&out));
+    assert!(!stdout(&out).contains("all checks passed"), "no success on errors: {}", stdout(&out));
     assert!(!p.join(".out").exists(), "check darf kein PDF schreiben");
 }
 
@@ -197,7 +197,7 @@ fn new_mit_unbekannter_vorlage_nennt_die_auswahl() {
     let out = aufruf(&["new", "quatsch", ziel.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "unbekannte Vorlage muss scheitern");
-    assert!(fehler.contains("unbekannte Vorlage"), "klare Meldung erwartet: {fehler}");
+    assert!(fehler.contains("unknown template"), "expected clear message: {fehler}");
     for vorlage in VORLAGEN {
         assert!(fehler.contains(vorlage), "der Hinweis nennt `{vorlage}` nicht: {fehler}");
     }
@@ -210,10 +210,10 @@ fn new_ueberschreibt_kein_vorhandenes_verzeichnis() {
     let ziel = w.join("projekt");
     std::fs::write(&ziel, "ich bin eine Datei").expect("Datei anlegen");
 
-    let out = aufruf(&["new", "brief", ziel.to_str().unwrap()]);
+    let out = aufruf(&["new", "letter", ziel.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "ein vorhandenes Ziel muss scheitern");
-    assert!(fehler.contains("existiert schon"), "klare Meldung erwartet: {fehler}");
+    assert!(fehler.contains("already exists"), "expected clear message: {fehler}");
     assert_eq!(std::fs::read_to_string(&ziel).unwrap(), "ich bin eine Datei", "die vorhandene Datei bleibt unangetastet");
 }
 

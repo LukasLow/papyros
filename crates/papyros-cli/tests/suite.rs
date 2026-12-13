@@ -13,3 +13,5 @@ mod empty_jsonl;
 mod watch_status;
 #[path = "watch_files.rs"]
 mod watch_files;
+#[path = "cli-tooling.rs"]
+mod cli_tooling;

@@ -116,7 +116,7 @@ fn bekannte_und_paarige_tags_bleiben_tags() {
 #[test]
 fn grossgeschriebene_komponente_ohne_schliesstag_ist_ein_fehler() {
     let e = fehler("<Logo>Hallo\n");
-    assert!(e.contains("<Logo>") && e.contains("nicht geschlossen"), "{e}");
+    assert!(e.contains("<Logo>") && e.contains("unclosed"), "{e}");
 }
 
 #[test]

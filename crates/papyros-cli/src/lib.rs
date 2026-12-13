@@ -14,8 +14,8 @@ use papyros::{Diagnostic, Json, Options, Project, Severity};
 pub fn print_diags(list: &[Diagnostic]) {
     for d in list {
         let prefix = match d.severity {
-            Severity::Error => "\x1b[1;31mFehler\x1b[0m",
-            Severity::Warning => "\x1b[1;33mWarnung\x1b[0m",
+            Severity::Error => "\x1b[1;31merror\x1b[0m",
+            Severity::Warning => "\x1b[1;33mwarning\x1b[0m",
         };
         eprintln!("{prefix}: {d}");
     }
@@ -129,8 +129,8 @@ pub fn load_data(path: Option<&str>) -> Result<DataSource, Vec<Diagnostic>> {
     if records.is_empty() {
         let quelle = if path == STDIN { "stdin" } else { path };
         return Err(vec![
-            Diagnostic::error(format!("{quelle}: keine Datensätze")).hint(
-                "der Inhalt enthält keine Datenzeile – ohne `--data` rendert papyros die Beispieldaten aus `data:` im Projektkopf",
+            Diagnostic::error(format!("{quelle}: no data records found")).hint(
+                "input contains no records – omit `--data` to render default data from `data:` in frontmatter",
             ),
         ]);
     }
@@ -180,7 +180,7 @@ fn records_from(mut json: Json) -> Result<Vec<Json>, Diagnostic> {
     for (i, item) in items.into_iter().enumerate() {
         if !matches!(item, Json::Object(_)) {
             return Err(Diagnostic::error(format!(
-                "Datensatz {} im JSON-Array ist kein Objekt, sondern {}",
+                "record {} in JSON array is not an object, found {}",
                 i + 1,
                 item.type_name()
             )));
@@ -191,7 +191,7 @@ fn records_from(mut json: Json) -> Result<Vec<Json>, Diagnostic> {
 }
 
 pub fn open(m: &Matches) -> Result<(PathBuf, Project), Vec<Diagnostic>> {
-    let path = PathBuf::from(m.get_str("projekt").unwrap_or("."));
+    let path = PathBuf::from(m.get_str("project").unwrap_or("."));
     let project = Project::open(&path).map_err(|e| vec![e])?;
     Ok((path, project))
 }
@@ -219,8 +219,8 @@ pub fn out_target(path: &Path, out: Option<&str>, docs: usize, ext: &str) -> Res
             Ok(OutTarget::Stdout)
         } else {
             Err(vec![
-                Diagnostic::error(format!("`-o -` schreibt auf stdout und geht nur mit genau einem Dokument – dieser Lauf hat {docs}")).hint(
-                    "gib mit `-o ORDNER` einen Ausgabeordner an oder sorge mit `--data` für genau einen Datensatz",
+                Diagnostic::error(format!("`-o -` writes to stdout and only supports a single document – this run produced {docs}")).hint(
+                    "specify an output directory with `-o DIR` or provide a single data record",
                 ),
             ])
         };
@@ -229,9 +229,9 @@ pub fn out_target(path: &Path, out: Option<&str>, docs: usize, ext: &str) -> Res
     if docs != 1 || out.ends_with('/') || (ziel.exists() && ziel.is_dir()) {
         if ziel.exists() && !ziel.is_dir() {
             return Err(vec![Diagnostic::error(format!(
-                "{out}: ist eine Datei, erwartet wird ein Ausgabeordner ({docs} Dokumente)"
+                "{out}: is a file, expected an output directory ({docs} documents)"
             ))
-            .hint("gib einen Ordner an (`-o ORDNER`) oder sorge für genau ein Dokument")]);
+            .hint("specify a directory (`-o DIR`) or render a single document")]);
         }
         return Ok(OutTarget::Dir(ziel));
     }
@@ -290,7 +290,7 @@ pub fn build_project(
         "svg" => true,
         other => {
             return Err(vec![
-                Diagnostic::error(format!("unbekanntes Format `{other}`")).hint("erlaubt: pdf oder svg"),
+                Diagnostic::error(format!("unknown format `{other}`")).hint("allowed: pdf or svg"),
             ]);
         }
     };
@@ -298,7 +298,7 @@ pub fn build_project(
     let target = out_target(path, out, runs.len(), if as_svg { "svg" } else { "pdf" })?;
     if emit_typst && target == OutTarget::Stdout {
         return Err(vec![
-            Diagnostic::error("`--emit-typst` und `-o -` gehen nicht zusammen").hint("schreibe das PDF in eine Datei oder einen Ordner"),
+            Diagnostic::error("`--emit-typst` cannot be combined with `-o -`").hint("write the PDF to a file or directory instead"),
         ]);
     }
     match &target {
@@ -418,8 +418,8 @@ pub fn strict_fail(warnings: &[Diagnostic]) -> Result<(), Vec<Diagnostic>> {
     match warnings.len() {
         0 => Ok(()),
         n => Err(vec![
-            Diagnostic::error(format!("`--strict`: Warnungen zählen als Fehler ({n} gefunden)"))
-                .hint("ohne `--strict` endet der Lauf mit Exit-Code 0"),
+            Diagnostic::error(format!("`--strict`: warnings treated as errors ({n} found)"))
+                .hint("run without `--strict` to exit with status 0"),
         ]),
     }
 }
@@ -428,7 +428,7 @@ pub fn strict_fail(warnings: &[Diagnostic]) -> Result<(), Vec<Diagnostic>> {
 fn mit_datensatz(errors: &mut [Diagnostic], idx: Option<usize>) {
     let Some(i) = idx else { return };
     for d in errors {
-        d.message = format!("Datensatz {}: {}", i + 1, d.message);
+        d.message = format!("record {}: {}", i + 1, d.message);
     }
 }
 
@@ -479,11 +479,11 @@ pub fn pack(dir: &Path) -> Result<(), Vec<Diagnostic>> {
         let dateiname = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
         let gepackt = dateiname.ends_with(".papyros") || dateiname.ends_with(".papyros.zip");
         let fehler = if gepackt {
-            Diagnostic::error(format!("{}: bereits gepackt", dir.display()))
-                .hint("`papyros build` baut eine `.papyros`-Datei direkt; zum Ändern vorher entpacken")
+            Diagnostic::error(format!("{}: already packed", dir.display()))
+                .hint("`papyros build` compiles a `.papyros` archive directly; run `papyros unpack` to edit it")
         } else {
-            Diagnostic::error(format!("{}: ist eine Datei – `papyros pack` packt Ordner", dir.display()))
-                .hint("übergebe den Projektordner, z. B. `mein-brief.papyros/`")
+            Diagnostic::error(format!("{}: is a file – `papyros pack` packs directories", dir.display()))
+                .hint("pass a project directory, e.g. `my-letter.papyros/`")
         };
         return Err(vec![fehler]);
     }
@@ -492,11 +492,11 @@ pub fn pack(dir: &Path) -> Result<(), Vec<Diagnostic>> {
     let ordner = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     let project = Project::open(&ordner).map_err(|e| vec![e])?;
     let zip = project.to_zip().map_err(|e| vec![e])?;
-    let name = ordner.file_name().and_then(|n| n.to_str()).unwrap_or("projekt").to_string();
+    let name = ordner.file_name().and_then(|n| n.to_str()).unwrap_or("project").to_string();
     let datei = if name.ends_with(".papyros") { format!("{name}.zip") } else { format!("{name}.papyros") };
     let target = ordner.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).join(datei);
     std::fs::write(&target, zip).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", target.display()))])?;
-    println!("\x1b[1;32m✓\x1b[0m {} ({} Dateien)", target.display(), project.files().len());
+    println!("\x1b[1;32m✓\x1b[0m {} ({} files)", target.display(), project.files().len());
     Ok(())
 }
 
@@ -510,8 +510,8 @@ pub fn unpack(datei: &Path, ziel: Option<&Path>) -> Result<(), Vec<Diagnostic>> 
     let meta = std::fs::metadata(datei).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", datei.display()))])?;
     if meta.is_dir() {
         return Err(vec![
-            Diagnostic::error(format!("{}: ist ein Ordner – `papyros unpack` entpackt eine `.papyros`-Datei", datei.display()))
-                .hint("`papyros pack` macht aus einem Ordner eine `.papyros`-Datei"),
+            Diagnostic::error(format!("{}: is a directory – `papyros unpack` extracts a `.papyros` archive", datei.display()))
+                .hint("use `papyros pack` to pack a directory into a `.papyros` archive"),
         ]);
     }
     let bytes = std::fs::read(datei).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", datei.display()))])?;
@@ -519,8 +519,8 @@ pub fn unpack(datei: &Path, ziel: Option<&Path>) -> Result<(), Vec<Diagnostic>> 
     let ziel = ziel.map(Path::to_path_buf).unwrap_or_else(|| unpack_ziel(datei));
     if std::fs::read_dir(&ziel).is_ok_and(|e| e.flatten().next().is_some()) {
         return Err(vec![
-            Diagnostic::error(format!("{}: Ziel ist nicht leer", ziel.display()))
-                .hint("gib einen neuen Zielordner an oder räume ihn vorher leer"),
+            Diagnostic::error(format!("{}: destination directory is not empty", ziel.display()))
+                .hint("specify a new directory or empty it first"),
         ]);
     }
     for (pfad, inhalt) in project.files() {
@@ -530,22 +530,64 @@ pub fn unpack(datei: &Path, ziel: Option<&Path>) -> Result<(), Vec<Diagnostic>> 
         }
         std::fs::write(&datei, inhalt).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", datei.display()))])?;
     }
-    println!("\x1b[1;32m✓\x1b[0m {} ({} Dateien)", ziel.display(), project.files().len());
+    println!("\x1b[1;32m✓\x1b[0m {} ({} files)", ziel.display(), project.files().len());
     Ok(())
 }
 
 /// Zielordner für [`unpack`]: Dateiname ohne `.zip`/`.papyros`, daneben.
 pub fn unpack_ziel(datei: &Path) -> PathBuf {
-    let name = datei.file_name().and_then(|n| n.to_str()).unwrap_or("projekt");
+    let name = datei.file_name().and_then(|n| n.to_str()).unwrap_or("project");
     let name = name.strip_suffix(".zip").unwrap_or(name);
     let name = name.strip_suffix(".papyros").unwrap_or(name);
-    let name = if name.trim_matches('.').is_empty() { "projekt" } else { name };
+    let name = if name.trim_matches('.').is_empty() { "project" } else { name };
     datei.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).join(name)
 }
 
-/// Standardbibliothek mit Komponenten und Props ausgeben.
+
+/// Format a `.prs` file or all `.prs` files in a project directory.
+/// When `check` is true, reports unformatted files without modifying them.
+pub fn format_path(path: &Path, check: bool) -> Result<(usize, usize), Vec<Diagnostic>> {
+    let meta = std::fs::metadata(path).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", path.display()))])?;
+    let mut files = Vec::new();
+    if meta.is_file() {
+        files.push(path.to_path_buf());
+    } else {
+        let walker = akku::fs::WalkBuilder::new(path)
+            .include_hidden(false)
+            .skip_errors(true)
+            .sort_by_name(true);
+        for entry in walker.build().flatten() {
+            if entry.is_file()
+                && entry.path.extension().and_then(|e| e.to_str()) == Some("prs")
+                && !entry.path.components().any(|c| matches!(c.as_os_str().to_str(), Some(".out" | "target" | "node_modules")))
+            {
+                files.push(entry.path);
+            }
+        }
+    }
+    let mut changed = 0usize;
+    let mut needs_fmt = Vec::new();
+    for file in &files {
+        let src = std::fs::read_to_string(file).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", file.display()))])?;
+        let formatted = papyros::fmt::format_source(&src);
+        if formatted != src {
+            changed += 1;
+            if check {
+                needs_fmt.push(Diagnostic::error(format!("{}: not formatted", file.display())));
+            } else {
+                std::fs::write(file, formatted).map_err(|e| vec![Diagnostic::error(format!("{}: {e}", file.display()))])?;
+            }
+        }
+    }
+    if check && !needs_fmt.is_empty() {
+        return Err(needs_fmt);
+    }
+    Ok((files.len(), changed))
+}
+
+/// List standard library components and their props.
 pub fn print_std() {
-    println!("Standardbibliothek – einbinden wie eigene Dateien über `use:` (Groß-/Kleinschreibung egal)\n");
+    println!("Standard library – import via `use:` just like local files (case-insensitive)\n");
     let mut current = "";
     for (path, src) in papyros::stdlib::FILES {
         let mut parts = path.split('/');
@@ -554,9 +596,9 @@ pub fn print_std() {
         if group != current {
             current = group;
             let label = match group {
-                "paper" => "std/paper/   – Papierformate, Nutzen- & Falzbögen",
-                "norm" => "std/norm/    – Normen & feste Dokument-Vorgaben",
-                "comp" => "std/comp/    – Wiederverwendbare Einzelbausteine",
+                "paper" => "std/paper/   – Paper sizes, multi-up sheets & folded brochures",
+                "norm" => "std/norm/    – Standards & document layouts",
+                "comp" => "std/comp/    – Reusable components",
                 other => other,
             };
             println!("\n{label}");
@@ -604,7 +646,7 @@ mod tests {
             let datei = temp("leer.jsonl", inhalt);
             let fehler = load_data(Some(&datei)).expect_err("leere .jsonl darf nicht wie „kein --data“ aussehen");
             assert!(fehler.iter().all(|d| d.is_error()), "harter Fehler, damit der Exit-Code 1 ist: {fehler:?}");
-            assert!(fehler[0].message.contains("keine Datensätze"), "klare Meldung: {}", fehler[0]);
+            assert!(fehler[0].message.contains("no data records"), "clear message: {}", fehler[0]);
             assert!(!fehler[0].hints.is_empty(), "Hinweis auf die Beispieldaten fehlt");
         }
     }
@@ -707,7 +749,7 @@ mod tests {
         let datei = temp("out-ziel.pdf", "alt");
         let fehler = out_target(Path::new("/tmp/papyros-testprojekt"), Some(&datei), 2, "pdf")
             .expect_err("Datei als Ziel für zwei Dokumente");
-        assert!(fehler[0].message.to_lowercase().contains("ordner"), "Meldung muss einen Ordner verlangen: {}", fehler[0]);
+        assert!(fehler[0].message.to_lowercase().contains("directory"), "message must ask for a directory: {}", fehler[0]);
     }
 
     // ------------------------------------------------- Daten aus Datei & stdin
@@ -721,8 +763,8 @@ mod tests {
     #[test]
     fn json_array_mit_nicht_objekten_ist_ein_fehler() {
         let fehler = parse_data("serie.json", "[1, 2]").expect_err("aus Zahlen wird kein Serienbrief");
-        assert!(fehler[0].message.contains("Objekt"), "klare Meldung: {}", fehler[0]);
-        assert!(fehler[0].message.contains("Datensatz 1"), "nennt den ersten Datensatz: {}", fehler[0]);
+        assert!(fehler[0].message.contains("object"), "clear message: {}", fehler[0]);
+        assert!(fehler[0].message.contains("record 1"), "mentions first record: {}", fehler[0]);
     }
 
     #[test]

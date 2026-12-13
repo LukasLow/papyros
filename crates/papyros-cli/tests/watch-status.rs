@@ -111,24 +111,24 @@ fn info_text_initialfehler() {
     // version == 0: erster Build ist fehlgeschlagen → Statuszeile statt „lade …“.
     let mut st = State::default();
     st.errors = "kaputt".to_string();
-    assert_eq!(build_info(&st), "1 Fehler");
+    assert_eq!(build_info(&st), "1 error");
     st.errors = "a\nb\nc".to_string();
-    assert_eq!(build_info(&st), "3 Fehler");
+    assert_eq!(build_info(&st), "3 errors");
     // Erfolgreicher Build: Seiten & Dauer.
     st.errors.clear();
     st.ms = 42;
-    assert_eq!(build_info(&st), "0 Seiten · 42 ms");
+    assert_eq!(build_info(&st), "0 pages · 42 ms");
     st.svgs = vec!["<svg/>".to_string()];
-    assert_eq!(build_info(&st), "1 Seite · 42 ms");
+    assert_eq!(build_info(&st), "1 page · 42 ms");
     // Noch kein Build gelaufen und kein Fehler → weiter „lade …“.
-    assert_eq!(build_info(&State::default()), "lade …");
+    assert_eq!(build_info(&State::default()), "loading ...");
 }
 
 #[test]
 fn info_text_zaehlt_warnungen() {
     let mut st = State::default();
     apply_warnings(&mut st, &[Diagnostic::warning("Titel fehlt")]);
-    assert_eq!(build_info(&st), "0 Seiten · 0 ms · 1 Warnung");
+    assert_eq!(build_info(&st), "0 pages · 0 ms · 1 warning");
     apply_warnings(
         &mut st,
         &[
@@ -136,7 +136,7 @@ fn info_text_zaehlt_warnungen() {
             Diagnostic::warning("Bild fehlt"),
         ],
     );
-    assert_eq!(build_info(&st), "0 Seiten · 0 ms · 2 Warnungen");
+    assert_eq!(build_info(&st), "0 pages · 0 ms · 2 warnings");
 }
 
 #[test]

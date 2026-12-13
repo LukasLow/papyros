@@ -435,7 +435,7 @@ impl Md<'_> {
             return;
         }
         self.errors.push(
-            Diagnostic::error(format!("Ausdruck `{{…}}` in {was} wird nicht unterstützt")).at(self.file, line).hint(hint),
+            Diagnostic::error(format!("expression `{{...}}` is not supported in {was}")).at(self.file, line).hint(hint),
         );
     }
 
@@ -585,8 +585,8 @@ impl Md<'_> {
                         }
                         // `{ausdruck}` in Pfad/Alternativtext kann Markdown nicht auflösen.
                         let url_chars: Vec<char> = url.chars().collect();
-                        self.ausdruck_im_ziel(&alt, at, "einem Markdown-Bild (Alternativtext)", IMG_HINT);
-                        self.ausdruck_im_ziel(&url_chars, at, "einem Markdown-Bildpfad `![…]({…})`", IMG_HINT);
+                        self.ausdruck_im_ziel(&alt, at, "Markdown image alt text", IMG_HINT);
+                        self.ausdruck_im_ziel(&url_chars, at, "Markdown image path `![...]({...})`", IMG_HINT);
                         let alt = strip_placeholders(&alt);
                         let src = strip_placeholders(&url_chars);
                         out.push(Inline::Image { src, alt, width, line: at });
@@ -633,7 +633,7 @@ impl Md<'_> {
                         let at = line_at(c, line, i);
                         let body = self.inline_range(&text, at);
                         let url_chars: Vec<char> = url.chars().collect();
-                        self.ausdruck_im_ziel(&url_chars, at, "einer Markdown-URL `[…]({…})`", LINK_HINT);
+                        self.ausdruck_im_ziel(&url_chars, at, "Markdown link URL `[...]({...})`", LINK_HINT);
                         let url = strip_placeholders(&url_chars);
                         out.push(Inline::Link { url, body });
                         i = end;
@@ -826,8 +826,8 @@ fn line_at(c: &[char], base: usize, upto: usize) -> usize {
     base + c[..upto.min(c.len())].iter().filter(|&&ch| ch == '\n').count()
 }
 
-const LINK_HINT: &str = "Markdown-Links kennen keine Ausdrücke – schreibe den Link als `<typst>#std.link(\"…\")[…]</typst>`";
-const IMG_HINT: &str = "nutze `<figure src={…}/>` (std/comp/figure) oder `<typst>` statt Markdown für Bilder aus Daten";
+const LINK_HINT: &str = "Markdown links do not support expressions – write `<typst>#std.link(\"...\")[...]</typst>` instead";
+const IMG_HINT: &str = "use `<figure src={...}/>` (std/comp/figure) or `<typst>` instead of Markdown for dynamic images";
 
 /// Steckt ein Platzhalter (Ausdruck/Element) im Ziel?
 fn has_placeholder(c: &[char]) -> bool {

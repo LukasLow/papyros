@@ -59,7 +59,7 @@ impl fmt::Display for Diagnostic {
         }
         write!(f, "{}", self.message)?;
         for hint in &self.hints {
-            write!(f, "\n  hinweis: {hint}")?;
+            write!(f, "\n  hint: {hint}")?;
         }
         Ok(())
     }

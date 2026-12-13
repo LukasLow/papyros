@@ -1,7 +1,7 @@
 ---
-# Literaturverzeichnis (benötigt eine per `use: literatur.bib` eingebundene Literaturdatei).
+# Bibliography (requires a bibliography file imported via `use: references.bib`).
 props:
-  title: string = "Literaturverzeichnis"
+  title: string = "References"
 ---
 <typst>
 #std.bibliography(__pp_bib, title: title, style: __pp_cite_style)

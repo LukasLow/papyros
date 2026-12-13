@@ -1,11 +1,15 @@
 [package]
 autotests = false
 name = "papyros"
-description = "Dokumente wie Svelte-Komponenten bauen: Markdown + Komponenten + CSS, Daten rein, PDF raus."
+description = "Build documents like Svelte components: Markdown + components + CSS, data in, PDF out."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+
+[features]
+default = ["embedded-fonts"]
+embedded-fonts = ["dep:typst-kit", "typst-kit/embedded-fonts"]
 
 [dependencies]
 akku.workspace = true
@@ -13,7 +17,7 @@ typst.workspace = true
 typst-pdf.workspace = true
 typst-svg.workspace = true
 typst-layout.workspace = true
-typst-kit.workspace = true
+typst-kit = { workspace = true, optional = true }
 
 [[test]]
 name = "suite"

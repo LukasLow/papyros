@@ -38,7 +38,7 @@ fn kopfzeile_aus_bedingung_gilt_dokumentweit() {
     assert!(seiten[0].contains("KOPF"), "Seite 1 braucht die Kopfzeile: {:?}", seiten[0]);
     assert!(seiten[1].contains("KOPF"), "Seite 2 braucht die Kopfzeile: {:?}", seiten[1]);
     let w = warnings(&p);
-    assert!(w.contains("ganze Dokument"), "das Hoisten aus `{{#if}}` muss gewarnt werden: {w}");
+    assert!(w.contains("whole document"), "das Hoisten aus `{{#if}}` muss gewarnt werden: {w}");
 }
 
 #[test]

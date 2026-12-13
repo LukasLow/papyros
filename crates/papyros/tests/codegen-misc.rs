@@ -75,7 +75,7 @@ fn klassenfehler_im_grid_wird_nur_einmal_gemeldet() {
     // Ausgeben ausgewertet – der Fehler kam dadurch doppelt.
     let e = fehler("<cmp style=\"display: grid\">\n<cmp class=\"gibtsnicht\">X</cmp>\n</cmp>\n");
     // (Der Hinweis nennt die Klasse noch einmal – deshalb auf die Meldung zählen.)
-    assert_eq!(e.matches("ist nicht definiert").count(), 1, "Fehler doppelt gemeldet:\n{e}");
+    assert_eq!(e.matches("undefined CSS class").count(), 1, "Fehler doppelt gemeldet:\n{e}");
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn ausdruck_in_markdown_url_ist_ein_fehler() {
     let data = parse_json(r#"{"ziel":"https://example.com"}"#).unwrap();
     let src = "---\nprops:\n  ziel: string\n---\n[Link]({ziel})\n";
     let e = fehler_daten(src, Some(&data));
-    assert!(e.contains("Link"), "Ausdruck in Markdown-URL still geschluckt:\n{e}");
+    assert!(e.to_lowercase().contains("link"), "Ausdruck in Markdown-URL still geschluckt:\n{e}");
     assert!(!e.contains('\u{e000}'), "Platzhalter-Zeichen leckt in die Meldung:\n{e}");
     let e2 = fehler_daten(src, Some(&data));
     assert!(!e2.contains('!'), "kein Plausibilitätsfehler erwartet:\n{e2}");
@@ -181,7 +181,7 @@ fn ausdruck_im_markdown_bild_ist_ein_fehler() {
     let data = parse_json(r#"{"alt":"Logo","img":"logo.svg"}"#).unwrap();
     let src = "---\nprops:\n  alt: string\n  img: string\n---\n![{alt}]({img})\n";
     let e = fehler_daten(src, Some(&data));
-    assert!(e.contains("Bild"), "Ausdruck im Bildpfad still geschluckt:\n{e}");
+    assert!(e.to_lowercase().contains("image"), "Ausdruck im Bildpfad still geschluckt:\n{e}");
     assert!(!e.contains('\u{e000}'), "Platzhalter-Zeichen leckt in die Meldung:\n{e}");
 }
 
@@ -204,9 +204,9 @@ fn bild_fehler_meldet_die_richtige_zeile() {
 #[test]
 fn ungueltige_namen_in_grid_und_flex_werden_geprueft() {
     let e = fehler("<cmp style=\"display: grid\">\n{#each [1] as 1x}\n<cmp>a</cmp>\n{/each}\n</cmp>\n");
-    assert!(e.contains("ungültig"), "ungültiger Name in {{#each}} im Grid nicht gemeldet:\n{e}");
+    assert!(e.contains("invalid"), "ungültiger Name in {{#each}} im Grid nicht gemeldet:\n{e}");
     let e = fehler("<cmp style=\"display: grid\">\n{#each [1] as x}\n{@let 2y = 3}\n<cmp>{x}</cmp>\n{/each}\n</cmp>\n");
-    assert!(e.contains("ungültig"), "ungültiger Name in {{@let}} im Grid nicht gemeldet:\n{e}");
+    assert!(e.contains("invalid"), "ungültiger Name in {{@let}} im Grid nicht gemeldet:\n{e}");
 }
 
 #[test]

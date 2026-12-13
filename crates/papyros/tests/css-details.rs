@@ -230,8 +230,8 @@ fn columns_und_gap_reihenfolge() {
     assert_eq!(s.columns.unwrap().1.as_deref(), Some("3mm"));
 
     // Null Spalten sind ungültig.
-    assert_err("columns: 0;", "spalten");
-    assert_err("column-count: 0;", "spalten");
+    assert_err("columns: 0;", "column");
+    assert_err("column-count: 0;", "column");
 }
 
 // ── position / offsets ──────────────────────────────────────────
@@ -279,10 +279,10 @@ fn li_stylt_eintraege_nicht_die_liste() {
 #[test]
 fn parse_selector_meldet_compound_und_pseudo() {
     for (sel, needle) in [
-        (".a.b { color: red; }", "klasse"),
+        (".a.b { color: red; }", "class"),
         (".a:hover { color: red; }", "pseudo"),
         ("p:first-child { color: red; }", "pseudo"),
-        (".a > p { color: red; }", "selektor"),
+        (".a > p { color: red; }", "selector"),
     ] {
         match parse_sheet(sel, 1, "x") {
             Ok(rules) => panic!("{sel} muss ein Fehler sein, bekam {rules:?}"),
@@ -303,8 +303,8 @@ fn parse_selector_meldet_compound_und_pseudo() {
 fn font_family_cursive_leer_und_ausdruck() {
     // `cursive` gibt es nicht → Fehler statt kaputtem `()`-Wert.
     assert_err("font-family: cursive;", "cursive");
-    assert_err("font-family: ;", "schrift");
-    assert_err("font-family: \",\" ;", "schrift");
+    assert_err("font-family: ;", "font");
+    assert_err("font-family: \",\" ;", "font");
 
     let s = styled("font-family: {schrift};").unwrap();
     let font = s.text.iter().find(|(k, _)| k == "font").map(|(_, v)| v.clone()).unwrap();

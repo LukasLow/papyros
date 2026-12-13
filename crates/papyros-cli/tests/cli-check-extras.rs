@@ -90,10 +90,10 @@ fn check_meldet_fehler_aller_datensaetze() {
     let out = lauf(&["check", p.to_str().unwrap(), "--data", data.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "check mit zwei kaputten Datensätzen muss scheitern");
-    assert!(fehler.contains("Datensatz 2"), "Fehler von Datensatz 2 fehlt: {fehler}");
-    assert!(fehler.contains("Datensatz 4"), "check darf nicht beim ersten Fehler abbrechen: {fehler}");
-    assert!(!fehler.contains("Datensatz 1"), "gültige Datensätze werden nicht numeriert: {fehler}");
-    assert!(!stdout(&out).contains("alles in Ordnung"), "kein „alles in Ordnung“ bei Fehlern: {}", stdout(&out));
+    assert!(fehler.contains("record 2"), "error for record 2 missing: {fehler}");
+    assert!(fehler.contains("record 4"), "check must not stop at first error: {fehler}");
+    assert!(!fehler.contains("record 1"), "valid records not numbered: {fehler}");
+    assert!(!stdout(&out).contains("all checks passed"), "no success message on errors: {}", stdout(&out));
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn check_ohne_fehler_bleibt_gruen() {
 
     let out = lauf(&["check", p.to_str().unwrap(), "--data", data.to_str().unwrap()]);
     assert!(out.status.success(), "check scheiterte: {}", stderr(&out));
-    assert!(stdout(&out).contains("alles in Ordnung"), "Erfolgsmeldung fehlt: {}", stdout(&out));
+    assert!(stdout(&out).contains("all checks passed"), "success message missing: {}", stdout(&out));
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn check_zeigt_warnungen_aller_datensaetze() {
     let out = lauf(&["check", p.to_str().unwrap(), "--data", data.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(out.status.success(), "Warnungen sind kein Fehler: {fehler}");
-    assert_eq!(fehler.matches("Warnung").count(), 2, "eine Warnung pro Datensatz: {fehler}");
+    assert_eq!(fehler.matches("warning").count(), 2, "one warning per record: {fehler}");
 }
 
 // ------------------------------------------------------------ --emit-typst
@@ -253,7 +253,7 @@ fn unpack_in_einen_nicht_leeren_ordner_ist_ein_fehler() {
     let out = lauf(&["unpack", w.join("brief.papyros").to_str().unwrap(), ziel.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "unpack darf keinen gefüllten Ordner überschreiben");
-    assert!(fehler.contains("nicht leer"), "klare Meldung erwartet: {fehler}");
+    assert!(fehler.contains("not empty"), "expected clear message: {fehler}");
     assert_eq!(dateien(&ziel), vec!["alt.txt"], "der Zielordner bleibt unangetastet");
 }
 
@@ -265,7 +265,7 @@ fn unpack_eines_ordners_ist_ein_fehler() {
     let out = lauf(&["unpack", p.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "unpack auf einen Ordner muss scheitern");
-    assert!(fehler.contains("Ordner"), "Meldung muss auf eine .papyros-Datei verweisen: {fehler}");
+    assert!(fehler.contains("directory"), "message must refer to directory/archive: {fehler}");
 }
 
 #[test]
@@ -320,7 +320,7 @@ fn leeres_stdin_ist_ein_fehler() {
     let out = lauf_stdin(&["build", p.to_str().unwrap(), "--data", "-"], "");
     let fehler = stderr(&out);
     assert!(!out.status.success(), "leeres stdin darf nicht auf Beispieldaten zurückfallen");
-    assert!(fehler.contains("keine Datensätze"), "klare Meldung erwartet: {fehler}");
+    assert!(fehler.contains("no data records"), "expected clear message: {fehler}");
     assert!(pdfs(&p).is_empty(), "es darf kein PDF entstehen: {:?}", pdfs(&p));
 }
 
@@ -348,7 +348,7 @@ fn json_array_mit_nicht_objekten_ist_ein_fehler() {
     let out = lauf(&["build", p.to_str().unwrap(), "--data", data.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "ein Array aus Zahlen ist kein Serienbrief");
-    assert!(fehler.contains("Objekt"), "die Meldung verlangt Objekte: {fehler}");
+    assert!(fehler.contains("object"), "message must expect objects: {fehler}");
     assert!(pdfs(&p).is_empty(), "es darf kein PDF entstehen: {:?}", pdfs(&p));
 }
 
@@ -365,7 +365,7 @@ fn strict_macht_warnungen_zu_fehler() {
     let out = lauf(&["build", p.to_str().unwrap(), "--data", data.to_str().unwrap(), "--strict"]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "mit --strict muss eine Warnung den Exit-Code ≠ 0 ergeben");
-    assert!(fehler.contains("Warnung"), "die Warnung wird weiterhin gemeldet: {fehler}");
+    assert!(fehler.contains("warning"), "warning must still be printed: {fehler}");
     assert!(fehler.contains("--strict"), "die Meldung erklärt den Exit-Code: {fehler}");
     assert!(p.join(".out").join("brief.pdf").exists(), "das PDF entsteht trotzdem – nur der Exit-Code ist streng");
 }
@@ -392,6 +392,6 @@ fn strict_gilt_auch_fuer_check() {
     let out = lauf(&["check", p.to_str().unwrap(), "--data", data.to_str().unwrap(), "--strict"]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "check --strict muss bei Warnungen scheitern");
-    assert!(fehler.contains("Warnung"), "die Warnung wird weiterhin gemeldet: {fehler}");
+    assert!(fehler.contains("warning"), "warning must still be printed: {fehler}");
     assert!(fehler.contains("--strict"), "die Meldung erklärt den Exit-Code: {fehler}");
 }

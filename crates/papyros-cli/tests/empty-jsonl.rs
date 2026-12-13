@@ -62,7 +62,7 @@ fn leere_jsonl_baut_kein_pdf() {
     let out = baue(&projekt, &data);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "leere .jsonl muss mit Fehler enden, war: {}", out.status);
-    assert!(stderr.contains("keine Datensätze"), "erwartet klare Meldung, stderr war: {stderr}");
+    assert!(stderr.contains("no data records"), "expected clear message, stderr was: {stderr}");
     assert!(pdfs(&projekt).is_empty(), "es darf kein PDF entstehen, gefunden: {:?}", pdfs(&projekt));
 }
 

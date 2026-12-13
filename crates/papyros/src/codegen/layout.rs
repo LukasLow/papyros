@@ -119,7 +119,7 @@ impl<'a> Gen<'a> {
                             Item::Let { name, expr, line } => {
                                 self.mark(ctx.file, *line);
                                 if !typst_ident_ok(name) {
-                                    self.err(ctx.file, *line, format!("ungültiger Name `{name}`"));
+                                    self.err(ctx.file, *line, format!("invalid identifier `{name}`"));
                                 } else {
                                     let e = self.expr(ctx.file, *line, expr);
                                     self.w(&format!("let {name} = ({e});\n"));
@@ -356,7 +356,7 @@ impl<'a> Gen<'a> {
         if l.max_width.is_some() || l.max_height.is_some() {
             if !is_block {
                 self.warnings.push(
-                    Diagnostic::warning("`max-width`/`max-height` bei Inline-Elementen wird nicht unterstützt – nutze ein Block-Element")
+                    Diagnostic::warning("`max-width`/`max-height` is not supported on inline elements – use a block element")
                         .at(&ctx.file.path, el.line),
                 );
             } else {
@@ -364,7 +364,7 @@ impl<'a> Gen<'a> {
                 if let Some(w) = &l.max_width {
                     if let Some(b) = &l.width {
                         self.warnings.push(
-                            Diagnostic::warning(format!("`width: {b}` wird von `max-width: {w}` nach unten begrenzt – der kleinere Wert gilt"))
+                            Diagnostic::warning(format!("`width: {b}` is capped by `max-width: {w}` – the smaller value wins"))
                                 .at(&ctx.file.path, el.line),
                         );
                     }
@@ -411,13 +411,13 @@ impl<'a> Gen<'a> {
         }
         if l.flex_column {
             self.warnings.push(
-                Diagnostic::warning("`flex-wrap: wrap` wirkt nur bei `flex-direction: row` – bei `column` stapeln die Zellen ohnehin")
+                Diagnostic::warning("`flex-wrap: wrap` only applies to `flex-direction: row` – items already stack in `column`")
                     .at(&ctx.file.path, el.line),
             );
         } else if matches!(l.justify.as_deref(), Some("between") | Some("around")) {
             self.warnings.push(
                 Diagnostic::warning(format!(
-                    "`justify-content: {}` lässt sich mit `flex-wrap: wrap` nicht verteilen – die Zellen brechen links um",
+                    "`justify-content: {}` cannot distribute wrapped items with `flex-wrap: wrap` – items wrap to the left",
                     l.justify.clone().unwrap_or_default()
                 ))
                 .at(&ctx.file.path, el.line),
@@ -506,7 +506,7 @@ impl<'a> Gen<'a> {
                     }
                 }
                 None => self.warnings.push(
-                    Diagnostic::warning("position: fixed braucht feste Seitenränder in @page { margin: … } – wird wie absolute behandelt")
+                    Diagnostic::warning("position: fixed requires fixed page margins in @page { margin: ... } – treating as absolute")
                         .at(&ctx.file.path, el.line),
                 ),
             }

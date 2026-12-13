@@ -1,113 +1,110 @@
 # papyros
 
-Dokumente wie Svelte-Komponenten bauen – **Markdown + Komponenten + CSS → PDF**.
-Daten rein, PDF raus: als Rust-Funktion, CLI oder WebAssembly. Ohne LaTeX.
+Build documents like Svelte components — **Markdown + Components + CSS -> PDF**.
+Data in, PDF or SVG out: as a Rust library, CLI, or WebAssembly. No LaTeX.
 
-Alles in papyros sind **Komponenten mit `<slot/>`** – Papierformate, Normen und eigene Bausteine funktionieren genau gleich. Komponenten-Aufrufe sind case-insensitiv (`<din5008-b>` oder `<Din5008B>`), Öffnungs- und Schließtag müssen jedoch zusammenpassen.
+Everything in papyros is a **component with `<slot/>`** — paper sizes, document standards, and custom building blocks all work the same way. Component tags are case-insensitive (`<report>` or `<Report>`), while opening and closing tags must match exactly.
 
 ```prs
 ---
-use: std/norm/din5008-b
+use: std/norm/us-letter
 props:
   name: string
 ---
 <style>
 :root { --accent: #1d4e89; }
-.bescheid { text-align: center; font-size: 17pt; font-weight: bold; letter-spacing: 0.2em; color: var(--accent); }
+.banner { text-align: center; font-size: 17pt; font-weight: bold; letter-spacing: 0.2em; color: var(--accent); }
 </style>
 
-<din5008-b recipient={name} subject="Ihr Antrag">
-  Guten Tag {name},
+<us-letter recipient={name} subject="Application Status">
+  Hello {name},
 
-  <cmp class="bescheid">BEWILLIGUNGSBESCHEID</cmp>
+  <cmp class="banner">APPROVAL NOTICE</cmp>
 
-  Ihr Antrag wurde **bewilligt**.
-</din5008-b>
+  Your application has been **approved**.
+</us-letter>
 ```
 
-## Schnellstart
+## Quick Start
 
 ```sh
-cargo build --release -p papyros-cli          # baut target/release/papyros
-papyros new brief mein-brief.papyros           # Vorlagen: leer, brief, rechnung, hausarbeit, report, flyer
-papyros build mein-brief.papyros               # → mein-brief.papyros/.out/mein-brief.pdf
-papyros build mein-brief.papyros --format svg  # → SVG pro Seite in .out/
-papyros build mein-brief.papyros -o bericht.pdf # Ausgabeziel statt .out/ (`-o -` = stdout, `-o ordner` = JSONL)
-papyros watch mein-brief.papyros               # SVG-Live-Vorschau auf http://127.0.0.1:4242
-papyros build rechnung.papyros --data kunden.jsonl   # Serienbrief: ein PDF pro Zeile
-papyros build brief.papyros --data adressen.json      # JSON-Array [{…}, {…}] = ein PDF pro Objekt
-cat adressen.jsonl | papyros build brief.papyros --data -  # Daten aus der Pipe (JSON oder JSONL)
-papyros check brief.papyros --strict           # prüfen; Warnungen gelten als Fehler (CI)
-papyros unpack brief.papyros                   # .papyros-Datei → Ordner (Gegenstück zu pack)
-papyros std                                    # alle eingebauten std/-Komponenten anzeigen
+cargo build --release -p papyros-cli               # builds target/release/papyros
+papyros new letter my-letter.papyros               # templates: empty, letter, invoice, thesis, report, flyer
+papyros build my-letter.papyros                    # -> my-letter.papyros/.out/my-letter.pdf
+papyros build my-letter.papyros --format svg       # -> one SVG per page in .out/
+papyros build my-letter.papyros -o report.pdf      # custom target (`-o -` = stdout, `-o dir` = batch)
+papyros watch my-letter.papyros                    # live SVG preview at http://127.0.0.1:4242
+papyros build invoice.papyros --data rows.jsonl    # batch render: one PDF per line
+papyros build letter.papyros --data items.json     # JSON array [{...}, {...}] = one PDF per object
+cat rows.jsonl | papyros build letter.papyros -d - # read data from stdin (JSON or JSONL)
+papyros check letter.papyros --strict              # validate; treat warnings as errors (CI)
+papyros schema invoice.papyros                     # export declared props as JSON Schema
+papyros fmt my-letter.papyros                      # format .prs files (`--check` for CI)
+papyros pack my-letter.papyros                     # pack directory into a single .papyros archive
+papyros unpack my-letter.papyros                   # extract .papyros archive back to a directory
+papyros std                                        # list all built-in std/ modules
 ```
 
-## Projekt
+## Project Layout
 
 ```
-mein-projekt.papyros/
-├── +document.prs     Einstieg – use:, data:, lang: und Komposition
-├── comp/*.prs        eigene Komponenten, eingebunden mit `use: comp/*.prs`
-├── kapitel/*.prs     Inhalt, eingebunden mit `<Include src="kapitel/*.prs"/>`
+my-project.papyros/
+├── +document.prs     Entry point – use:, data:, lang:, props:, and composition
+├── comp/*.prs        Custom components, imported with `use: comp/*.prs`
+├── chapters/*.prs    Content included with `<Include src="chapters/*.prs"/>`
 ├── fonts/*.ttf       `use: fonts/*.ttf`
-├── beispiel.json     `data: beispiel.json`
-└── .out/             alle PDFs
+├── sample.json       `data: sample.json`
+└── .out/             Generated PDFs / SVGs
 ```
 
-Der Ordnername `std/` ist für die eingebaute Standardbibliothek reserviert.
-Ein einzelnes `.prs` geht auch. `papyros pack` packt einen Ordner in **eine** `.papyros`-Datei (Zip),
-`papyros unpack` holt sie wieder als Ordner heraus.
+The `std/` prefix is reserved for the built-in standard library. Single `.prs` files work standalone as well.
 
-## Standardbibliothek (`std/`)
+## Standard Library (`std/`)
 
-Eingebaut im `papyros`-Crate und einfach per `use:` wie eigene Dateien einbindbar (case-insensitiv, `.prs` optional):
+Embedded in the `papyros` crate and imported via `use:` just like local files (case-insensitive, `.prs` optional):
 
-- **`std/paper/`** – Papierformate (`a3`, `a4`, `a5`, `a6`, `a7`, `dl`, `letter`, `legal`, `postcard`, `business-card`, `slides`) sowie A4-Druck- & Falzbögen mit Marken (`flyer-third` = 3× 1/3 A4, `flyer-half`, `flyer-quarter`, `trifold-wrap`, `trifold-z`, `bifold`, `cards-sheet`)
-- **`std/norm/`** – Verbindliche Normen & feste Vorlagen (`din5008-a`, `din5008-b`, `din5008-invoice`, `us-letter`, `report`, `thesis`)
-- **`std/comp/`** – Wiederverwendbare Einzelbausteine (`german-letterwindow`, `fold-marks`, `letter-infoblock`, `letter-footer`, `signature`, `line-items`, `bank-details`, `key-value`, `title-page`, `toc`, `list-of-figures`, `bibliography`, `figure`, `page-number`, `callout`, `checklist`, `page-break`, `spacer`)
+- **`std/paper/`** – Paper sizes (`a3`, `a4`, `a5`, `a6`, `a7`, `dl`, `letter`, `legal`, `postcard`, `business-card`, `slides`) and A4 multi-up / folded sheets with crop marks (`flyer-third`, `flyer-half`, `flyer-quarter`, `trifold-wrap`, `trifold-z`, `bifold`, `cards-sheet`)
+- **`std/norm/`** – Document layouts & standards (`us-letter`, `report`, `thesis`, `din5008-a`, `din5008-b`, `din5008-invoice`)
+- **`std/comp/`** – Reusable components (`callout`, `checklist`, `figure`, `key-value`, `line-items`, `bank-details`, `signature`, `letter-footer`, `letter-infoblock`, `german-letterwindow`, `fold-marks`, `title-page`, `toc`, `list-of-figures`, `bibliography`, `page-number`, `page-break`, `spacer`)
 
-## Syntax auf einen Blick
+## Syntax at a Glance
 
-| Was | Wie |
+| Feature | Example |
 |---|---|
-| Text | Markdown: `# Titel`, `**fett**`, `*kursiv*`, Listen, Tabellen, `> Zitat`, ```` ``` ```` |
-| Gestaltung | `<cmp class="box {tone}" style="height: {size}">…</cmp>` – statisch & dynamisch; eigene Zeile = Block, im Satz = inline |
-| Styles & Theming | `<style>` mit echtem CSS, `.klassen` lokal, Element-Regeln/`@page` kaskadieren; `:root { --accent: #0f766e }` + `var(--accent)` |
-| Layout | `display: grid / flex`, `position: absolute`, `transform: rotate(-8deg)`, `columns: 2` |
-| Vektoren | `<svg src="icon.svg" width="5mm"/>` oder inline `<svg>…</svg>` (`currentColor` folgt der Textfarbe) |
-| Daten (Python-Syntax) | `{kunde.name}`, `{sum([p.menge * p.preis for p in posten]) \| eur}`, `{preis \| currency("USD")}`, `{f"Nr. {nr}"}`, `{"ja" if ok else "nein"}` |
-| Lokalisierung | `lang: de` / `lang: en` im Kopf steuert Silbentrennung, `date`, `num`, `percent`, `eur`, `currency` |
-| Logik | `{#if x}…{:else}…{/if}`, `{#each liste as p, i}…{/each}`, `{@let summe = …}` |
-| Komponenten | `<Karte titel="Hallo">Inhalt</Karte>`, darin `<slot/>`, benannt: `<cmp slot="header">` |
-| Props | im Kopf: `props: { title: string, width: length = 8cm, logo: path? }` |
-| Wissenschaft | `[@mueller2020, S. 12]`, `@kap-einleitung`, `^[Fußnote]`, Typst-Mathe `$E = m c^2$` |
-| Notausgang | `<typst>…</typst>` |
+| Prose | Markdown: `# Title`, `**bold**`, `*italic*`, lists, tables, `> quote`, ```` ``` ```` |
+| Styling | `<cmp class="box {tone}" style="height: {size}">...</cmp>` – block on its own line, inline in text |
+| CSS & Theming | `<style>` with real CSS, file-local `.classes`, cascading element/`@page` rules, `:root { --accent: #0f766e }` + `var(--accent)` |
+| Layout | `display: grid / flex`, `position: absolute / fixed`, `transform: rotate(-8deg)`, `columns: 2` |
+| Vectors | `<svg src="icon.svg" width="5mm"/>` or inline `<svg>...</svg>` (`currentColor` inherits text color) |
+| Expressions (Python-like) | `{customer.name}`, `{sum([p.qty * p.price for p in items]) \| currency("USD")}`, `{f"No. {nr}"}`, `{"yes" if ok else "no"}` |
+| Localization | `lang: en` (default) or `lang: de` controls hyphenation and `date`, `num`, `percent`, `eur`, `currency` filters |
+| Control Flow | `{#if x}...{:else}...{/if}`, `{#each items as p, i}...{/each}`, `{@let total = ...}` |
+| Components & Slots | `<Card title="Hello">Body</Card>` with `<slot/>` and named `<cmp slot="header">` |
+| Props | Frontmatter: `props: { title: string, width: length = 8cm, logo: path? }` |
+| Academic | `[@miller2020, p. 12]`, `@sec-intro`, `^[footnote]`, Typst math `$E = m c^2$` |
+| Escape Hatch | `<typst>...</typst>` |
 
-Filter: `eur`, `currency`, `num`, `percent`, `date`, `upper`, `lower`, `round`, `default`, `join`, `str`.
-Standardschrift: **Atkinson Hyperlegible** (eingebaut, kein `use:` nötig).
+Filters: `eur`, `currency`, `num`, `percent`, `date`, `upper`, `lower`, `round`, `default`, `join`, `str`.
+Default font: **Atkinson Hyperlegible** (included via the default `embedded-fonts` Cargo feature; disable with `--no-default-features` and supply fonts via project files or `FontCatalog`).
 
-## Beispiele
+## Editor Support
 
-- [`examples/bewilligungsbescheid.papyros`](examples/bewilligungsbescheid.papyros) – DIN-5008-Brief + Serienbrief (`antraege.jsonl`)
-- [`examples/rechnung.papyros`](examples/rechnung.papyros) – Rechnung nach § 14 UStG aus JSON
-- [`examples/pendel-paper.papyros`](examples/pendel-paper.papyros) – Physik-Paper: Formeln, Zitate und Diagramm, alle Zahlen aus JSON berechnet
-- [`example-papyrospitch`](example-papyrospitch) – sechsseitiger Flyer über papyros
+[`editors/vscode`](editors/vscode) – VS Code extension with syntax highlighting, file icons, live diagnostics, autocomplete, hover, go-to-definition, and formatting via `papyros lsp`.
 
-## Editor
-
-[`editors/vscode`](editors/vscode) – VS-Code-Plugin mit Syntaxhervorhebung und Datei-Icons
-
-## Als Bibliothek
+## Library Usage
 
 ```rust
-let pdf = papyros::render("# Hallo {name}", Some(r#"{"name":"Welt"}"#))?;
+let pdf = papyros::render("# Hello {name}", Some(r#"{"name":"World"}"#))?;
 ```
 
 ```js
-import init, { render } from "./pkg/papyros_wasm.js";   // scripts/build-wasm.sh
+import init, { Prepared, render, renderSvg } from "./pkg/papyros_wasm.js"; // scripts/build-wasm.sh
 await init();
-const pdf = render({ "+document.prs": quelle }, JSON.stringify(daten));
+const prepared = Prepared.fromFiles({ "+document.prs": source });
+const pdf = prepared.render(JSON.stringify(data));
+const pages = prepared.renderSvg(JSON.stringify(data));
+const schema = prepared.propsSchema();
 ```
 
-Unter der Haube übersetzt papyros nach [Typst](https://typst.app) und nutzt dessen Satz-Engine.
-Design und Entscheidungen: [`docs/DESIGN.md`](docs/DESIGN.md).
+Under the hood, papyros compiles to [Typst](https://typst.app) and uses its typesetting engine.
+See [`docs/DESIGN.md`](docs/DESIGN.md) for architecture and design details.

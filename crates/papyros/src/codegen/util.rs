@@ -32,14 +32,14 @@ impl<'a> Gen<'a> {
     }
     /// Sprache einer Datei: eigenes `lang:` oder die des Dokuments.
     pub(super) fn lang_of(&self, file: &PrsFile) -> String {
-        file.front.lang.clone().unwrap_or_else(|| self.unit.entry.front.lang.clone().unwrap_or_else(|| "de".into()))
+        file.front.lang.clone().unwrap_or_else(|| self.unit.entry.front.lang.clone().unwrap_or_else(|| "en".into()))
     }
     pub(super) fn expr(&mut self, file: &PrsFile, line: usize, e: &str) -> String {
         let lang = self.lang_of(file);
         match crate::expr::translate_lang(e, &lang) {
             Ok(t) => t,
             Err(msg) => {
-                self.err(file, line, format!("Ausdruck `{e}`: {msg}"));
+                self.err(file, line, format!("expression `{e}`: {msg}"));
                 "none".into()
             }
         }
@@ -48,15 +48,15 @@ impl<'a> Gen<'a> {
     /// egal (`Bilder/Logo.PNG` findet `bilder/logo.png`), ausgegeben wird der echte Pfad.
     pub(super) fn resolve_path(&mut self, file: &PrsFile, line: usize, src: &str) -> String {
         if src.starts_with("http://") || src.starts_with("https://") {
-            self.err(file, line, format!("`{src}`: Dateien aus dem Netz werden nicht geladen – lege die Datei ins Projekt"));
+            self.err(file, line, format!("`{src}`: remote files are not fetched – add the file to your project"));
             return "\"\"".into();
         }
         let path = join(&file.dir, src);
         let Some(real) = crate::compiler::find_path(self.files.keys(), &path) else {
             let hint = suggest(&path, self.files.keys().map(String::as_str));
-            let mut d = Diagnostic::error(format!("Datei `{path}` nicht gefunden")).at(&file.path, line);
+            let mut d = Diagnostic::error(format!("file `{path}` not found")).at(&file.path, line);
             if let Some(h) = hint {
-                d = d.hint(format!("meintest du `{h}`?"));
+                d = d.hint(format!("did you mean `{h}`?"));
             }
             self.errors.push(d);
             return quote(&format!("/{path}"));

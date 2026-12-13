@@ -67,7 +67,7 @@ impl<'a> Gen<'a> {
             }
             Inline::FootnoteRef { id, line } => {
                 let Some((file, body)) = self.footnote_body(ctx, id) else {
-                    self.err(ctx.file, *line, format!("Fußnote [^{id}] hat keine Definition `[^{id}]: …`"));
+                    self.err(ctx.file, *line, format!("footnote [^{id}] has no definition `[^{id}]: ...`"));
                     return;
                 };
                 // Zyklusschutz: `[^1]: siehe [^1]` würde sonst endlos expandieren.
@@ -75,7 +75,7 @@ impl<'a> Gen<'a> {
                 if let Some(start) = self.fn_stack.iter().position(|k| *k == key) {
                     let mut kette: Vec<String> = self.fn_stack[start..].iter().map(|(_, i)| format!("[^{i}]")).collect();
                     kette.push(format!("[^{id}]"));
-                    self.err(ctx.file, *line, format!("Fußnoten verweisen im Kreis: {}", kette.join(" → ")));
+                    self.err(ctx.file, *line, format!("circular footnote reference: {}", kette.join(" -> ")));
                     return;
                 }
                 let fctx = Ctx {
@@ -122,7 +122,7 @@ impl<'a> Gen<'a> {
             Item::Let { name, expr, line } => {
                 self.mark(ctx.file, *line);
                 if !typst_ident_ok(name) {
-                    self.err(ctx.file, *line, format!("ungültiger Name `{name}`"));
+                    self.err(ctx.file, *line, format!("invalid identifier `{name}`"));
                     return;
                 }
                 let e = self.expr(ctx.file, *line, expr);
@@ -172,7 +172,7 @@ impl<'a> Gen<'a> {
                 self.mark(ctx.file, *line);
                 let l = self.expr(ctx.file, *line, list);
                 if !typst_ident_ok(var) || index.as_ref().is_some_and(|i| !typst_ident_ok(i)) {
-                    self.err(ctx.file, *line, "ungültiger Variablenname in {#each}");
+                    self.err(ctx.file, *line, "invalid variable name in {#each}");
                     return;
                 }
                 match index {

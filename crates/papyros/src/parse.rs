@@ -36,7 +36,7 @@ pub fn parse_body(src: &str, first_line: usize, file: &str) -> Result<Body, Vec<
     let (segs, term) = p.seq(Stop::Eof);
     match term {
         Term::Eof => {}
-        _ => p.err(p.line, "unerwartetes Ende eines Blocks"),
+        _ => p.err(p.line, "unexpected end of block"),
     }
     let blocks = p.assemble(segs, false);
     if p.errors.is_empty() {
@@ -94,10 +94,10 @@ fn known_tag_name(name: &str) -> bool {
 /// `{#endif}` statt `{/if}` … Liefert den passenden Hinweis.
 fn block_tippfehler(kw: &str) -> Option<&'static str> {
     Some(match kw.to_ascii_lowercase().as_str() {
-        "else" | "elseif" | "elsif" | "elif" => "für Verzweigungen schreibe `{:else}` bzw. `{:else if bedingung}`",
-        "endif" | "fi" => "schreibe `{/if}`",
-        "endfor" | "endforeach" => "schreibe `{/each}`",
-        "for" | "foreach" => "schreibe `{#each liste as x}`",
+        "else" | "elseif" | "elsif" | "elif" => "for branches, write `{:else}` or `{:else if condition}`",
+        "endif" | "fi" => "write `{/if}`",
+        "endfor" | "endforeach" => "write `{/each}`",
+        "for" | "foreach" => "write `{#each items as x}`",
         _ => return None,
     })
 }
@@ -140,8 +140,8 @@ impl<'a> Parser<'a> {
     /// würde sonst still den ersten Wert überschreiben.
     fn push_attr(&mut self, attrs: &mut Vec<Attr>, attr: Attr) {
         if let Some(prev) = attrs.iter().find(|a| a.name.eq_ignore_ascii_case(&attr.name)) {
-            let hint = format!("das erste `{}` steht in Zeile {}", prev.name, prev.line);
-            self.err_hint(attr.line, format!("Attribut `{}` ist doppelt", attr.name), hint);
+            let hint = format!("first `{}` appears on line {}", prev.name, prev.line);
+            self.err_hint(attr.line, format!("duplicate attribute `{}`", attr.name), hint);
         }
         attrs.push(attr);
     }
@@ -385,19 +385,19 @@ impl<'a> Parser<'a> {
                             if crate::compiler::norm_key(expected) == crate::compiler::norm_key(&name) {
                                 self.err_hint(
                                     line,
-                                    format!("</{name}> passt nicht zu <{expected}> – Öffnen und Schließen müssen exakt gleich geschrieben sein"),
-                                    format!("schreibe </{expected}>"),
+                                    format!("</{name}> does not match <{expected}> – opening and closing tags must match exactly"),
+                                    format!("write </{expected}>"),
                                 );
                                 flush(&mut segs, &mut text, text_line, at_start && self.rest_blank(self.pos));
                                 return (segs, Term::Close);
                             }
                         }
-                        self.err(line, format!("</{name}> ohne passendes <{name}>"));
+                        self.err(line, format!("</{name}> has no matching <{name}>"));
                         continue;
                     }
 
                     let Some((attrs, self_closing)) = self.attrs(start + 1 + name.len()) else {
-                        self.err(line, format!("<{name} …> wird nicht mit > geschlossen"));
+                        self.err(line, format!("<{name} ...> is not closed with `>`"));
                         self.pos = self.b.len();
                         continue;
                     };
@@ -409,7 +409,7 @@ impl<'a> Parser<'a> {
                                 String::new()
                             } else {
                                 let Some(end) = self.svg_end(self.pos) else {
-                                    self.err(line, "<svg> wird nicht mit </svg> geschlossen");
+                                    self.err(line, "<svg> is not closed with </svg>");
                                     self.pos = self.b.len();
                                     continue;
                                 };
@@ -437,7 +437,7 @@ impl<'a> Parser<'a> {
                             let content_start = self.pos;
                             let content_line = self.line;
                             let Some(end) = self.find_ci(self.pos, &close) else {
-                                self.err(line, format!("<{name}> wird nicht mit {close} geschlossen"));
+                                self.err(line, format!("<{name}> is not closed with {close}"));
                                 self.pos = self.b.len();
                                 continue;
                             };
@@ -469,8 +469,8 @@ impl<'a> Parser<'a> {
                                 if term != Term::Close {
                                     self.err_hint(
                                         line,
-                                        format!("<{name}> wird nicht geschlossen"),
-                                        format!("füge </{name}> hinzu oder schreibe <{name} … />"),
+                                        format!("unclosed <{name}> tag"),
+                                        format!("add </{name}> or write <{name} ... />"),
                                     );
                                 }
                                 self.assemble(child_segs, true)
@@ -490,7 +490,7 @@ impl<'a> Parser<'a> {
                     let line = self.line;
                     let at_start = self.at_line_start(start);
                     let Some(close) = self.match_brace(start) else {
-                        self.err_hint(line, "`{` wird nicht geschlossen", "für eine geschweifte Klammer im Text schreibe \\{");
+                        self.err_hint(line, "unclosed `{`", "escape a literal brace in text as \\{");
                         text.push('{');
                         self.pos += 1;
                         continue;
@@ -515,7 +515,7 @@ impl<'a> Parser<'a> {
                         // Tippfehler wie `{#else}` oder `{#endif}` klar melden statt
                         // sie als `{#label}` durchzureichen.
                         if let Some(hint) = block_tippfehler(kw) {
-                            self.err_hint(line, format!("unbekannter Block {{#{kw}}}"), hint);
+                            self.err_hint(line, format!("unknown block {{#{kw}}}"), hint);
                             continue;
                         }
                         // `{#label}` hinter Überschriften/Formeln bleibt Text für Markdown
@@ -549,7 +549,7 @@ impl<'a> Parser<'a> {
                                             let (els, term) = self.seq(Stop::If);
                                             otherwise = Some(self.assemble(els, true));
                                             if term != Term::EndIf {
-                                                self.err(line, "{#if} wird nicht mit {/if} geschlossen");
+                                                self.err(line, "{#if} is not closed with {/if}");
                                             }
                                             break;
                                         }
@@ -558,7 +558,7 @@ impl<'a> Parser<'a> {
                                             break;
                                         }
                                         _ => {
-                                            self.err(line, "{#if} wird nicht mit {/if} geschlossen");
+                                            self.err(line, "{#if} is not closed with {/if}");
                                             branches.push((cond, body));
                                             break;
                                         }
@@ -573,7 +573,7 @@ impl<'a> Parser<'a> {
                             }
                             "each" => {
                                 let Some((list, binding)) = arg.rsplit_once(" as ") else {
-                                    self.err_hint(line, "{#each} braucht „as“", "Beispiel: {#each posten as p, i}");
+                                    self.err_hint(line, "{#each} requires `as`", "example: {#each items as item, i}");
                                     continue;
                                 };
                                 let (item, index) = match binding.split_once(',') {
@@ -582,7 +582,7 @@ impl<'a> Parser<'a> {
                                 };
                                 let (body, term) = self.seq(Stop::Each);
                                 if term != Term::EndEach {
-                                    self.err(line, "{#each} wird nicht mit {/each} geschlossen");
+                                    self.err(line, "{#each} is not closed with {/each}");
                                 }
                                 let body = self.assemble(body, true);
                                 let block = alone && self.rest_blank(self.pos);
@@ -593,12 +593,12 @@ impl<'a> Parser<'a> {
                                     self.skip_rest_of_line();
                                 }
                             }
-                            other => self.err_hint(line, format!("unbekannter Block {{#{other}}}"), "erlaubt sind {#if …} und {#each … as …}"),
+                            other => self.err_hint(line, format!("unknown block {{#{other}}}"), "allowed blocks: {#if ...} and {#each ... as ...}"),
                         }
                     } else if let Some(rest) = inner.strip_prefix(':') {
                         let rest = rest.trim();
                         if stop != Stop::If {
-                            self.err(line, format!("{{:{rest}}} außerhalb von {{#if}}"));
+                            self.err(line, format!("{{:{rest}}} outside of {{#if}}"));
                             continue;
                         }
                         // Wortgrenze: nur `{:else}` und `{:else if bedingung}`.
@@ -606,8 +606,8 @@ impl<'a> Parser<'a> {
                         let Some(after) = after else {
                             self.err_hint(
                                 line,
-                                format!("unbekannt: {{:{rest}}}"),
-                                "erlaubt sind `{:else}` und `{:else if bedingung}`",
+                                format!("unknown clause: {{:{rest}}}"),
+                                "allowed clauses: `{:else}` and `{:else if condition}`",
                             );
                             continue;
                         };
@@ -619,8 +619,8 @@ impl<'a> Parser<'a> {
                         } else {
                             self.err_hint(
                                 line,
-                                format!("unbekannt: {{:{rest}}}"),
-                                "erlaubt sind `{:else}` und `{:else if bedingung}`",
+                                format!("unknown clause: {{:{rest}}}"),
+                                "allowed clauses: `{:else}` and `{:else if condition}`",
                             );
                             continue;
                         };
@@ -634,7 +634,7 @@ impl<'a> Parser<'a> {
                             "if" if stop == Stop::If => Term::EndIf,
                             "each" if stop == Stop::Each => Term::EndEach,
                             other => {
-                                self.err(line, format!("{{/{other}}} ohne passenden Anfang"));
+                                self.err(line, format!("{{/{other}}} has no matching opening block"));
                                 continue;
                             }
                         };
@@ -647,11 +647,11 @@ impl<'a> Parser<'a> {
                             .strip_prefix("let")
                             .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace) || r.starts_with('='));
                         let Some(rest) = after else {
-                            self.err_hint(line, format!("unbekannt: {{@{rest}}}"), "erlaubt ist nur `{@let name = ausdruck}`");
+                            self.err_hint(line, format!("unknown directive: {{@{rest}}}"), "only `{@let name = expr}` is supported");
                             continue;
                         };
                         let Some((name, expr)) = rest.split_once('=') else {
-                            self.err_hint(line, "{@let} braucht ein =", "Beispiel: {@let summe = a + b}");
+                            self.err_hint(line, "{@let} requires `=`", "example: {@let total = a + b}");
                             continue;
                         };
                         flush(&mut segs, &mut text, text_line, alone);
@@ -662,7 +662,7 @@ impl<'a> Parser<'a> {
                         }
                     } else {
                         if inner.is_empty() {
-                            self.err(line, "leerer Ausdruck {}");
+                            self.err(line, "empty expression {}");
                             continue;
                         }
                         flush(&mut segs, &mut text, text_line, false);
@@ -844,7 +844,7 @@ impl<'a> Parser<'a> {
             }
             let name = self.s[start..self.pos].to_string();
             if name.is_empty() {
-                self.err(line, format!("unerwartetes Zeichen im Tag: {:?}", self.b[self.pos] as char));
+                self.err(line, format!("unexpected character in tag: {:?}", self.b[self.pos] as char));
                 self.pos += 1;
                 continue;
             }
@@ -865,7 +865,7 @@ impl<'a> Parser<'a> {
             match self.b.get(self.pos)? {
                 q @ (b'"' | b'\'') => {
                     let Some((raw, end)) = self.quoted_attr_value(*q) else {
-                        self.err(line, format!("Attributwert von `{name}` wird nicht geschlossen (offenes `{{…}}` oder fehlendes Anführungszeichen)"));
+                        self.err(line, format!("unclosed attribute value for `{name}` (unclosed `{{...}}` or missing quote)"));
                         return None;
                     };
                     self.advance_counting(end + 1);
@@ -1073,7 +1073,7 @@ mod tests {
         assert!(e[0].message.contains("<cmp>"));
         // Leerer Ausdruck
         let e = parse_body("Hallo {}", 1, "t.prs").unwrap_err();
-        assert!(e[0].message.contains("leerer Ausdruck"));
+        assert!(e[0].message.contains("empty expression"));
     }
 
     /// Wert eines Attributs als lesbarer Text (`str:`/`expr:`/`flag`).

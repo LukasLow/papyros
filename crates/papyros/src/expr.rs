@@ -46,7 +46,7 @@ pub fn translate(src: &str) -> Result<String, String> {
 pub fn translate_lang(src: &str, lang: &str) -> Result<String, String> {
     let src = src.trim();
     if src.is_empty() {
-        return Err("leerer Ausdruck".into());
+        return Err("empty expression".into());
     }
     let toks = tokenize(src)?;
     let mut p = Parser { toks, pos: 0, lang: lang.to_string() };
@@ -60,13 +60,13 @@ pub fn translate_lang(src: &str, lang: &str) -> Result<String, String> {
 
 fn unexpected_hint(tok: &str) -> String {
     match tok {
-        "&&" => "`&&` gibt es nicht – nutze `and`".into(),
-        "||" => "`||` gibt es nicht – nutze `or`".into(),
-        "!" => "`!` gibt es nicht – nutze `not`".into(),
-        "===" => "`===` gibt es nicht – nutze `==`".into(),
-        "!==" => "`!==` gibt es nicht – nutze `!=`".into(),
-        "?" => "`a ? b : c` gibt es nicht – nutze Python-Syntax `b if a else c`".into(),
-        other => format!("unerwartetes Token `{other}` im Ausdruck"),
+        "&&" => "`&&` is not supported – use `and`".into(),
+        "||" => "`||` is not supported – use `or`".into(),
+        "!" => "`!` is not supported – use `not`".into(),
+        "===" => "`===` is not supported – use `==`".into(),
+        "!==" => "`!==` is not supported – use `!=`".into(),
+        "?" => "`a ? b : c` is not supported – use Python syntax `b if a else c`".into(),
+        other => format!("unexpected token `{other}` in expression"),
     }
 }
 
@@ -141,7 +141,7 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                 out.push(Tok::Color(hex));
                 continue;
             }
-            return Err(format!("ungültige Farbe `{hex}` (erwartet z. B. #e63946)"));
+            return Err(format!("invalid color `{hex}` (expected e.g. #e63946)"));
         }
         if ch.is_ascii_digit() {
             let start = i;
@@ -298,7 +298,7 @@ fn read_fstring_raw(c: &[char], i: &mut usize, q: char) -> Result<String, String
             *i += 1;
         }
     }
-    Err("f-String wird nicht geschlossen".into())
+    Err("unterminated f-string".into())
 }
 
 fn read_string(c: &[char], i: &mut usize, q: char) -> Result<String, String> {
@@ -325,7 +325,7 @@ fn read_string(c: &[char], i: &mut usize, q: char) -> Result<String, String> {
         *i += 1;
     }
     if *i >= c.len() {
-        return Err("String wird nicht geschlossen".into());
+        return Err("unterminated string".into());
     }
     *i += 1;
     Ok(s)
@@ -422,7 +422,7 @@ impl Parser {
             self.pos += 1;
             Ok(())
         } else {
-            Err(format!("`{}` erwartet, gefunden `{}`", expected.display(), self.peek_text()))
+            Err(format!("expected `{}`, found `{}`", expected.display(), self.peek_text()))
         }
     }
 
@@ -432,13 +432,13 @@ impl Parser {
         while self.eat_op("|") {
             let name = match self.next() {
                 Some(Tok::Ident(n)) => n,
-                other => return Err(format!("Filtername nach `|` erwartet, gefunden `{}`", other.as_ref().map_or("<Ende>", Tok::display))),
+                other => return Err(format!("expected filter name after `|`, found `{}`", other.as_ref().map_or("<end>", Tok::display))),
             };
             if !FILTERS.contains(&name.as_str()) {
                 let hint = crate::diag::suggest(&name, FILTERS.iter().copied())
-                    .map(|s| format!(" – meintest du `{s}`?"))
+                    .map(|s| format!(" – did you mean `{s}`?"))
                     .unwrap_or_default();
-                return Err(format!("unbekannter Filter `{name}`{hint} (verfügbar: {})", FILTERS.join(", ")));
+                return Err(format!("unknown filter `{name}`{hint} (available: {})", FILTERS.join(", ")));
             }
             let args = if self.peek() == Some(&Tok::LParen) {
                 self.pos += 1;
@@ -468,7 +468,7 @@ impl Parser {
                 loop {
                     match self.next() {
                         Some(Tok::Ident(p)) => params.push(p),
-                        other => return Err(format!("Parametername in `lambda` erwartet, gefunden `{}`", other.as_ref().map_or("<Ende>", Tok::display))),
+                        other => return Err(format!("expected parameter name in `lambda`, found `{}`", other.as_ref().map_or("<end>", Tok::display))),
                     }
                     if self.peek() == Some(&Tok::Comma) {
                         self.pos += 1;
@@ -494,7 +494,7 @@ impl Parser {
         if self.eat_ident("if") {
             let cond = self.parse_or()?;
             if !self.eat_ident("else") {
-                return Err("`if`-Ausdruck braucht ein `else` (Beispiel: `\"ja\" if ok else \"nein\"`)".into());
+                return Err("`if` expression requires `else` (example: `\"yes\" if ok else \"no\"`)".into());
             }
             let els = self.parse_expr()?;
             return Ok(format!("(if __pp_truthy({cond}) {{ {left} }} else {{ {els} }})"));
@@ -526,7 +526,7 @@ impl Parser {
             return Ok(format!("(not __pp_truthy({inner}))"));
         }
         if self.is_op("!") {
-            return Err("`!` gibt es nicht – nutze `not`".into());
+            return Err("`!` is not supported – use `not`".into());
         }
         self.parse_comparison()
     }
@@ -568,8 +568,8 @@ impl Parser {
                     self.pos += 2;
                     "not in"
                 }
-                Some(Tok::Op(s)) if s == "===" => return Err("`===` gibt es nicht – nutze `==`".into()),
-                Some(Tok::Op(s)) if s == "!==" => return Err("`!==` gibt es nicht – nutze `!=`".into()),
+                Some(Tok::Op(s)) if s == "===" => return Err("`===` is not supported – use `==`".into()),
+                Some(Tok::Op(s)) if s == "!==" => return Err("`!==` is not supported – use `!=`".into()),
                 _ => break,
             };
             let rhs = self.parse_add()?;
@@ -658,7 +658,7 @@ impl Parser {
                     self.pos += 1;
                     let field = match self.next() {
                         Some(Tok::Ident(f)) => f,
-                        other => return Err(format!("Feldname nach `.` erwartet, gefunden `{}`", other.as_ref().map_or("<Ende>", Tok::display))),
+                        other => return Err(format!("expected field name after `.`, found `{}`", other.as_ref().map_or("<end>", Tok::display))),
                     };
                     // Methodenaufruf vs. Feldzugriff
                     if self.peek() == Some(&Tok::LParen) {
@@ -740,7 +740,7 @@ impl Parser {
 
     fn parse_primary(&mut self) -> Result<String, String> {
         let Some(tok) = self.next() else {
-            return Err("Ausdruck unerwartet zu Ende".into());
+            return Err("unexpected end of expression".into());
         };
         match tok {
             Tok::Number(n) => Ok(n),
@@ -805,7 +805,7 @@ impl Parser {
             loop {
                 match self.next() {
                     Some(Tok::Ident(v)) => vars.push(v),
-                    other => return Err(format!("Variablenname nach `for` erwartet, gefunden `{}`", other.as_ref().map_or("<Ende>", Tok::display))),
+                    other => return Err(format!("expected variable name after `for`, found `{}`", other.as_ref().map_or("<end>", Tok::display))),
                 }
                 if self.peek() == Some(&Tok::Comma) {
                     self.pos += 1;
@@ -814,7 +814,7 @@ impl Parser {
                 }
             }
             if !self.eat_ident("in") {
-                return Err("`in` erwartet in List Comprehension (Beispiel: `[x * 2 for x in liste]`)".into());
+                return Err("expected `in` in list comprehension (example: `[x * 2 for x in items]`)".into());
             }
             let iter = self.parse_or()?;
             let cond = if self.eat_ident("if") { Some(self.parse_or()?) } else { None };
@@ -861,7 +861,7 @@ impl Parser {
             let key = match self.next() {
                 Some(Tok::Str(s)) => quote(&s),
                 Some(Tok::Ident(id)) => quote(&id),
-                other => return Err(format!("Dict-Schlüssel erwartet, gefunden `{}`", other.as_ref().map_or("<Ende>", Tok::display))),
+                other => return Err(format!("expected dict key, found `{}`", other.as_ref().map_or("<end>", Tok::display))),
             };
             self.expect(&Tok::Colon)?;
             let val = self.parse_expr()?;
@@ -918,8 +918,8 @@ impl Parser {
         let exactly_one = |fn_name: &str| -> Result<&str, String> {
             match args.as_slice() {
                 [a] => Ok(a.as_str()),
-                [] => Err(format!("`{fn_name}()` braucht ein Argument")),
-                _ => Err(format!("`{fn_name}()` erwartet genau ein Argument")),
+                [] => Err(format!("`{fn_name}()` requires one argument")),
+                _ => Err(format!("`{fn_name}()` expects exactly one argument")),
             }
         };
         let out = match name {
@@ -930,17 +930,17 @@ impl Parser {
                     let s = start.strip_prefix("start:").map(str::trim).unwrap_or(start);
                     format!("__pp_sum({xs}, start: {s})")
                 }
-                _ => return Err("`sum(xs)` oder `sum(xs, start)` erwartet".into()),
+                _ => return Err("expected `sum(xs)` or `sum(xs, start)`".into()),
             },
             "min" => {
                 if args.is_empty() {
-                    return Err("`min()` braucht mindestens ein Argument".into());
+                    return Err("`min()` requires at least one argument".into());
                 }
                 format!("__pp_min({})", args.join(", "))
             }
             "max" => {
                 if args.is_empty() {
-                    return Err("`max()` braucht mindestens ein Argument".into());
+                    return Err("`max()` requires at least one argument".into());
                 }
                 format!("__pp_max({})", args.join(", "))
             }
@@ -954,7 +954,7 @@ impl Parser {
                         format!("std.calc.round({x}, digits: {d})")
                     }
                 }
-                _ => return Err("`round(x)` oder `round(x, stellen)` erwartet".into()),
+                _ => return Err("expected `round(x)` or `round(x, digits)`".into()),
             },
             "int" => format!("std.int({})", exactly_one("int")?),
             "float" => format!("__pp_num({})", exactly_one("float")?),
@@ -972,7 +972,7 @@ impl Parser {
                     }
                     format!("__pp_sorted({xs}, {})", rest.join(", "))
                 }
-                [] => return Err("`sorted()` braucht ein Argument".into()),
+                [] => return Err("`sorted()` requires an argument".into()),
             },
             "reversed" => format!("__pp_iter({}).rev()", exactly_one("reversed")?),
             "range" => match args.as_slice() {
@@ -985,7 +985,7 @@ impl Parser {
                         format!("std.range({start}, {end}, step: {step})")
                     }
                 }
-                _ => return Err("`range(ende)`, `range(start, ende)` oder `range(start, ende, schritt)` erwartet".into()),
+                _ => return Err("expected `range(stop)`, `range(start, stop)`, or `range(start, stop, step)`".into()),
             },
             "enumerate" => match args.as_slice() {
                 [xs] => format!("__pp_iter({xs}).enumerate()"),
@@ -993,7 +993,7 @@ impl Parser {
                     let s = start.strip_prefix("start:").map(str::trim).unwrap_or(start);
                     format!("__pp_iter({xs}).enumerate(start: {s})")
                 }
-                _ => return Err("`enumerate(xs)` oder `enumerate(xs, start)` erwartet".into()),
+                _ => return Err("expected `enumerate(xs)` or `enumerate(xs, start)`".into()),
             },
             "any" => format!("__pp_iter({}).any(__pp_truthy)", exactly_one("any")?),
             "all" => format!("__pp_iter({}).all(__pp_truthy)", exactly_one("all")?),
@@ -1007,7 +1007,7 @@ impl Parser {
                         format!("std.calc.log({x}, base: {base})")
                     }
                 }
-                _ => return Err("`log(x)` oder `log(x, basis)` erwartet".into()),
+                _ => return Err("expected `log(x)` or `log(x, base)`".into()),
             },
             "sqrt" | "sin" | "cos" | "tan" | "floor" | "ceil" | "ln" | "exp" | "pow" => {
                 format!("std.calc.{name}({})", args.join(", "))
@@ -1080,7 +1080,7 @@ fn translate_fstring(src: &str) -> Result<String, String> {
                 }
             }
             if depth != 0 {
-                return Err("`{` im f-String wird nicht mit `}` geschlossen".into());
+                return Err("unclosed `{` in f-string (missing `}`)".into());
             }
             let inner: String = c[start..i].iter().collect();
             i += 1; // }
@@ -1091,7 +1091,7 @@ fn translate_fstring(src: &str) -> Result<String, String> {
                 lit.push('}');
                 i += 2;
             } else {
-                return Err("einzelnes `}` im f-String (für wörtliches `}` schreibe `}}`)".into());
+                return Err("single `}` in f-string (use `}}` for a literal `}`)".into());
             }
         } else {
             lit.push(c[i]);

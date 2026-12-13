@@ -30,6 +30,7 @@ fn datumsformat_laesst_woerter_stehen() {
     // Buchstabenfolgen in Wörtern (auch Großbuchstaben) sind Text, keine Platzhalter.
     let text = render_text(
         r#"---
+lang: de
 props:
   d: string
 ---
@@ -45,6 +46,7 @@ B=[{d | date("PROGRAMM D. MMMM YYYY")}]
 #[test]
 fn datumsformat_einzelne_und_doppelte_platzhalter() {
     let de = r#"---
+lang: de
 props:
   d: string
 ---
@@ -90,7 +92,7 @@ props:
     // Unmögliche Monate/Tage werden mit deutscher Meldung abgelehnt.
     for kaputt in ["2026-13-99", "2026-02-30", "2025-02-29", "2026-00-10", "06.12.2026"] {
         let err = render_err(src, Some(&format!(r#"{{"d": "{kaputt}"}}"#)));
-        assert!(err.contains("Datum im Format JJJJ-MM-TT erwartet"), "{kaputt}: {err}");
+        assert!(err.contains("expected date in YYYY-MM-DD format"), "{kaputt}: {err}");
     }
 }
 
@@ -102,10 +104,10 @@ props:
 ---
 {d | date}
 "#;
-    assert!(render_text(src, Some(r#"{"d": "2026-5-7"}"#)).contains("07.05.2026"));
+    assert!(render_text(src, Some(r#"{"d": "2026-5-7"}"#)).contains("May 7, 2026"));
     for kaputt in ["2026-13-99", "2026-02-30", "2025-02-29"] {
         let err = render_err(src, Some(&format!(r#"{{"d": "{kaputt}"}}"#)));
-        assert!(err.contains("ungültiges Datum"), "{kaputt}: {err}");
+        assert!(err.contains("invalid date"), "{kaputt}: {err}");
     }
 }
 
@@ -124,7 +126,7 @@ props:
     // Halbe Zahlen wie `1-2cm` oder `-pt` sind keine Längen.
     for kaputt in ["-pt", "1-2cm", "pt", "1.2.3cm", "12foo"] {
         let err = render_err(src, Some(&format!(r#"{{"w": "{kaputt}"}}"#)));
-        assert!(err.contains("`w`") && (err.contains("Länge erwartet") || err.contains("unbekannte Einheit")), "{kaputt}: {err}");
+        assert!(err.contains("`w`") && (err.contains("expected length") || err.contains("unknown unit")), "{kaputt}: {err}");
     }
 }
 

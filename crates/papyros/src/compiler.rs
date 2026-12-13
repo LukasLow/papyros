@@ -139,7 +139,7 @@ pub fn component_name(path: &str) -> String {
 }
 
 /// Erlaubte `use:`-Dateitypen (für Fehlermeldungen).
-const USE_TYPES_HINT: &str = "erlaubt: .prs (Komponenten), .css (Styles), .ttf/.otf (Schriften), .bib/.yml (Literatur)";
+const USE_TYPES_HINT: &str = "allowed: .prs (components), .css (styles), .ttf/.otf (fonts), .bib/.yml (bibliography)";
 
 /// Taugt ein Komponentenname als Typst-Bezeichner (`__c_<Name>`)?
 fn name_ok(name: &str) -> bool {
@@ -206,7 +206,7 @@ impl Loader<'_> {
         match String::from_utf8(bytes.clone()) {
             Ok(s) => Some(s),
             Err(_) => {
-                self.errors.push(Diagnostic::error("Datei ist kein gültiges UTF-8").in_file(path));
+                self.errors.push(Diagnostic::error("file is not valid UTF-8").in_file(path));
                 None
             }
         }
@@ -231,9 +231,9 @@ impl Loader<'_> {
             let lower_trim = lower.strip_prefix('/').unwrap_or(&lower);
             if lower_trim.starts_with("std:") {
                 self.errors.push(
-                    Diagnostic::error(format!("`{raw_pattern}`: die alte `std:`-Syntax gibt es nicht mehr"))
+                    Diagnostic::error(format!("`{raw_pattern}`: legacy `std:` syntax has been removed"))
                         .at(&file.path, line)
-                        .hint("nutze normale Pfade unter `std/`, z. B. `use: std/paper/a4`, `use: std/norm/din5008-b` oder `use: std/comp/german-letterwindow`"),
+                        .hint("use normal paths under `std/`, e.g. `use: std/paper/a4`, `use: std/norm/report`, or `use: std/comp/callout`"),
                 );
                 continue;
             }
@@ -247,16 +247,16 @@ impl Loader<'_> {
                     Ok(_) => {
                         let all = stdlib::all_paths();
                         let hint = suggest(lower_trim.strip_suffix(".prs").unwrap_or(lower_trim), all.iter().map(String::as_str))
-                            .map(|s| format!("meintest du `{s}`?"))
-                            .unwrap_or_else(|| "Übersicht mit `papyros std` (std/paper/…, std/norm/…, std/comp/…)".into());
+                            .map(|s| format!("did you mean `{s}`?"))
+                            .unwrap_or_else(|| "run `papyros std` to list available modules (std/paper/..., std/norm/..., std/comp/...)".into());
                         self.errors.push(
-                            Diagnostic::error(format!("`use: {raw_pattern}` findet nichts in der Standardbibliothek"))
+                            Diagnostic::error(format!("`use: {raw_pattern}` did not match anything in the standard library"))
                                 .at(&file.path, line)
                                 .hint(hint),
                         );
                     }
                     Err(e) => {
-                        self.errors.push(Diagnostic::error(format!("ungültiges Muster `{raw_pattern}`: {e}")).at(&file.path, line));
+                        self.errors.push(Diagnostic::error(format!("invalid glob pattern `{raw_pattern}`: {e}")).at(&file.path, line));
                     }
                 }
                 continue;
@@ -264,14 +264,14 @@ impl Loader<'_> {
             let matches = match use_matches(&pattern, &file.dir, self.files) {
                 Ok(m) => m,
                 Err(e) => {
-                    self.errors.push(Diagnostic::error(format!("ungültiges Muster `{raw_pattern}`: {e}")).at(&file.path, line));
+                    self.errors.push(Diagnostic::error(format!("invalid glob pattern `{raw_pattern}`: {e}")).at(&file.path, line));
                     continue;
                 }
             };
             if matches.is_empty() {
                 let full = join(&file.dir, &pattern);
-                let hint = suggest(&full, self.files.keys().map(String::as_str)).map(|s| format!("meintest du `{s}`?"));
-                let mut d = Diagnostic::error(format!("`use: {raw_pattern}` findet keine Datei")).at(&file.path, line);
+                let hint = suggest(&full, self.files.keys().map(String::as_str)).map(|s| format!("did you mean `{s}`?"));
+                let mut d = Diagnostic::error(format!("`use: {raw_pattern}` matched no files")).at(&file.path, line);
                 if let Some(h) = hint {
                     d = d.hint(h);
                 }
@@ -296,18 +296,18 @@ impl Loader<'_> {
                 let name = component_name(path);
                 if !name_ok(&name) {
                     self.errors.push(
-                        Diagnostic::error(format!("Komponenten-Datei `{path}` ergibt keinen gültigen Namen <{name}>"))
+                        Diagnostic::error(format!("component file `{path}` does not produce a valid component name <{name}>"))
                             .at(from, line)
-                            .hint(format!("erlaubt sind Buchstaben und Ziffern; benenne die Datei um ({path})")),
+                            .hint(format!("only letters and digits are allowed; rename the file ({path})")),
                     );
                     return;
                 }
                 let key = norm_key(&name);
                 if let Some(other) = self.names.get(&key) {
                     self.errors.push(
-                        Diagnostic::error(format!("Komponente <{name}> gibt es doppelt: {other} und {path}"))
+                        Diagnostic::error(format!("duplicate component <{name}>: {other} and {path}"))
                             .at(from, line)
-                            .hint("benenne eine der Dateien um"),
+                            .hint("rename one of the files"),
                     );
                     return;
                 }
@@ -330,10 +330,10 @@ impl Loader<'_> {
             "bib" | "yml" | "yaml" => self.bibs.push(path.to_string()),
             "json" | "png" | "jpg" | "jpeg" | "svg" | "gif" | "webp" | "pdf" => {}
             "" => self.errors.push(
-                Diagnostic::error(format!("`use:` braucht eine Dateiendung ({path})")).at(from, line).hint(USE_TYPES_HINT),
+                Diagnostic::error(format!("`use:` requires a file extension ({path})")).at(from, line).hint(USE_TYPES_HINT),
             ),
             other => self.errors.push(
-                Diagnostic::error(format!("`use:` kennt den Dateityp `.{other}` nicht ({path})")).at(from, line).hint(USE_TYPES_HINT),
+                Diagnostic::error(format!("`use:` does not recognize file type `.{other}` ({path})")).at(from, line).hint(USE_TYPES_HINT),
             ),
         }
     }
@@ -357,13 +357,13 @@ impl Loader<'_> {
                 Err(e) => {
                     // `kap[1.prs` darf nicht stillschweigend nichts einbinden.
                     self.errors.push(
-                        Diagnostic::error(format!("<Include src=\"{src}\">: ungültiges Muster: {e}")).at(&file.path, line),
+                        Diagnostic::error(format!("<Include src=\"{src}\">: invalid glob pattern: {e}")).at(&file.path, line),
                     );
                     continue;
                 }
             };
             if paths.is_empty() {
-                self.errors.push(Diagnostic::error(format!("<Include src=\"{src}\"> findet keine Datei")).at(&file.path, line));
+                self.errors.push(Diagnostic::error(format!("<Include src=\"{src}\"> matched no files")).at(&file.path, line));
             }
             for p in paths {
                 if self.includes.contains_key(&p) || p == file.path {
@@ -435,7 +435,7 @@ pub fn load(files: &BTreeMap<String, Vec<u8>>, entry: &str) -> Result<Unit, Vec<
     };
     if let Some(conflict) = files.keys().find(|k| k.to_lowercase().starts_with("std/")) {
         l.errors.push(
-            Diagnostic::error(format!("Der Ordner `std/` ist für die eingebaute Standardbibliothek reserviert (gefunden: `{conflict}`)"))
+            Diagnostic::error(format!("the `std/` directory is reserved for the built-in standard library (found: `{conflict}`)"))
                 .hint("benenne den Ordner im Projekt um, z. B. `comp/`"),
         );
         return Err(l.errors);
@@ -443,7 +443,7 @@ pub fn load(files: &BTreeMap<String, Vec<u8>>, entry: &str) -> Result<Unit, Vec<
     l.seen.insert(entry.to_lowercase());
     let Some(entry_file) = l.load(entry) else {
         if l.errors.is_empty() {
-            l.errors.push(Diagnostic::error(format!("Einstiegsdatei `{entry}` nicht gefunden")));
+            l.errors.push(Diagnostic::error(format!("entry file `{entry}` not found")));
         }
         return Err(l.errors);
     };

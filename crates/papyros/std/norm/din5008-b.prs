@@ -1,6 +1,7 @@
 ---
-# Geschäftsbrief nach DIN 5008 Form B (tiefgestelltes Anschriftfeld, 45 mm Briefkopf – Standard in Deutschland).
-# Slots: header (Briefkopf), info (eigener Infoblock), footer (Fußzeile), Standard = Brieftext.
+# German DIN 5008 Form B business letter (lowered address window, 45 mm header).
+# Slots: header, info, footer, default = letter body.
+lang: de
 use:
   - std/comp/german-letterwindow
   - std/comp/fold-marks

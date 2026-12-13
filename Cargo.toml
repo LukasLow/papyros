@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/papyros", "crates/papyros-cli", "crates/papyros-wasm"]
+members = ["crates/papyros", "crates/papyros-lsp", "crates/papyros-cli", "crates/papyros-wasm"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,12 +10,13 @@ repository = "https://github.com/LukasLow/papyros"
 
 [workspace.dependencies]
 papyros = { path = "crates/papyros" }
+papyros-lsp = { path = "crates/papyros-lsp" }
 akku = { version = "0.0.2", default-features = false }
 typst = "0.15.1"
 typst-pdf = "0.15.1"
 typst-svg = "0.15.1"
 typst-layout = "0.15.1"
-typst-kit = { version = "0.15.1", default-features = false, features = ["embedded-fonts"] }
+typst-kit = { version = "0.15.1", default-features = false }
 
 # Nur Zeilentabellen statt voller Debug-Infos: Backtraces bleiben lesbar,
 # Linken der vielen Testbinaries (je ganz Typst) wird deutlich schneller und

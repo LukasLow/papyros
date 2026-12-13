@@ -33,7 +33,7 @@ impl<'a> Gen<'a> {
                 self.w(&format!("#show: it => {}\n", wrap_expr(wr, "it")));
             }
             if styled.pre_line {
-                self.err(file, rule.line, "white-space bei body wird nicht unterstützt – nutze es an <cmp>");
+                self.err(file, rule.line, "white-space is not supported on body – apply it to <cmp>");
             }
             return;
         };
@@ -261,7 +261,7 @@ impl<'a> Gen<'a> {
             if !parts.is_empty() {
                 self.warnings.push(
                     Diagnostic::warning(format!(
-                        "{} bei `{elem}` wird nicht unterstützt – nutze eine Klasse (`<cmp class=\"…\">`) oder `padding`",
+                        "{} is not supported on `{elem}` – use a class (`<cmp class=\"...\">`) or `padding`",
                         parts.join(", ")
                     ))
                     .at(&file.path, line),
@@ -277,7 +277,7 @@ impl<'a> Gen<'a> {
             if gesetzt {
                 self.warnings.push(
                     Diagnostic::warning(format!(
-                        "{what} bei `{elem}` wird nicht unterstützt – nutze eine Klasse (`<cmp class=\"…\">`)"
+                        "{what} is not supported on `{elem}` – use a class (`<cmp class=\"...\">`)"
                     ))
                     .at(&file.path, line),
                 );
@@ -343,7 +343,7 @@ impl<'a> Gen<'a> {
             let p = join(&dir, u);
             match crate::compiler::find_path(files.keys(), &p) {
                 Some(real) => Ok(quote(&format!("/{real}"))),
-                None => Err(format!("Datei `{p}` nicht gefunden")),
+                None => Err(format!("file `{p}` not found")),
             }
         };
         match css::compute(decls, &file.path, &vars, &resolve) {

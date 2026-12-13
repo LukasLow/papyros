@@ -159,7 +159,7 @@
 }
 #let __pp_date(x) = if x == none { none } else if std.type(x) == std.datetime { x } else {
   let s = std.str(x).trim()
-  let bad() = std.panic("ungültiges Datum `" + s + "` (erwartet JJJJ-MM-TT)")
+  let bad() = std.panic("invalid date `" + s + "` (expected YYYY-MM-DD)")
   // Uhrzeit-Suffix abschneiden: `2026-12-06T10:11:12.000Z`
   let date_part = s.split("T").at(0).split("t").at(0).split(" ").at(0)
   let p = date_part.split("-")
@@ -217,14 +217,14 @@
 #let __pp_norm_key(s) = std.lower(std.str(s)).replace("-", "").replace("_", "").replace(" ", "")
 #let __pp_obj(x, defaults, required, name) = {
   if x == none { return none }
-  if std.type(x) != std.dictionary { std.panic("`" + name + "` muss ein Objekt sein") }
+  if std.type(x) != std.dictionary { std.panic("`" + name + "` must be an object") }
   let std_werte = if std.type(defaults) == std.dictionary { defaults } else { (:) }
   let felder = (:)
   for (k, _) in std_werte.pairs() { felder.insert(__pp_norm_key(k), k) }
   let werte = (:)
   for (k, v) in x.pairs() { werte.insert(felder.at(__pp_norm_key(k), default: k), v) }
   let o = std_werte + werte
-  for k in required { if k not in o or o.at(k) == none { std.panic("Feld `" + name + "." + k + "` fehlt") } }
+  for k in required { if k not in o or o.at(k) == none { std.panic("missing field `" + name + "." + k + "`") } }
   o
 }
 #let __pp_fill() = if std.type(std.text.fill) == std.color { std.text.fill.to-hex() } else { "#000000" }

@@ -1,6 +1,7 @@
 ---
-# Geschäftsbrief nach DIN 5008 Form A (hochgestelltes Anschriftfeld, 27 mm Briefkopf).
-# Slots: header (Briefkopf), info (eigener Infoblock), footer (Fußzeile), Standard = Brieftext.
+# German DIN 5008 Form A business letter (raised address window, 27 mm header).
+# Slots: header, info, footer, default = letter body.
+lang: de
 use:
   - std/comp/german-letterwindow
   - std/comp/fold-marks

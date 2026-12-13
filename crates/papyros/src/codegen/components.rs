@@ -10,7 +10,7 @@ impl<'a> Gen<'a> {
         let mut params = vec![];
         for p in &file.front.props {
             if !typst_ident_ok(&p.name) {
-                self.err(file, p.line, format!("Prop-Name `{}` ist ungültig (nur Buchstaben, Ziffern und _)", p.name));
+                self.err(file, p.line, format!("invalid prop name `{}` (only letters, digits, and `_` allowed)", p.name));
                 continue;
             }
             let mut default = self.prop_default(file, p.line, p);
@@ -174,17 +174,17 @@ impl<'a> Gen<'a> {
                 self.err(
                     ctx.file,
                     a.line,
-                    format!("<{}> hat das Attribut `{}` doppelt (schon als `{prev}` gesetzt)", el.name, a.name),
+                    format!("<{}> has duplicate attribute `{}` (already set as `{prev}`)", el.name, a.name),
                 );
             }
             let Some(p) = props.iter().find(|p| norm_key(&p.name) == akey) else {
                 let hint = suggest(&a.name, props.iter().map(|p| p.name.as_str()));
                 let known = props.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
-                let mut d = Diagnostic::error(format!("<{}> hat kein Attribut `{}`", el.name, a.name)).at(&ctx.file.path, a.line);
+                let mut d = Diagnostic::error(format!("<{}> has no attribute `{}`", el.name, a.name)).at(&ctx.file.path, a.line);
                 d = match hint {
-                    Some(h) => d.hint(format!("meintest du `{h}`?")),
-                    None if known.is_empty() => d.hint(format!("<{}> erwartet keine Attribute", el.name)),
-                    None => d.hint(format!("erlaubt: {known}")),
+                    Some(h) => d.hint(format!("did you mean `{h}`?")),
+                    None if known.is_empty() => d.hint(format!("<{}> does not accept any attributes", el.name)),
+                    None => d.hint(format!("allowed: {known}")),
                 };
                 self.errors.push(d);
                 continue;
@@ -202,7 +202,7 @@ impl<'a> Gen<'a> {
                 self.err(
                     ctx.file,
                     el.line,
-                    format!("<{}> braucht das Attribut `{}` ({}), deklariert in {}", el.name, p.name, p.ty.name(), comp.file.path),
+                    format!("<{}> requires attribute `{}` ({}), declared in {}", el.name, p.name, p.ty.name(), comp.file.path),
                 );
             }
         }
@@ -220,7 +220,7 @@ impl<'a> Gen<'a> {
                 let key = norm_key(slot);
                 if let Some(e) = named.iter_mut().find(|(k, _)| *k == key) {
                     // Zwei Elemente mit demselben Slot: der letzte gewinnt, der Fehler bleibt sichtbar.
-                    self.err(ctx.file, ch.line, format!("Slot `{slot}` ist in <{}> doppelt vergeben", el.name));
+                    self.err(ctx.file, ch.line, format!("duplicate slot `{slot}` in <{}>", el.name));
                     e.1 = child;
                 } else {
                     named.push((key, child));
@@ -234,10 +234,10 @@ impl<'a> Gen<'a> {
         }
         for (line, name, slot) in verlegt {
             self.warnings.push(
-                Diagnostic::warning(format!("`slot=\"{slot}\"` an <{name}> wird nicht als Slot von <{}> erkannt", el.name))
+                Diagnostic::warning(format!("`slot=\"{slot}\"` on <{name}> is not recognized as a slot of <{}>", el.name))
                     .at(&ctx.file.path, line)
-                    .hint("ein benannter Slot muss ein direktes Kind der Komponente sein – ohne `{#if}`/`{#each}`/Element drumherum")
-                    .hint("der Inhalt landet sonst im normalen Inhalt (`__body`)"),
+                    .hint("a named slot must be a direct child of the component – not wrapped in `{#if}`, `{#each}`, or another element")
+                    .hint("otherwise its content ends up in the default body (`__body`)"),
             );
         }
         if matches!(norm_key(&el.name).as_str(), "bibliography" | "literaturverzeichnis") {
@@ -282,7 +282,7 @@ impl<'a> Gen<'a> {
                 if matches!(p.ty, Ty::Bool | Ty::Any) {
                     "true".into()
                 } else {
-                    self.err(file, a.line, format!("`{}` braucht einen Wert ({})", a.name, p.ty.name()));
+                    self.err(file, a.line, format!("`{}` requires a value ({})", a.name, p.ty.name()));
                     "none".into()
                 }
             }
@@ -303,37 +303,37 @@ impl<'a> Gen<'a> {
             }
             AttrValue::Str(s) => {
                 let bad = |g: &mut Self, what: &str| {
-                    g.err(file, a.line, format!("<{}>: `{}` erwartet {what}, gefunden \"{s}\"", el.name, a.name));
+                    g.err(file, a.line, format!("<{}>: `{}` expects {what}, found \"{s}\"", el.name, a.name));
                     "none".to_string()
                 };
                 match &p.ty {
                     Ty::String | Ty::Any => quote(s),
                     // Eine Liste oder ein Objekt ist als Text nicht darstellbar – als String
                     // durchgereicht würde `__pp_iter`/`__pp_obj` erst zur Laufzeit scheitern.
-                    Ty::List(_) => bad(self, "eine Liste als Ausdruck, z. B. items={[\"a\", \"b\"]}"),
-                    Ty::Object(_) => bad(self, "ein Objekt als Ausdruck, z. B. kunde={name: \"…\"}"),
+                    Ty::List(_) => bad(self, "a list expression, e.g. items={[\"a\", \"b\"]}"),
+                    Ty::Object(_) => bad(self, "an object expression, e.g. customer={name: \"...\"}"),
                     Ty::Content => format!("[{}]", escape(s, true)),
                     Ty::Path => self.resolve_path(file, a.line, s),
                     Ty::Number => match s.trim().replace(',', ".").parse::<f64>() {
                         Ok(n) if n.is_finite() => format!("{n:?}"),
                         // `NaN`/`inf` parsen erfolgreich, sind in Typst aber kein Zahlenliteral.
-                        Ok(_) => bad(self, "eine endliche Zahl"),
-                        Err(_) => bad(self, "eine Zahl"),
+                        Ok(_) => bad(self, "a finite number"),
+                        Err(_) => bad(self, "a number"),
                     },
                     Ty::Int => match s.trim().parse::<i64>() {
                         Ok(n) => n.to_string(),
-                        Err(_) => bad(self, "eine ganze Zahl"),
+                        Err(_) => bad(self, "an integer"),
                     },
                     Ty::Bool => match s.trim().to_lowercase().as_str() {
                         "true" | "ja" | "wahr" => "true".into(),
                         "false" | "nein" | "falsch" => "false".into(),
-                        _ => bad(self, "true oder false"),
+                        _ => bad(self, "true or false"),
                     },
-                    Ty::Length => css::length(s).unwrap_or_else(|_| bad(self, "eine Länge wie 3cm")),
-                    Ty::Color => front::color_to_typst(s).unwrap_or_else(|_| bad(self, "eine Farbe wie #e63946")),
+                    Ty::Length => css::length(s).unwrap_or_else(|_| bad(self, "a length such as 3cm")),
+                    Ty::Color => front::color_to_typst(s).unwrap_or_else(|_| bad(self, "a color such as #e63946")),
                     Ty::Date => match crate::value::parse_date(s) {
                         Some((y, m, d)) => format!("std.datetime(year: {y}, month: {m}, day: {d})"),
-                        None => bad(self, "ein Datum JJJJ-MM-TT"),
+                        None => bad(self, "a YYYY-MM-DD date"),
                     },
                 }
             }

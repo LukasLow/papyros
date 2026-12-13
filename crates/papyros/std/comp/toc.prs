@@ -1,7 +1,7 @@
 ---
-# Inhaltsverzeichnis (Table of Contents).
+# Table of Contents.
 props:
-  title: string = "Inhaltsverzeichnis"
+  title: string = "Table of Contents"
   depth: number = 3
 ---
 <typst>

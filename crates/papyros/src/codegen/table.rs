@@ -54,7 +54,7 @@ impl<'a> Gen<'a> {
                         self.mark(ctx.file, *line);
                         // Wie in `item()`: Namen müssen gültige Typst-Bezeichner sein.
                         if !typst_ident_ok(var) || index.as_ref().is_some_and(|i| !typst_ident_ok(i)) {
-                            self.err(ctx.file, *line, "ungültiger Variablenname in {#each}");
+                            self.err(ctx.file, *line, "invalid variable name in {#each}");
                             continue;
                         }
                         let l = self.expr(ctx.file, *line, list);
@@ -85,7 +85,7 @@ impl<'a> Gen<'a> {
                         self.w(" }, ");
                     }
                     Item::Let { line, .. } => {
-                        self.err(ctx.file, *line, "{@let} direkt in einem grid/flex-Container ist nicht erlaubt – setze es davor");
+                        self.err(ctx.file, *line, "{@let} is not allowed directly inside a grid/flex container – move it before the container");
                     }
                     Item::Element(el) => {
                         // Stil genau einmal auswerten: er entscheidet über `display: none`,
@@ -159,7 +159,7 @@ impl<'a> Gen<'a> {
                 && let Item::Let { name, expr, line } = item.as_ref()
             {
                 if !typst_ident_ok(name) {
-                    self.err(ctx.file, *line, format!("ungültiger Name `{name}`"));
+                    self.err(ctx.file, *line, format!("invalid identifier `{name}`"));
                     continue;
                 }
                 let e = self.expr(ctx.file, *line, expr);

@@ -50,7 +50,7 @@ fn svg(p: &Project) -> String {
 /// Dokument mit einer `<line-items>`-Tabelle, deren Positionen aus den Daten kommen.
 fn rechnung(extra: &str) -> Project {
     dokument(&format!(
-        "---\nuse: std/comp/line-items\nprops:\n  posten: list\n---\n<line-items items={{posten}} {extra}/>\n"
+        "---\nlang: de\nuse: std/comp/line-items\nprops:\n  posten: list\n---\n<line-items items={{posten}} {extra}/>\n"
     ))
 }
 

@@ -17,9 +17,11 @@ pub mod compiler;
 pub mod css;
 pub mod diag;
 pub mod expr;
+pub mod fmt;
 pub mod front;
 pub mod markdown;
 pub mod parse;
+pub mod schema;
 pub mod stdlib;
 pub mod value;
 mod world;
@@ -27,8 +29,9 @@ mod world;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-pub use akku::json::Value as Json;
+pub use akku::json::{Object as JsonObject, Value as Json};
 pub use diag::{Diagnostic, Severity};
+pub use world::{FontCatalog, FontInfo, font_infos};
 use typst::WorldExt;
 use typst::foundations::Bytes;
 use typst_layout::PagedDocument;
@@ -118,6 +121,7 @@ const MAX_FILE: u64 = 200 * 1024 * 1024;
 /// Gesamtgröße aller entpackten Dateien (Zip-Bomben-Schutz).
 const MAX_TOTAL: u64 = 256 * 1024 * 1024;
 /// Für einzelne `.prs`-Dateien: so tief wird der Nachbarordner höchstens gelesen.
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_DIR_DEPTH: usize = 3;
 
 /// Kurzform: eine `.prs`-Quelle (und optional JSON-Daten) → PDF.
@@ -128,7 +132,7 @@ pub fn render(source: &str, data_json: Option<&str>) -> Result<Vec<u8>, Vec<Diag
 }
 
 pub fn parse_json(text: &str) -> Result<Json, Diagnostic> {
-    akku::json::parse(text).map_err(|e| Diagnostic::error(format!("JSON ungültig: {e}")))
+    akku::json::parse(text).map_err(|e| Diagnostic::error(format!("invalid JSON: {e}")))
 }
 
 /// Normalisiert Projektpfade: `/`-getrennt, ohne führendes `/` oder `./`.
@@ -146,7 +150,7 @@ impl Project {
     pub fn from_source(source: &str) -> Self {
         let mut files = BTreeMap::new();
         files.insert(ENTRY.to_string(), source.as_bytes().to_vec());
-        Self { files, entry: ENTRY.into(), name: "dokument".into() }
+        Self { files, entry: ENTRY.into(), name: "document".into() }
     }
 
     /// Ein Projekt aus einer Map `Pfad → Inhalt`. Einstieg: `+document.prs`
@@ -154,14 +158,14 @@ impl Project {
     pub fn from_files(files: impl IntoIterator<Item = (String, Vec<u8>)>) -> Result<Self, Diagnostic> {
         let files: BTreeMap<String, Vec<u8>> = files.into_iter().map(|(k, v)| (norm_path(&k), v)).collect();
         let entry = find_entry(&files)?;
-        Ok(Self { files, entry, name: "dokument".into() })
+        Ok(Self { files, entry, name: "document".into() })
     }
 
     /// Gepacktes Projekt (`.papyros`-Datei = Zip).
     pub fn from_zip(bytes: &[u8]) -> Result<Self, Diagnostic> {
         use akku::archive::zip::ZipReader;
         let mut reader =
-            ZipReader::new(std::io::Cursor::new(bytes)).map_err(|e| Diagnostic::error(format!("keine gültige .papyros-Datei: {e}")))?;
+            ZipReader::new(std::io::Cursor::new(bytes)).map_err(|e| Diagnostic::error(format!("not a valid .papyros archive: {e}")))?;
         // macOS-Gelumpe (`__MACOSX/`, `._*` AppleDouble, `.DS_Store`) raus – sonst
         // verdrängen Ressourcen-Gabeln die echten Dateien.
         let entries: Vec<_> =
@@ -173,10 +177,10 @@ impl Project {
             total += data.len() as u64;
             if total > MAX_TOTAL {
                 return Err(Diagnostic::error(format!(
-                    "Gepacktes Projekt ist entpackt größer als {} MiB",
+                    "unpacked archive exceeds {} MiB limit",
                     MAX_TOTAL / (1024 * 1024)
                 ))
-                .hint("entferne große Dateien aus der `.papyros`-Datei (z. B. Bilder vorher verkleinern)"));
+                .hint("remove large files from the `.papyros` archive (e.g. downscale images first)"));
             }
             files.insert(norm_path(e.name()), data);
         }
@@ -199,7 +203,7 @@ impl Project {
             files.retain(|k, _| !k.contains('/'));
         }
         let entry = find_entry(&files)?;
-        Ok(Self { files, entry, name: "dokument".into() })
+        Ok(Self { files, entry, name: "document".into() })
     }
 
     /// Projekt von der Platte laden: Ordner, `.papyros`-Datei oder einzelne `.prs`.
@@ -210,7 +214,7 @@ impl Project {
         let mut project = if meta.is_dir() {
             let files = read_dir_files(path)?;
             if files.is_empty() {
-                return Err(Diagnostic::error(format!("{}: Ordner ist leer", path.display())));
+                return Err(Diagnostic::error(format!("{}: directory is empty", path.display())));
             }
             Self::from_files(files)?
         } else if path.extension().is_some_and(|e| e == "papyros" || e == "zip") {
@@ -259,6 +263,37 @@ impl Project {
         Ok(w.finish().map_err(|e| Diagnostic::error(e.to_string()))?.into_inner())
     }
 
+    /// Parsed frontmatter of the entry document (`Front::default()` if absent).
+    pub fn front(&self) -> Result<front::Front, Vec<Diagnostic>> {
+        let Some(bytes) = self.files.get(&self.entry) else {
+            return Err(vec![Diagnostic::error(format!("entry file `{}` not found", self.entry))]);
+        };
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| vec![Diagnostic::error(format!("{}: not valid UTF-8", self.entry)).in_file(&self.entry)])?;
+        match front::split(text) {
+            front::Head::Absent => Ok(front::Front::default()),
+            front::Head::Unclosed => Err(vec![Diagnostic::error("frontmatter opened with `---` is never closed").at(&self.entry, 1)]),
+            front::Head::Present { yaml, line, .. } => front::parse(yaml, line, &self.entry),
+        }
+    }
+
+    /// Declared `props:` of the entry document.
+    pub fn props(&self) -> Result<Vec<front::Prop>, Vec<Diagnostic>> {
+        Ok(self.front()?.props)
+    }
+
+    /// Structured JSON metadata for all declared `props:` of the entry document.
+    pub fn props_json(&self) -> Result<Json, Vec<Diagnostic>> {
+        Ok(schema::props_to_json(&self.props()?))
+    }
+
+    /// JSON Schema (Draft 2020-12) describing the expected data object for this project.
+    pub fn props_json_schema(&self) -> Result<Json, Vec<Diagnostic>> {
+        let f = self.front()?;
+        let title = f.title.as_deref().or(Some(self.name.as_str()));
+        Ok(schema::props_to_json_schema(&f.props, title, f.description.as_deref()))
+    }
+
     /// Beispieldaten aus `data:` im Kopf von `+document.prs`.
     pub fn default_data(&self) -> Result<Option<Json>, Diagnostic> {
         let Some(text) = self.files.get(&self.entry).and_then(|b| std::str::from_utf8(b).ok()) else { return Ok(None) };
@@ -268,9 +303,9 @@ impl Project {
         let full = compiler::join(&compiler::dir_of(&self.entry), &path);
         // Auch hier gilt: Groß-/Kleinschreibung ist egal (wie bei allen Dateipfaden).
         let real = compiler::find_path(self.files.keys(), &full)
-            .ok_or_else(|| Diagnostic::error(format!("Beispieldaten `{full}` (aus `data:`) nicht gefunden")).in_file(&self.entry))?;
+            .ok_or_else(|| Diagnostic::error(format!("default data file `{full}` (from `data:`) not found")).in_file(&self.entry))?;
         let bytes = &self.files[real];
-        let text = std::str::from_utf8(bytes).map_err(|_| Diagnostic::error(format!("{full}: kein UTF-8")))?;
+        let text = std::str::from_utf8(bytes).map_err(|_| Diagnostic::error(format!("{full}: not valid UTF-8")))?;
         parse_json(text).map(Some).map_err(|d| d.in_file(&full))
     }
 
@@ -280,12 +315,36 @@ impl Project {
     /// fehlendes/defektes `data:` stört nur, wenn wirklich keine Daten übergeben
     /// werden (z. B. `--data echtdaten.json` ohne mitgelieferte `beispiel.json`).
     pub fn prepare(&self) -> Result<Prepared<'_>, Vec<Diagnostic>> {
+        self.prepare_inner(None)
+    }
+
+    /// Parse project once and cache fonts with an explicit [`FontCatalog`] (eager or lazy loaders).
+    pub fn prepare_with_fonts(&self, catalog: &FontCatalog) -> Result<Prepared<'_>, Vec<Diagnostic>> {
+        self.prepare_inner(Some(catalog))
+    }
+
+    fn prepare_inner(&self, catalog: Option<&FontCatalog>) -> Result<Prepared<'_>, Vec<Diagnostic>> {
         let unit = compiler::load(&self.files, &self.entry)?;
-        // Dateien einmalig als `Bytes` (Arc) ablegen: jeder Render klont dann nur
-        // noch Zeiger statt der kompletten Dateiinhalte.
         let files: BTreeMap<String, Bytes> = self.files.iter().map(|(k, v)| (k.clone(), Bytes::new(v.clone()))).collect();
-        let fonts = world::FontCache::new(&files, &unit.fonts);
-        Ok(Prepared { project: self, unit, files, default_data: OnceLock::new(), fonts })
+        let fonts = world::FontCache::with_catalog(&files, &unit.fonts, catalog);
+        Ok(Prepared { project: ProjectRef::Borrowed(self), unit, files, default_data: OnceLock::new(), fonts })
+    }
+
+    /// Owned variant of [`Project::prepare`] (`Prepared<'static>`), suitable for FFI/WASM handles.
+    pub fn into_prepared(self) -> Result<Prepared<'static>, Vec<Diagnostic>> {
+        self.into_prepared_inner(None)
+    }
+
+    /// Owned variant of [`Project::prepare_with_fonts`] (`Prepared<'static>`).
+    pub fn into_prepared_with_fonts(self, catalog: &FontCatalog) -> Result<Prepared<'static>, Vec<Diagnostic>> {
+        self.into_prepared_inner(Some(catalog))
+    }
+
+    fn into_prepared_inner(self, catalog: Option<&FontCatalog>) -> Result<Prepared<'static>, Vec<Diagnostic>> {
+        let unit = compiler::load(&self.files, &self.entry)?;
+        let files: BTreeMap<String, Bytes> = self.files.iter().map(|(k, v)| (k.clone(), Bytes::new(v.clone()))).collect();
+        let fonts = world::FontCache::with_catalog(&files, &unit.fonts, catalog);
+        Ok(Prepared { project: ProjectRef::Owned(self), unit, files, default_data: OnceLock::new(), fonts })
     }
 
     /// Erzeugten Typst-Code liefern (zum Debuggen).
@@ -320,8 +379,23 @@ impl Project {
 }
 
 /// Vorbereitetes Projekt (geparster AST + gecachter FontBook) für schnelles Serien-Rendering.
+enum ProjectRef<'a> {
+    Borrowed(&'a Project),
+    Owned(Project),
+}
+
+impl std::ops::Deref for ProjectRef<'_> {
+    type Target = Project;
+    fn deref(&self) -> &Project {
+        match self {
+            Self::Borrowed(p) => p,
+            Self::Owned(p) => p,
+        }
+    }
+}
+
 pub struct Prepared<'a> {
-    project: &'a Project,
+    project: ProjectRef<'a>,
     unit: compiler::Unit,
     /// Projektdateien als `Bytes` (Arc) für die Typst-Welt.
     files: BTreeMap<String, Bytes>,
@@ -331,6 +405,23 @@ pub struct Prepared<'a> {
 }
 
 impl<'a> Prepared<'a> {
+    /// Declared `props:` of the entry document (already parsed).
+    pub fn props(&self) -> &[front::Prop] {
+        &self.unit.entry.front.props
+    }
+
+    /// Structured JSON metadata for all declared `props:`.
+    pub fn props_json(&self) -> Json {
+        schema::props_to_json(&self.unit.entry.front.props)
+    }
+
+    /// JSON Schema (Draft 2020-12) describing the expected data object.
+    pub fn props_json_schema(&self) -> Json {
+        let f = &self.unit.entry.front;
+        let title = f.title.as_deref().or(Some(self.project.name.as_str()));
+        schema::props_to_json_schema(&f.props, title, f.description.as_deref())
+    }
+
     /// Beispieldaten aus `data:` im Kopf – leer, wenn keine (lesbaren) vorhanden sind.
     pub fn default_data(&self) -> Option<&Json> {
         self.beispieldaten().as_ref().ok().and_then(|d| d.as_ref())
@@ -463,12 +554,12 @@ fn find_entry(files: &BTreeMap<String, Vec<u8>>) -> Result<String, Diagnostic> {
     let root_prs: Vec<&String> = files.keys().filter(|k| k.ends_with(".prs") && !k.contains('/')).collect();
     match root_prs.as_slice() {
         [one] => Ok((*one).clone()),
-        [] => Err(Diagnostic::error("kein Einstieg gefunden").hint("lege eine Datei `+document.prs` an")),
+        [] => Err(Diagnostic::error("no entry file found").hint("create a `+document.prs` file")),
         many => Err(Diagnostic::error(format!(
-            "mehrere .prs-Dateien und kein `+document.prs`: {}",
+            "multiple .prs files found and no `+document.prs`: {}",
             many.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
         ))
-        .hint("benenne die Einstiegsdatei in `+document.prs` um")),
+        .hint("rename the entry file to `+document.prs`")),
     }
 }
 
@@ -485,7 +576,7 @@ fn project_name(path: &std::path::Path) -> String {
             let n = n.strip_suffix(".zip").unwrap_or(n);
             n.strip_suffix(".papyros").or_else(|| n.strip_suffix(".prs")).unwrap_or(n).to_string()
         })
-        .unwrap_or_else(|| "dokument".into())
+        .unwrap_or_else(|| "document".into())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -546,13 +637,13 @@ fn read_dir_files_limited(root: &std::path::Path) -> Option<Vec<(String, Vec<u8>
 
 fn translate_message(msg: &str) -> String {
     if let Some(v) = msg.strip_prefix("unknown variable: ") {
-        return format!("unbekannte Variable `{v}`");
+        return format!("unknown variable `{v}`");
     }
     if let Some(rest) = msg.strip_prefix("dictionary does not contain key ") {
-        return format!("Feld {rest} gibt es nicht");
+        return format!("unknown field {rest}");
     }
     if msg.starts_with("unknown font family") {
-        return format!("{msg} – lege die Schrift in den Ordner `fonts/` und füge `use: fonts/*.ttf` hinzu");
+        return format!("{msg} – place the font in `fonts/` and add `use: fonts/*.ttf`");
     }
     msg.to_string()
 }
@@ -589,7 +680,7 @@ fn map_diag(world: &world::MemoryWorld, marks: &[(usize, String, usize)], d: &ty
     }
     if let Some(range) = world.range(d.span) {
         let gen_line = world.main_source().lines().byte_to_line(range.start).map_or(0, |l| l + 1);
-        out.hints.push(format!("intern: erzeugter Typst-Code, Zeile {gen_line}"));
+        out.hints.push(format!("internal: generated Typst code, line {gen_line}"));
     }
     out
 }

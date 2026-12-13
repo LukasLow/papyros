@@ -55,7 +55,7 @@ fn typst_schluesselwort_als_prop_ist_ein_fehler() {
     {
         let src = format!("---\nprops:\n  {kw}: string\n---\nHallo\n");
         let e = code_fehler(&Project::from_source(&src), None);
-        assert!(e.contains("Schlüsselwort"), "`{kw}` muss als Schlüsselwort gemeldet werden: {e}");
+        assert!(e.contains("keyword"), "`{kw}` must be reported as keyword: {e}");
         assert!(e.contains(kw), "Meldung ohne Namen `{kw}`: {e}");
     }
 }
@@ -76,7 +76,7 @@ fn data_prop_wird_nicht_still_ueberschrieben() {
     // `data` enthält alle Datenfelder – eine gleichnamige Prop würde still überschrieben.
     let p = Project::from_source("---\nprops:\n  data: string\n---\n{data}\n");
     let e = code_fehler(&p, Some(r#"{"data": "wert"}"#));
-    assert!(e.contains("reserviert"), "`data` muss als reserviert gemeldet werden: {e}");
+    assert!(e.contains("reserved"), "`data` must be reported as reserved: {e}");
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn reservierte_prop_namen_sind_fehler() {
     for name in ["class", "style", "slot", "slots", "__slots", "__body"] {
         let src = format!("---\nprops:\n  {name}: string\n---\nHallo\n");
         let e = code_fehler(&Project::from_source(&src), None);
-        assert!(e.contains("reserviert"), "`{name}` muss als reserviert gemeldet werden: {e}");
+        assert!(e.contains("reserved"), "`{name}` must be reported as reserved: {e}");
     }
 }
 
@@ -152,7 +152,7 @@ fn doppelte_attribute_werden_gemeldet() {
         ("cmp/karte.prs", KARTE),
     ]);
     let e = code_fehler(&p, None);
-    assert!(e.contains("doppelt"), "doppeltes Attribut nicht gemeldet: {e}");
+    assert!(e.contains("duplicate"), "duplicate attribute not reported: {e}");
     assert!(e.contains("titel"), "Meldung ohne Attributnamen: {e}");
 }
 
@@ -166,7 +166,7 @@ fn doppelte_benannte_slots_werden_gemeldet() {
         ("cmp/karte.prs", "---\n---\n<slot/>\n\n<slot name=\"fuss\"/>\n"),
     ]);
     let e = code_fehler(&p, None);
-    assert!(e.contains("doppelt"), "doppelter Slot nicht gemeldet: {e}");
+    assert!(e.contains("duplicate"), "duplicate slot not reported: {e}");
     assert!(e.contains("fuss"), "Meldung ohne Slot-Namen: {e}");
 }
 
@@ -269,14 +269,14 @@ fn liste_und_objekt_lehnen_string_attribut_ab() {
         ("cmp/probe.prs", "---\nprops:\n  liste: [string]\n---\nX\n"),
     ]);
     let e = code_fehler(&p, None);
-    assert!(e.contains("Liste"), "String für Listen-Prop nicht gemeldet: {e}");
+    assert!(e.contains("list"), "string for list prop not reported: {e}");
 
     let p = files(&[
         ("+document.prs", "---\nuse: cmp/*.prs\n---\n<Probe kunde=\"Max\"/>\n"),
         ("cmp/probe.prs", "---\nprops:\n  kunde: { name: string }\n---\nX\n"),
     ]);
     let e = code_fehler(&p, None);
-    assert!(e.contains("Objekt"), "String für Objekt-Prop nicht gemeldet: {e}");
+    assert!(e.contains("object"), "string for object prop not reported: {e}");
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn zahl_attribut_lehnt_nan_und_inf_ab() {
             ("cmp/probe.prs", "---\nprops:\n  wert: number\n---\nX\n"),
         ]);
         let e = code_fehler(&p, None);
-        assert!(e.contains("Zahl"), "`{wert}` als Zahl akzeptiert: {e}");
+        assert!(e.contains("number"), "`{wert}` accepted as number: {e}");
     }
 }
 

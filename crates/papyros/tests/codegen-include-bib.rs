@@ -53,7 +53,7 @@ fn include_zyklus_ist_ein_fehler_statt_stack_overflow() {
     ]);
     let (failed, text) = check_mit_limit(p, "Include-Zyklus");
     assert!(failed, "Zyklus muss ein Fehler sein, war aber ok: {text}");
-    assert!(text.contains("Include") && text.to_lowercase().contains("kreis"), "{text}");
+    assert!(text.contains("Include") && text.to_lowercase().contains("circular"), "{text}");
     assert!(text.contains("a.prs") && text.contains("b.prs"), "Pfadkette fehlt: {text}");
 }
 
@@ -62,7 +62,7 @@ fn fussnoten_zyklus_ist_ein_fehler_statt_stack_overflow() {
     let p = Project::from_source("Text[^1].\n\n[^1]: Siehe[^2].\n\n[^2]: wieder[^1].\n");
     let (failed, text) = check_mit_limit(p, "Fußnoten-Zyklus");
     assert!(failed, "Fußnoten-Zyklus muss ein Fehler sein: {text}");
-    assert!(text.contains("Fußnote"), "{text}");
+    assert!(text.to_lowercase().contains("footnote"), "{text}");
     assert!(text.contains("[^1]") && text.contains("[^2]"), "Kette fehlt: {text}");
 }
 
@@ -71,7 +71,7 @@ fn fussnote_in_sich_selbst_ist_ein_fehler() {
     let p = Project::from_source("Text[^1].\n\n[^1]: Siehe[^1].\n");
     let (failed, text) = check_mit_limit(p, "Fußnote in sich selbst");
     assert!(failed, "Selbstverweis muss ein Fehler sein: {text}");
-    assert!(text.contains("Fußnote") && text.contains("[^1]"), "{text}");
+    assert!(text.to_lowercase().contains("footnote") && text.contains("[^1]"), "{text}");
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn auto_bibliografie_im_report_bleibt_im_scope() {
     // Platzierung gilt `@page` der Komponente dort nicht mehr).
     let pages = p.extract_text(&opts()).expect("render");
     let seite = pages.iter().find(|s| s.contains("Addison-Wesley")).unwrap_or_else(|| panic!("Bibliografie fehlt: {pages:?}"));
-    assert!(seite.contains("Seite"), "Bibliografie-Seite ohne Fußzeile des <report>: {seite}\nSeiten: {pages:?}");
+    assert!(seite.contains("Page"), "Bibliografie-Seite ohne Fußzeile des <report>: {seite}\nSeiten: {pages:?}");
 }
 
 #[test]
@@ -183,5 +183,5 @@ fn citation_style_csl_datei_wird_geprueft() {
         Err(e) => e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n"),
     };
     assert!(errors.contains("stile/fehlt.csl"), "{errors}");
-    assert!(errors.to_lowercase().contains("nicht gefunden"), "{errors}");
+    assert!(errors.to_lowercase().contains("not found"), "{errors}");
 }

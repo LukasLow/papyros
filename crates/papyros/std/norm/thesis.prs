@@ -1,6 +1,6 @@
 ---
-# Wissenschaftliche Haus- und Abschlussarbeit (DIN A4, 3 cm Ränder, 12 pt, 1.5 Zeilenabstand, Blocksatz).
-# Alles eine normale Komponente: <Thesis title="Meine Arbeit">…</Thesis>
+# Academic paper / thesis (A4, 3 cm margins, 12 pt, 1.5 line spacing, justified text).
+# Standard component: <Thesis title="My Thesis">...</Thesis>
 props:
   title: string?
   numbering: string = "1.1"

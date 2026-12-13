@@ -118,7 +118,7 @@ fn out_stdout_mit_mehreren_dokumenten_ist_ein_fehler() {
     assert!(!out.status.success(), "-o - mit zwei Dokumenten muss scheitern");
     assert!(out.stdout.is_empty(), "kein halbes PDF auf stdout: {:?}", out.stdout.first());
     assert!(fehler.contains("stdout"), "klare Meldung erwartet, stderr war: {fehler}");
-    assert!(fehler.contains("Dokument"), "Hinweis auf genau ein Dokument fehlt: {fehler}");
+    assert!(fehler.contains("document"), "hint for single document missing: {fehler}");
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn out_datei_bei_mehreren_dokumenten_ist_ein_fehler() {
     let out = baue(&p, &["-d", data.to_str().unwrap(), "-o", ziel.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "-o Datei mit zwei Dokumenten muss scheitern");
-    assert!(fehler.contains("Ordner"), "Hinweis auf einen Ausgabeordner fehlt: {fehler}");
+    assert!(fehler.contains("directory"), "hint for output directory missing: {fehler}");
     assert_eq!(std::fs::read(&ziel).unwrap(), b"alt", "die vorhandene Datei bleibt unangetastet");
 }
 
@@ -214,7 +214,7 @@ fn pack_einzeldatei_ist_ein_fehler() {
     let out = Command::new(BIN).arg("pack").arg(&datei).output().expect("papyros startet");
     let fehler = stderr(&out);
     assert!(!out.status.success(), "pack auf eine Einzeldatei muss scheitern");
-    assert!(fehler.contains("Ordner"), "Meldung muss auf einen Ordner verweisen: {fehler}");
+    assert!(fehler.contains("directories"), "message must mention directories: {fehler}");
     assert!(!w.join("brief.papyros.papyros").exists(), "kein Paket aus einer Einzeldatei");
 }
 
@@ -231,5 +231,5 @@ fn pack_bereits_gepackter_datei_ist_ein_fehler() {
     let out = Command::new(BIN).arg("pack").arg(&zip).output().expect("papyros startet");
     let fehler = stderr(&out);
     assert!(!out.status.success(), "pack auf eine .papyros-Datei muss scheitern");
-    assert!(fehler.contains("bereits gepackt"), "klare Meldung erwartet: {fehler}");
+    assert!(fehler.contains("already packed"), "expected clear message: {fehler}");
 }

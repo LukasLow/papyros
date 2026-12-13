@@ -224,7 +224,7 @@ fn include_page_regel_gilt() {
 #[test]
 fn komponenten_lang_gilt_fuer_filter() {
     let p = files(&[
-        ("+document.prs", "---\nuse: cmp/*.prs\n---\n<En/>\n\n<De/>\n"),
+        ("+document.prs", "---\nlang: de\nuse: cmp/*.prs\n---\n<En/>\n\n<De/>\n"),
         ("cmp/en.prs", "---\nlang: en\n---\nA:[{1234.5 | eur}][{today | date(\"MMMM\")}]\n"),
         ("cmp/de.prs", "---\n---\nB:[{1234.5 | eur}][{today | date(\"MMMM\")}]\n"),
     ]);

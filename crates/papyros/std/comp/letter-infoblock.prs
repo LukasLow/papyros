@@ -1,5 +1,5 @@
 ---
-# DIN-5008-Informationsblock rechts (Datum, Zeichen, Ansprechpartner, Kontakt).
+# DIN 5008 right-hand info block (date, reference, contact details).
 props:
   form: string = "B"
   date: string?
@@ -11,7 +11,8 @@ props:
 <typst>
 #let __top = if std.upper(form) == "A" { 32mm } else { 50mm }
 #let __rows = if info == none { () } else { info.pairs().filter(((k, v)) => v != none) }
-#if date != none { __rows.push(("Datum", date)) }
+#let __date_label = if std.lower(__pp_lang).starts-with("de") { "Datum" } else { "Date" }
+#if date != none { __rows.push((__date_label, date)) }
 #let __box = std.block(width: 75mm, spacing: 0pt, {
   set std.text(size: 8.4pt)
   if __body != none { __body } else {

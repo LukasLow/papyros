@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>papyros Spielplatz</title>
+<title>papyros Playground</title>
 <style>
   :root { color-scheme: light dark; --bg: #f6f4ef; --fg: #222; --panel: #fff; --line: #ddd; }
   @media (prefers-color-scheme: dark) { :root { --bg: #1d1d1f; --fg: #eee; --panel: #2a2a2c; --line: #444; } }
@@ -21,32 +21,32 @@
 </style>
 </head>
 <body>
-<header><b>papyros</b><span>Spielplatz – tippen, PDF erscheint rechts. Läuft komplett im Browser (WebAssembly).</span></header>
+<header><b>papyros</b><span>Playground – edit on the left, live PDF on the right. Runs 100% in the browser (WebAssembly).</span></header>
 <main>
 <textarea id="src" spellcheck="false">---
 props:
-  name: string = "Welt"
+  name: string = "World"
 ---
 &lt;style&gt;
 @page { size: A5; margin: 2cm; }
-.bescheid { text-align: center; font-size: 18pt; font-weight: bold; letter-spacing: 0.2em; margin: 6mm 0; }
+.banner { text-align: center; font-size: 18pt; font-weight: bold; letter-spacing: 0.2em; margin: 6mm 0; }
 .box { background: #eef4ff; padding: 3mm 4mm; border-radius: 2mm; }
 &lt;/style&gt;
 
-# Hallo {name}!
+# Hello, {name}!
 
-&lt;cmp class="bescheid"&gt;BEWILLIGUNGSBESCHEID&lt;/cmp&gt;
+&lt;cmp class="banner"&gt;APPROVAL NOTICE&lt;/cmp&gt;
 
 {#each [1, 2, 3] as n}
-- Punkt {n}: {n * 19.99 | eur}
+- Item {n}: {n * 19.99 | currency("USD")}
 {/each}
 
-&lt;cmp class="box"&gt;Markdown + **Komponenten** + CSS → PDF.&lt;/cmp&gt;
+&lt;cmp class="box"&gt;Markdown + **Components** + CSS → PDF.&lt;/cmp&gt;
 </textarea>
-<div class="right"><div id="status">lädt …</div><iframe id="pdf" title="PDF-Vorschau"></iframe></div>
+<div class="right"><div id="status">loading ...</div><iframe id="pdf" title="PDF Preview"></iframe></div>
 </main>
 <script type="module">
-  import init, { renderSource } from "../pkg/papyros_wasm.js";
+  import init, { Prepared } from "../pkg/papyros_wasm.js";
   const status = document.getElementById("status");
   const src = document.getElementById("src");
   const frame = document.getElementById("pdf");
@@ -55,17 +55,23 @@ props:
   function update() {
     const t = performance.now();
     try {
-      // Lokales Datum: toISOString() liefert UTC und wäre kurz nach Mitternacht einen Tag daneben.
+      // Local date: toISOString() uses UTC and can be off by one day around midnight.
       const now = new Date();
       const pad = (n) => String(n).padStart(2, "0");
       const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-      const pdf = renderSource(src.value, null, today);
+      const prepared = Prepared.fromSource(src.value);
+      const pdf = prepared.render(null, today);
+      prepared.free();
       if (url) URL.revokeObjectURL(url);
       url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
       frame.src = url;
       status.className = ""; status.textContent = `✓ ${Math.round(performance.now() - t)} ms`;
     } catch (e) {
-      status.className = "err"; status.textContent = e.message;
+      status.className = "err";
+      const list = Array.isArray(e?.diagnostics)
+        ? e.diagnostics.map((d) => `${d.file ?? ""}${d.line ? `:${d.line}` : ""}: ${d.message}`).join("\n")
+        : e.message;
+      status.textContent = list;
     }
   }
   src.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(update, 300); });

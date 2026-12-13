@@ -1,28 +1,20 @@
 #!/usr/bin/env bash
-# Baut das WASM-Paket nach crates/papyros-wasm/pkg (Browser) und pkg-node (Node.js).
-# Läuft im conix-Container: wasm-bindgen-cli und binaryen kommen aus conix.toml.
+# Build the WASM package into crates/papyros-wasm/pkg (browser) and pkg-node (Node.js).
+# Runs inside the conix container: wasm-bindgen-cli and binaryen come from conix.toml.
 #
-# Vor dem Build wird geprüft, dass die wasm-bindgen-CLI exakt zu der in Cargo.lock
-# gepinnten Version passt (crates/papyros-wasm/Cargo.toml: `wasm-bindgen = "=0.2.x"`).
-# conix.toml kommt aus nixpkgs-unstable und pinnt keine Version: driftet die CLI,
-# schreibt `wasm-bindgen` ein Paket, das der Browser/Node mit „it looks like the
-# Rust project used to create this wasm file was linked against a different version
-# of wasm-bindgen“ ablehnt. Lieber vorher klar abbrechen als ein kaputtes pkg/ hinterlassen.
+# Before building, verify that wasm-bindgen-cli matches the exact version pinned in
+# Cargo.lock (`wasm-bindgen = "=0.2.x"` in crates/papyros-wasm/Cargo.toml).
 #
-#   ./scripts/build-wasm.sh           # Version prüfen und bauen
-#   ./scripts/build-wasm.sh --check   # nur die Versionsprüfung
+#   ./scripts/build-wasm.sh           # verify version and build
+#   ./scripts/build-wasm.sh --check   # version check only
 #
-# PAPYROS_CARGO_LOCK überschreibt den Pfad der Lockfile (nur für die Tests).
+# PAPYROS_CARGO_LOCK overrides the lockfile path (for tests).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 LOCK=${PAPYROS_CARGO_LOCK:-Cargo.lock}
 
-# Version des Pakets `wasm-bindgen` aus der Lockfile.
-# Der Vergleich ist exakt, damit nicht `wasm-bindgen-macro`, `wasm-bindgen-futures`
-# oder `wasm-bindgen-cli-support` erwischt werden; `[[package]]` setzt den Namen
-# zurück, damit die Version nur zum vorangehenden Block gehört.
-version_aus_lock() {
+version_from_lock() {
   awk -F'"' '
     /^\[\[package\]\]/ { name = "" }
     /^name = /          { name = $2 }
@@ -30,47 +22,45 @@ version_aus_lock() {
   ' "$1"
 }
 
-# Bricht ab, wenn die CLI fehlt oder eine andere Version meldet als die Lockfile.
-pruefe_version() {
+check_version() {
   if [ ! -f "$LOCK" ]; then
-    echo "✗ $LOCK nicht gefunden – bitte aus der Projektwurzel ausführen" >&2
+    echo "✗ $LOCK not found – run from the repository root" >&2
     return 1
   fi
-  local erwartet
-  erwartet=$(version_aus_lock "$LOCK")
-  if [ -z "$erwartet" ]; then
-    echo "✗ in $LOCK steht kein Paket `wasm-bindgen` – Lockfile neu erzeugen (cargo update -p wasm-bindgen)" >&2
+  local expected
+  expected=$(version_from_lock "$LOCK")
+  if [ -z "$expected" ]; then
+    echo "✗ no package \`wasm-bindgen\` found in $LOCK – regenerate lockfile (cargo update -p wasm-bindgen)" >&2
     return 1
   fi
-  local meldung
-  if ! meldung=$(wasm-bindgen --version 2>/dev/null); then
-    echo "✗ `wasm-bindgen --version` schlug fehl – ist die CLI installiert?" >&2
-    echo "  erwartet: $erwartet (aus $LOCK)" >&2
-    echo "  nachinstallieren: cargo install wasm-bindgen-cli --version $erwartet --locked" >&2
+  local output
+  if ! output=$(wasm-bindgen --version 2>/dev/null); then
+    echo "✗ \`wasm-bindgen --version\` failed – is the CLI installed?" >&2
+    echo "  expected: $expected (from $LOCK)" >&2
+    echo "  install: cargo install wasm-bindgen-cli --version $expected --locked" >&2
     return 1
   fi
-  local gefunden=${meldung##* }
-  if [ "$gefunden" != "$erwartet" ]; then
-    echo "✗ wasm-bindgen-CLI passt nicht zu Cargo.lock – Build abgebrochen" >&2
-    echo "  Cargo.lock:             $erwartet" >&2
-    echo "  wasm-bindgen --version: $gefunden" >&2
-    echo "  Die CLI muss exakt zur Bibliothek passen, sonst lädt das JS-Paket nicht." >&2
-    echo "  Abhilfe im Container:" >&2
-    echo "    cargo install wasm-bindgen-cli --version $erwartet --locked" >&2
+  local found=${output##* }
+  if [ "$found" != "$expected" ]; then
+    echo "✗ wasm-bindgen-cli version does not match Cargo.lock – build aborted" >&2
+    echo "  Cargo.lock:             $expected" >&2
+    echo "  wasm-bindgen --version: $found" >&2
+    echo "  The CLI must match the library version exactly or the JS bundle fails to load." >&2
+    echo "  Fix inside the container:" >&2
+    echo "    cargo install wasm-bindgen-cli --version $expected --locked" >&2
     echo "    export PATH=\"\$HOME/.cargo/bin:\$PATH\"" >&2
-    echo "  (conix.toml pinnt bewusst nichts: nixpkgs-unstable liefert die Version, die es gerade gibt.)" >&2
     return 1
   fi
-  echo "✓ wasm-bindgen $gefunden passt zu Cargo.lock"
+  echo "✓ wasm-bindgen $found matches Cargo.lock"
 }
 
-pruefe_version
+check_version
 
 if [ "${1:-}" = "--check" ]; then
   exit 0
 fi
 if [ -n "${1:-}" ]; then
-  echo "✗ unbekannte Option \`$1\` – erlaubt: --check" >&2
+  echo "✗ unknown option \`$1\` – allowed: --check" >&2
   exit 2
 fi
 

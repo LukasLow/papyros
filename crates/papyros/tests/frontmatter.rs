@@ -67,20 +67,20 @@ fn ungeschlossener_kopf_ist_ein_fehler() {
         Ok(_) => panic!("ungeschlossener Kopf muss ein Fehler sein"),
         Err(e) => fehler(&e),
     };
-    assert!(e.contains("Kopf") && e.contains("---"), "{e}");
+    assert!(e.contains("frontmatter") && e.contains("---"), "{e}");
 }
 
 #[test]
 fn nicht_text_schluessel_geben_fehler() {
     let e = fehler(&kopf("1: wert\n").unwrap_err());
-    assert!(e.contains("Schlüssel") && e.contains('1'), "{e}");
+    assert!(e.contains("key") && e.contains('1'), "{e}");
 
     let e = fehler(&kopf("props:\n  1: string\n").unwrap_err());
-    assert!(e.contains("Schlüssel"), "{e}");
+    assert!(e.contains("key"), "{e}");
 
     // Auch verschachtelt in einem Metafeld (`meta.…`) darf kein Schlüssel verschwinden.
     let e = fehler(&kopf("daten:\n  ~: wert\n").unwrap_err());
-    assert!(e.contains("Schlüssel"), "{e}");
+    assert!(e.contains("key"), "{e}");
 
     let p = Project::from_source("---\n1: wert\n---\n# Hallo\n");
     assert!(p.render(&Options::default()).is_err(), "nicht-Text-Schlüssel muss das Rendern abbrechen");

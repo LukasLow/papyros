@@ -1,20 +1,20 @@
-//! `papyros` – Kommandozeile.
+//! `papyros` – command-line interface.
 //!
 //! ```text
-//! papyros build <projekt>            → <projekt>/.out/<name>.pdf
-//! papyros build <projekt> -o ziel    → ziel.pdf bzw. ziel/ (bei JSONL) oder `-` für stdout
-//! papyros build <projekt> --data x.json|x.jsonl|-   (JSON-Array = Serienbrief, `-` = stdin)
-//! papyros check <projekt> [--data …] [--strict]     prüfen, Warnungen als Fehler für CI
-//! papyros watch <projekt>            Live-Vorschau auf http://localhost:4242
-//! papyros new <vorlage> <ziel>       brief, rechnung, hausarbeit, report, flyer, leer
-//! papyros pack <ordner>              → <name>.papyros (eine Datei)
-//! papyros unpack <datei> [ziel]      .papyros-Datei → Ordner
-//! papyros std                        Standardbibliothek anzeigen
+//! papyros build <project>            -> <project>/.out/<name>.pdf
+//! papyros build <project> -o target  -> target.pdf, target/ (for JSONL), or `-` for stdout
+//! papyros build <project> --data x.json|x.jsonl|-   (JSON array = batch, `-` = stdin)
+//! papyros check <project> [--data ...] [--strict]   validate; warnings fail with --strict
+//! papyros watch <project>            live browser preview at http://localhost:4242
+//! papyros new <template> <target>    letter, invoice, thesis, report, flyer, empty
+//! papyros pack <dir>                 -> <name>.papyros archive
+//! papyros unpack <file> [target]     extract .papyros archive to directory
+//! papyros schema <project>           print JSON Schema for declared props
+//! papyros std                        list standard library modules
 //! ```
 
-// Die Logik liegt in `lib.rs`, damit Tests sie nutzen können; die Bin ist nur die Hülle.
 use papyros_cli::watch;
-use papyros_cli::{build_project, check_all, load_data, open, pack, print_diags, print_std, strict_fail, templates, unpack};
+use papyros_cli::{build_project, check_all, format_path, load_data, open, pack, print_diags, print_std, strict_fail, templates, unpack};
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -26,65 +26,77 @@ use papyros::Diagnostic;
 fn main() -> ExitCode {
     let cmd = Command::new("papyros")
         .version(env!("CARGO_PKG_VERSION"))
-        .about("Dokumente wie Svelte-Komponenten bauen: Markdown + Komponenten + CSS → PDF")
+        .about("Build documents like Svelte components: Markdown + components + CSS -> PDF")
         .subcommand_required(true)
         .subcommand(
             Command::new("build")
-                .about("Projekt kompilieren; PDFs landen in .out/ oder im `-o`-Ziel")
-                .arg(Arg::positional("projekt").required(true).help("Ordner (name.papyros/), .papyros-Datei (auch .zip) oder .prs-Datei"))
+                .about("Compile a project; outputs go to .out/ or the `-o` target")
+                .arg(Arg::positional("project").required(true).help("Directory (name.papyros/), .papyros archive (or .zip), or .prs file"))
                 .arg(
                     Arg::option("data")
                         .short('d')
                         .long("data")
-                        .value_name("DATEI")
-                        .help("Daten als .json (ein PDF, `[{…}, {…}]` = ein PDF pro Objekt), .jsonl (ein PDF pro Zeile) oder `-` (stdin)"),
+                        .value_name("FILE")
+                        .help("Input data as .json (single PDF, or `[{...}, {...}]` = one PDF per object), .jsonl (one per line), or `-` (stdin)"),
                 )
-                .arg(Arg::option("format").short('f').long("format").default_value("pdf").help("Ausgabeformat: pdf (Standard) oder svg"))
+                .arg(Arg::option("format").short('f').long("format").default_value("pdf").help("Output format: pdf (default) or svg"))
                 .arg(
                     Arg::option("out")
                         .short('o')
                         .long("out")
-                        .value_name("ZIEL")
-                        .help("Ausgabeziel statt .out/: Datei (ein Dokument), Ordner (JSONL) oder `-` für stdout"),
+                        .value_name("TARGET")
+                        .help("Output target instead of .out/: file (single document), directory (batch), or `-` for stdout"),
                 )
-                .arg(Arg::flag("typst").long("emit-typst").help("erzeugten Typst-Code zusätzlich neben der Ausgabe ablegen"))
-                .arg(Arg::flag("strict").long("strict").help("Warnungen gelten als Fehler (Exit-Code ≠ 0, für CI)")),
+                .arg(Arg::flag("typst").long("emit-typst").help("Also write generated Typst source next to the output"))
+                .arg(Arg::flag("strict").long("strict").help("Treat warnings as errors (non-zero exit code, for CI)")),
         )
         .subcommand(
             Command::new("check")
-                .about("Projekt prüfen, ohne PDF zu schreiben")
-                .arg(Arg::positional("projekt").required(true))
+                .about("Validate a project without writing a PDF")
+                .arg(Arg::positional("project").required(true))
                 .arg(
                     Arg::option("data")
                         .short('d')
                         .long("data")
-                        .value_name("DATEI")
-                        .help("Daten wie bei `build`: .json, .jsonl oder `-` (stdin) – jeder Datensatz wird geprüft"),
+                        .value_name("FILE")
+                        .help("Input data like `build`: .json, .jsonl, or `-` (stdin) – validates every record"),
                 )
-                .arg(Arg::flag("strict").long("strict").help("Warnungen gelten als Fehler (Exit-Code ≠ 0, für CI)")),
+                .arg(Arg::flag("strict").long("strict").help("Treat warnings as errors (non-zero exit code, for CI)")),
         )
         .subcommand(
             Command::new("watch")
-                .about("Bei jeder Änderung neu bauen, Live-Vorschau im Browser")
-                .arg(Arg::positional("projekt").required(true))
-                .arg(Arg::option("data").short('d').long("data").value_name("DATEI"))
-                .arg(Arg::option("host").long("host").default_value("127.0.0.1").help("Bind-Adresse (z. B. 0.0.0.0 im Container)"))
+                .about("Rebuild on every change with live browser preview")
+                .arg(Arg::positional("project").required(true))
+                .arg(Arg::option("data").short('d').long("data").value_name("FILE"))
+                .arg(Arg::option("host").long("host").default_value("127.0.0.1").help("Bind address (e.g. 0.0.0.0 in containers)"))
                 .arg(Arg::option("port").short('p').long("port").default_value("4242")),
         )
         .subcommand(
             Command::new("new")
-                .about("Neues Projekt aus einer Vorlage anlegen")
-                .arg(Arg::positional("vorlage").required(true).help("brief, rechnung, hausarbeit, report, flyer, leer"))
-                .arg(Arg::positional("ziel").required(true).help("z. B. mein-brief.papyros")),
+                .about("Create a new project from a template")
+                .arg(Arg::positional("template").required(true).help("letter, invoice, thesis, report, flyer, empty"))
+                .arg(Arg::positional("target").required(true).help("e.g. my-letter.papyros")),
         )
-        .subcommand(Command::new("pack").about("Projektordner zu einer .papyros-Datei packen").arg(Arg::positional("ordner").required(true)))
+        .subcommand(Command::new("pack").about("Pack a project directory into a .papyros archive").arg(Arg::positional("dir").required(true)))
         .subcommand(
             Command::new("unpack")
-                .about("Eine .papyros-Datei wieder in einen Ordner entpacken")
-                .arg(Arg::positional("datei").required(true).help("z. B. brief.papyros (auch .papyros.zip)"))
-                .arg(Arg::positional("ziel").help("Zielordner; ohne Angabe der Dateiname ohne Archiv-Endung")),
+                .about("Unpack a .papyros archive into a directory")
+                .arg(Arg::positional("file").required(true).help("e.g. letter.papyros (or .papyros.zip)"))
+                .arg(Arg::positional("target").help("Destination directory; defaults to filename without archive extension")),
         )
-        .subcommand(Command::new("std").about("Komponenten der Standardbibliothek anzeigen"));
+        .subcommand(
+            Command::new("schema")
+                .about("Export declared props as JSON Schema")
+                .arg(Arg::positional("project").required(true)),
+        )
+        .subcommand(
+            Command::new("fmt")
+                .about("Format .prs files")
+                .arg(Arg::positional("path").required(true).help("A .prs file or project directory"))
+                .arg(Arg::flag("check").long("check").help("Check formatting without writing files (non-zero exit if changes needed)")),
+        )
+        .subcommand(Command::new("lsp").about("Start the Language Server Protocol (LSP) server over stdio"))
+        .subcommand(Command::new("std").about("List standard library components"));
 
     let matches = cmd.parse();
     let Some((name, m)) = matches.subcommand() else { return ExitCode::FAILURE };
@@ -92,14 +104,17 @@ fn main() -> ExitCode {
         "build" => build(m),
         "check" => check(m),
         "watch" => watch::run(m),
-        "new" => templates::new(m.get_str("vorlage").unwrap_or(""), Path::new(m.get_str("ziel").unwrap_or(""))),
-        "pack" => pack(Path::new(m.get_str("ordner").unwrap_or("."))),
-        "unpack" => unpack(Path::new(m.get_str("datei").unwrap_or(".")), m.get_str("ziel").map(Path::new)),
+        "new" => templates::new(m.get_str("template").unwrap_or(""), Path::new(m.get_str("target").unwrap_or(""))),
+        "pack" => pack(Path::new(m.get_str("dir").unwrap_or("."))),
+        "unpack" => unpack(Path::new(m.get_str("file").unwrap_or(".")), m.get_str("target").map(Path::new)),
+        "schema" => schema(m),
+        "fmt" => fmt_cmd(m),
+        "lsp" => papyros_lsp::run_stdio().map_err(|e| vec![Diagnostic::error(format!("lsp: {e}"))]),
         "std" => {
             print_std();
             Ok(())
         }
-        _ => Err(vec![Diagnostic::error(format!("unbekannter Befehl {name}"))]),
+        _ => Err(vec![Diagnostic::error(format!("unknown command `{name}`"))]),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -118,16 +133,16 @@ fn build(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     let start = Instant::now();
     let written = build_project(&path, &project, &data, m.get_flag("typst"), format, out, m.get_flag("strict"))?;
     let ms = start.elapsed().as_millis();
-    // Bei `-o -` ist stdout das PDF: die Zusammenfassung darf es nicht kaputt machen.
-    let say = |zeile: String| {
+    // With `-o -`, stdout carries the PDF: keep summary on stderr.
+    let say = |line: String| {
         if out == Some("-") {
-            eprintln!("{zeile}");
+            eprintln!("{line}");
         } else {
-            println!("{zeile}");
+            println!("{line}");
         }
     };
     for (file, pages) in &written {
-        say(format!("\x1b[1;32m✓\x1b[0m {} ({pages} {})", file.display(), if *pages == 1 { "Seite" } else { "Seiten" }));
+        say(format!("\x1b[1;32m✓\x1b[0m {} ({pages} {})", file.display(), if *pages == 1 { "page" } else { "pages" }));
     }
     let label = format.to_uppercase();
     say(format!("  {} {label} in {ms} ms", written.len()));
@@ -137,7 +152,6 @@ fn build(m: &Matches) -> Result<(), Vec<Diagnostic>> {
 fn check(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     let (_, project) = open(m)?;
     let data = load_data(m.get_str("data"))?;
-    // Ein `prepare()` für alle Datensätze; Fehler werden gesammelt, nicht nur der erste.
     let (errors, warnings) = check_all(&project, &data);
     print_diags(&warnings);
     if !errors.is_empty() {
@@ -146,6 +160,27 @@ fn check(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     if m.get_flag("strict") {
         strict_fail(&warnings)?;
     }
-    println!("\x1b[1;32m✓\x1b[0m alles in Ordnung");
+    println!("\x1b[1;32m✓\x1b[0m all checks passed");
+    Ok(())
+}
+
+fn schema(m: &Matches) -> Result<(), Vec<Diagnostic>> {
+    let (_, project) = open(m)?;
+    let json = project.props_json_schema()?;
+    println!("{}", akku::json::to_string_pretty(&json));
+    Ok(())
+}
+
+fn fmt_cmd(m: &Matches) -> Result<(), Vec<Diagnostic>> {
+    let path = Path::new(m.get_str("path").unwrap_or("."));
+    let check = m.get_flag("check");
+    let (total, changed) = format_path(path, check)?;
+    if check {
+        println!("\x1b[1;32m✓\x1b[0m {total} {} formatted properly", if total == 1 { "file" } else { "files" });
+    } else if changed == 0 {
+        println!("\x1b[1;32m✓\x1b[0m {total} {} already formatted", if total == 1 { "file" } else { "files" });
+    } else {
+        println!("\x1b[1;32m✓\x1b[0m formatted {changed} of {total} {}", if total == 1 { "file" } else { "files" });
+    }
     Ok(())
 }

@@ -100,21 +100,21 @@ pub const RESERVED_PROPS: &[&str] = &["class", "style", "slot", "slots", "__slot
 /// weil `-` und Schlüsselwörter auch in `{user.first-name}` bzw. `{user.for}` brechen.
 pub fn prop_name_problem(name: &str, top: bool) -> Option<String> {
     if name.contains('-') {
-        return Some(format!("`-` ist in Namen nicht erlaubt – nutze `_`, z. B. `{}`", name.replace('-', "_")));
+        return Some(format!("`-` is not allowed in names – use `_`, e.g. `{}`", name.replace('-', "_")));
     }
     if !is_ident(name) {
-        return Some(format!("`{name}` ist kein gültiger Name (Buchstaben, Ziffern und `_`, nicht mit einer Ziffer beginnend)"));
+        return Some(format!("`{name}` is not a valid identifier (letters, digits, and `_`, not starting with a digit)"));
     }
     if is_keyword(name) {
-        return Some(format!("`{name}` ist ein Typst-Schlüsselwort und kann keine Variable sein"));
+        return Some(format!("`{name}` is a Typst keyword and cannot be used as a variable name"));
     }
     if top && RESERVED_PROPS.contains(&name) {
         return Some(match name {
-            "data" => "`data` ist reserviert – darunter liegen alle Datenfelder".to_string(),
+            "data" => "`data` is reserved – it holds all input data fields".to_string(),
             "class" | "style" | "slot" => {
-                format!("`{name}` ist reserviert: es ist ein Attribut, kein Prop (Klassen, Styles und Slots werden am Element gesetzt)")
+                format!("`{name}` is reserved: it is an element attribute, not a prop (classes, styles, and slots are set on elements)")
             }
-            other => format!("`{other}` ist reserviert: papyros belegt den Namen intern (Slots und Body einer Komponente)"),
+            other => format!("`{other}` is reserved internally by papyros (component slots and body)"),
         });
     }
     None
@@ -139,9 +139,9 @@ pub enum Head<'a> {
 impl Head<'_> {
     /// Diagnose für einen nicht geschlossenen Kopf (beginnt in Zeile 1).
     pub fn unclosed_error(file: &str) -> Diagnostic {
-        Diagnostic::error("Kopf nicht geschlossen: die abschließende Zeile `---` fehlt")
+        Diagnostic::error("unclosed frontmatter: missing closing `---` line")
             .at(file, 1)
-            .hint("schließe den Kopf mit einer Zeile `---` ab – sonst wird der ganze Text als Inhalt gelesen")
+            .hint("close the frontmatter block with a `---` line")
     }
 }
 
@@ -175,14 +175,14 @@ fn line_of(yaml: &str, base: usize, key: &str) -> usize {
 pub fn parse(yaml: &str, base: usize, file: &str) -> Result<Front, Vec<Diagnostic>> {
     let value = akku::yaml::parse(yaml).map_err(|e| {
         let line = base + e.line().saturating_sub(1) as usize;
-        vec![Diagnostic::error(format!("Kopf (YAML) ungültig: {e}")).at(file, line)]
+        vec![Diagnostic::error(format!("invalid frontmatter YAML: {e}")).at(file, line)]
     })?;
     let mut front = Front::default();
     let Some(map) = value.as_mapping() else {
         if value.is_null() {
             return Ok(front);
         }
-        return Err(vec![Diagnostic::error("Kopf muss aus `schlüssel: wert`-Zeilen bestehen").at(file, base)]);
+        return Err(vec![Diagnostic::error("frontmatter must be a YAML mapping of `key: value` entries").at(file, base)]);
     };
     let mut errors = vec![];
     for (k, v) in map.iter() {
@@ -208,9 +208,9 @@ pub fn parse(yaml: &str, base: usize, file: &str) -> Result<Front, Vec<Diagnosti
             "date" => front.date = as_string(),
             "lang" => front.lang = as_string(),
             "layout" => errors.push(
-                Diagnostic::error("`layout:` gibt es nicht mehr – alles sind Komponenten mit `<slot/>`")
+                Diagnostic::error("`layout:` was removed – layouts are regular components using `<slot/>`")
                     .at(file, line)
-                    .hint("binde die Vorlage mit `use:` ein (z. B. `use: std/norm/report`) und umschließe den Inhalt: `<Report>…</Report>`"),
+                    .hint("import the template with `use:` (e.g. `use: std/norm/report`) and wrap your content: `<Report>...</Report>`"),
             ),
             "data" => front.data = as_string(),
             "numbering" => {
@@ -234,11 +234,11 @@ pub fn parse(yaml: &str, base: usize, file: &str) -> Result<Front, Vec<Diagnosti
                     for (i, item) in items.iter().enumerate() {
                         match item.as_str() {
                             Some(s) => front.uses.push((s.to_string(), line + 1 + i)),
-                            None => errors.push(Diagnostic::error("`use:` erwartet Pfade oder Muster als Text").at(file, line + 1 + i)),
+                            None => errors.push(Diagnostic::error("`use:` expects path or glob strings").at(file, line + 1 + i)),
                         }
                     }
                 }
-                _ => errors.push(Diagnostic::error("`use:` erwartet einen Pfad oder eine Liste").at(file, line)),
+                _ => errors.push(Diagnostic::error("`use:` expects a path string or list of paths").at(file, line)),
             },
             "props" => match v.as_mapping() {
                 Some(props) => match parse_props(props, yaml, base, file) {
@@ -246,7 +246,7 @@ pub fn parse(yaml: &str, base: usize, file: &str) -> Result<Front, Vec<Diagnosti
                     Err(mut e) => errors.append(&mut e),
                 },
                 None if v.is_null() => {}
-                None => errors.push(Diagnostic::error("`props:` erwartet `name: typ`-Zeilen").at(file, line)),
+                None => errors.push(Diagnostic::error("`props:` expects `name: type` entries").at(file, line)),
             },
             _ => {}
         }
@@ -305,18 +305,18 @@ fn yaml_to_json_checked(v: &Yaml, bad: &mut Vec<String>) -> Json {
 fn yaml_type(v: &Yaml) -> &'static str {
     match v {
         Yaml::Null => "null",
-        Yaml::Bool(_) => "Wahrheitswert",
-        Yaml::Int(_) | Yaml::Float(_) => "Zahl",
-        Yaml::String(_) => "Text",
-        Yaml::Sequence(_) => "Liste",
-        Yaml::Mapping(_) => "Objekt",
+        Yaml::Bool(_) => "boolean",
+        Yaml::Int(_) | Yaml::Float(_) => "number",
+        Yaml::String(_) => "string",
+        Yaml::Sequence(_) => "list",
+        Yaml::Mapping(_) => "object",
     }
 }
 
 /// Schlüssel im Kopf und in `props:` müssen Text sein – `1:` oder `~:` ist sonst ein stiller Tippfehler.
 fn key_error(k: &Yaml) -> Diagnostic {
-    Diagnostic::error(format!("Schlüssel `{k}` ist kein Text ({})", yaml_type(k)))
-        .hint("Schlüssel in Anführungszeichen setzen, z. B. `\"2024\": wert`")
+    Diagnostic::error(format!("key `{k}` is not a string ({})", yaml_type(k)))
+        .hint("quote non-string keys, e.g. `\"2024\": value`")
 }
 
 fn parse_props(map: &akku::yaml::Mapping, yaml: &str, base: usize, file: &str) -> Result<Vec<Prop>, Vec<Diagnostic>> {
@@ -331,7 +331,7 @@ fn parse_props(map: &akku::yaml::Mapping, yaml: &str, base: usize, file: &str) -
         if let Some(msg) = prop_name_problem(name, true) {
             errors.push(
                 Diagnostic::error(format!("Prop `{name}`: {msg}")).at(file, line).hint(
-                    "Props werden im Komponenten-Körper zu Variablen – erlaubt sind Buchstaben, Ziffern und `_`",
+                    "props become variables inside the component body – use letters, digits, and `_`",
                 ),
             );
             continue;
@@ -342,7 +342,7 @@ fn parse_props(map: &akku::yaml::Mapping, yaml: &str, base: usize, file: &str) -
                 props.push(Prop { name: name.to_string(), ty, default, required, line });
             }
             Err(msg) => errors.push(Diagnostic::error(format!("Prop `{name}`: {msg}")).at(file, line).hint(format!(
-                "Typen: {}. Beispiel: `titel: string = \"Hallo\"` oder `logo: bool?`",
+                "types: {}. Example: `title: string = \"Hello\"` or `logo: bool?`",
                 TYPE_NAMES.join(", ")
             ))),
         }
@@ -362,7 +362,7 @@ fn parse_ty(v: &Yaml) -> Result<(Ty, Option<String>, bool), String> {
             // Zusammengesetzte Typen in Textform (`"[string]?"`, `"{ name: string }? = { … }"`):
             // YAML erlaubt nach `[…]`/`{…}` kein `?` und kein `=`, deshalb parst sie der YAML-Parser.
             let (ty, inner_default, inner_optional) = if ty_s.starts_with(['[', '{']) {
-                let spec = akku::yaml::parse(ty_s).map_err(|e| format!("Typ `{ty_s}` ist kein gültiges YAML: {e}"))?;
+                let spec = akku::yaml::parse(ty_s).map_err(|e| format!("type `{ty_s}` is not valid YAML: {e}"))?;
                 parse_ty(&spec)?
             } else {
                 (simple_ty(ty_s)?, None, false)
@@ -374,7 +374,7 @@ fn parse_ty(v: &Yaml) -> Result<(Ty, Option<String>, bool), String> {
             let mut fields = vec![];
             for (k, v) in m.iter() {
                 let Some(name) = k.as_str() else {
-                    return Err(format!("Feldname `{k}` ist kein Text ({})", yaml_type(k)));
+                    return Err(format!("field name `{k}` is not a string ({})", yaml_type(k)));
                 };
                 if let Some(msg) = prop_name_problem(name, false) {
                     return Err(format!("Feld `{name}`: {msg}"));
@@ -389,16 +389,16 @@ fn parse_ty(v: &Yaml) -> Result<(Ty, Option<String>, bool), String> {
             [inner] => {
                 let (ty, default, optional) = parse_ty(inner)?;
                 if default.is_some() {
-                    return Err("Standardwert für eine Liste als Text angeben, z. B. `\"[string] = [1, 2]\"`".into());
+                    return Err("specify list defaults as a string, e.g. `\"[string] = [1, 2]\"`".into());
                 }
                 // `[string?]` markiert die Liste als optional – einzelne `null`-Einträge sind immer erlaubt.
                 Ok((Ty::List(Box::new(ty)), None, optional))
             }
             [] => Ok((Ty::List(Box::new(Ty::Any)), None, false)),
-            _ => Err("Listen-Typ mit genau einem Element angeben, z. B. `[string]`".into()),
+            _ => Err("list type must contain exactly one element type, e.g. `[string]`".into()),
         },
         Yaml::Null => Ok((Ty::Any, None, false)),
-        _ => Err("Typ als Text angeben, z. B. `string`".into()),
+        _ => Err("specify type as a string, e.g. `string`".into()),
     }
 }
 
@@ -419,9 +419,9 @@ fn simple_ty(name: &str) -> Result<Ty, String> {
         "object" => Ty::Object(vec![]),
         other => {
             let hint = crate::diag::suggest(other, TYPE_NAMES.iter().copied())
-                .map(|s| format!(" – meintest du `{s}`?"))
+                .map(|s| format!(" – did you mean `{s}`?"))
                 .unwrap_or_default();
-            return Err(format!("unbekannter Typ `{other}`{hint}"));
+            return Err(format!("unknown type `{other}`{hint}"));
         }
     })
 }
@@ -488,7 +488,7 @@ pub fn literal_default(d: &str, ty: &Ty) -> Result<Option<String>, String> {
         },
         Ty::Date => match parse_date(raw) {
             Some((y, m, day)) => Ok(Some(format!("std.datetime(year: {y}, month: {m}, day: {day})"))),
-            None if quoted.is_some() => Err(format!("Datum im Format JJJJ-MM-TT erwartet, gefunden {raw:?}")),
+            None if quoted.is_some() => Err(format!("expected date in YYYY-MM-DD format, found {raw:?}")),
             None => Ok(None),
         },
         Ty::Length => match crate::css::length(raw) {
@@ -507,7 +507,7 @@ pub fn default_to_typst(d: &str, ty: &Ty, path: &str, errors: &mut Vec<String>) 
         Ok(None) => match crate::expr::translate(d) {
             Ok(code) => code,
             Err(msg) => {
-                errors.push(format!("`{path}`: Standardwert `{d}` ist kein gültiger Ausdruck: {msg}"));
+                errors.push(format!("`{path}`: default value `{d}` is not a valid expression: {msg}"));
                 "none".into()
             }
         },
@@ -572,7 +572,7 @@ pub fn value_to_typst(v: &Json, ty: &Ty, path: &str, errors: &mut Vec<String>) -
         (Ty::Date, Json::String(s)) => match parse_date(s) {
             Some((y, m, d)) => format!("std.datetime(year: {y}, month: {m}, day: {d})"),
             None => {
-                errors.push(format!("`{path}`: Datum im Format JJJJ-MM-TT erwartet, gefunden {s:?}"));
+                errors.push(format!("`{path}`: expected date in YYYY-MM-DD format, found {s:?}"));
                 "none".into()
             }
         },
@@ -590,11 +590,11 @@ pub fn value_to_typst(v: &Json, ty: &Ty, path: &str, errors: &mut Vec<String>) -
                 match treffer.map(|(_, v)| v) {
                     // `null` erfüllt ein Pflichtfeld nicht – stilles `none` würde den Fehler verdecken.
                     Some(Json::Null) if f.required => {
-                        errors.push(format!("Feld `{sub}` ist null (erwartet {})", f.ty.name()));
+                        errors.push(format!("field `{sub}` is null (expected {})", f.ty.name()));
                         parts.push(format!("{}: none", quote(&f.name)));
                     }
                     Some(val) => parts.push(format!("{}: {}", quote(&f.name), value_to_typst(val, &f.ty, &sub, errors))),
-                    None if f.required => errors.push(format!("Feld `{sub}` fehlt (erwartet {})", f.ty.name())),
+                    None if f.required => errors.push(format!("missing required field `{sub}` (expected {})", f.ty.name())),
                     // Fehlende Felder mit ihren Standardwerten füllen (verschachtelt rekursiv) –
                     // ein kaputter Standardwert darf nicht still als `none` durchgehen.
                     None => parts.push(format!("{}: {}", quote(&f.name), field_default(f, &sub, errors))),
@@ -609,7 +609,7 @@ pub fn value_to_typst(v: &Json, ty: &Ty, path: &str, errors: &mut Vec<String>) -
         }
         (Ty::Object(_), Json::Object(_)) => json_to_typst(v),
         (ty, v) => {
-            errors.push(format!("`{path}`: erwartet {}, gefunden {}", ty.name(), v.type_name()));
+            errors.push(format!("`{path}`: expected {}, found {}", ty.name(), v.type_name()));
             "none".into()
         }
     }

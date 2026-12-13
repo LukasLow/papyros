@@ -70,7 +70,7 @@ impl<'a> Gen<'a> {
                     if ctx.in_conditional {
                         self.warnings.push(
                             Diagnostic::warning(
-                                "Kopf-/Fußzeile aus `{#if}`/`{#each}` gilt für das ganze Dokument – Bedingung und Schleifenvariablen werden nicht ausgewertet",
+                                "header/footer inside `{#if}`/`{#each}` applies to the whole document – conditions and loop variables are not evaluated",
                             )
                             .at(&ctx.file.path, el.line),
                         );
@@ -134,28 +134,28 @@ impl<'a> Gen<'a> {
     pub(super) fn unknown_element(&mut self, ctx: &Ctx, el: &Element) {
         let mut names: Vec<&str> = self.comps.values().map(|c| c.name.as_str()).collect();
         names.extend(BUILTIN_ELEMENTS);
-        let mut d = Diagnostic::error(format!("unbekannte Komponente <{}>", el.name)).at(&ctx.file.path, el.line);
+        let mut d = Diagnostic::error(format!("unknown component <{}>", el.name)).at(&ctx.file.path, el.line);
         if let Some(s) = suggest(&el.name, names.iter().copied()) {
-            d = d.hint(format!("meintest du <{s}>?"));
+            d = d.hint(format!("did you mean <{s}>?"));
         }
         let wanted = norm_key(&el.name);
         let file_match = self.files.keys().find(|k| {
             k.to_lowercase().ends_with(".prs") && norm_key(&crate::compiler::component_name(k)) == wanted
         });
         if let Some(f) = file_match {
-            d = d.hint(format!("die Datei `{f}` gibt es – füge sie im Kopf hinzu: `use: {f}`"));
+            d = d.hint(format!("file `{f}` exists – import it in frontmatter: `use: {f}`"));
         } else if let Some((std_path, _)) = crate::stdlib::FILES
             .iter()
             .find(|(p, _)| norm_key(&crate::compiler::component_name(p)) == wanted)
         {
             let short = std_path.strip_suffix(".prs").unwrap_or(std_path);
-            d = d.hint(format!("<{}> gibt es in der Standardbibliothek – füge im Kopf hinzu: `use: {short}`", el.name));
+            d = d.hint(format!("<{}> is in the standard library – import it in frontmatter: `use: {short}`", el.name));
         }
         self.errors.push(d);
     }
     pub(super) fn slot(&mut self, ctx: &Ctx, el: &Element) {
         if ctx.comp.is_none() {
-            self.err(ctx.file, el.line, "<slot/> ist nur in Komponenten erlaubt");
+            self.err(ctx.file, el.line, "<slot/> is only allowed inside components");
             return;
         }
         let inner = ctx.contained();
@@ -174,7 +174,7 @@ impl<'a> Gen<'a> {
     }
     pub(super) fn include(&mut self, ctx: &Ctx, el: &Element) {
         let Some(src) = el.attr_str("src") else {
-            self.err(ctx.file, el.line, "<Include> braucht src=\"…\"");
+            self.err(ctx.file, el.line, "<Include> requires src=\"...\"");
             return;
         };
         let full = join(&ctx.file.dir, src);
@@ -191,9 +191,9 @@ impl<'a> Gen<'a> {
                 let mut kette: Vec<&str> = self.inc_stack[start..].iter().map(String::as_str).collect();
                 kette.push(&p);
                 self.errors.push(
-                    Diagnostic::error(format!("`<Include>` läuft im Kreis: {}", kette.join(" → ")))
+                    Diagnostic::error(format!("circular `<Include>`: {}", kette.join(" -> ")))
                         .at(&ctx.file.path, el.line)
-                        .hint("eine der eingebundenen Dateien darf die andere nicht wieder einbinden"),
+                        .hint("included files must not include each other recursively"),
                 );
                 continue;
             }
@@ -278,7 +278,7 @@ impl<'a> Gen<'a> {
                 "true" | "ja" | "1" => SkipFirst::Ja,
                 "false" | "nein" | "0" => SkipFirst::Nein,
                 _ => {
-                    self.err(ctx.file, a.line, format!("`skip-first` erwartet true oder false, gefunden \"{s}\""));
+                    self.err(ctx.file, a.line, format!("`skip-first` expects true or false, found \"{s}\""));
                     SkipFirst::Nein
                 }
             },
@@ -324,11 +324,11 @@ impl<'a> Gen<'a> {
                         Selector::Class(c) => Some(c.as_str()),
                         _ => None,
                     }));
-                    let mut d = Diagnostic::error(format!("Klasse `.{cls}` ist nicht definiert")).at(&ctx.file.path, el.line);
+                    let mut d = Diagnostic::error(format!("undefined CSS class `.{cls}`")).at(&ctx.file.path, el.line);
                     if let Some(s) = suggest(cls, known) {
-                        d = d.hint(format!("meintest du `.{s}`?"));
+                        d = d.hint(format!("did you mean `.{s}`?"));
                     } else {
-                        d = d.hint(format!("lege sie in <style> an: .{cls} {{ … }}"));
+                        d = d.hint(format!("define it in <style>: .{cls} {{ ... }}"));
                     }
                     self.errors.push(d);
                 }
@@ -346,7 +346,7 @@ impl<'a> Gen<'a> {
                     decls.extend(css::parse_decls_checked(s, a.line, &ctx.file.path, &mut errs));
                     self.errors.append(&mut errs);
                 }
-                _ => self.err(ctx.file, a.line, "style=\"…\" erwartet CSS als Text"),
+                _ => self.err(ctx.file, a.line, "style=\"...\" expects CSS text"),
             }
         }
     }

@@ -1540,6 +1540,15 @@ dependencies = [
  "akku",
  "libc",
  "papyros",
+ "papyros-lsp",
+]
+
+[[package]]
+name = "papyros-lsp"
+version = "0.1.0"
+dependencies = [
+ "akku",
+ "papyros",
 ]
 
 [[package]]

@@ -141,7 +141,7 @@ fn fehler_mit_zeilen() {
 
     // Eigener std/-Ordner im Projekt ist verboten
     let e = err(&files(&[("+document.prs", "# Hallo"), ("std/eigen.prs", "X")]));
-    assert!(e.contains("std/") && e.contains("reserviert"), "{e}");
+    assert!(e.contains("std/") && e.contains("reserved"), "{e}");
 
     // Altes layout: gibt hilfreichen Hinweis
     let e = err(&Project::from_source("---\nlayout: std/norm/report\n---\nHallo"));

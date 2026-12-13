@@ -1,7 +1,7 @@
 [package]
 autotests = false
 name = "papyros-wasm"
-description = "papyros als WebAssembly: Dateien + JSON rein, PDF raus."
+description = "papyros for WebAssembly: files + JSON in, PDF/SVG out."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,9 +9,13 @@ license.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["embedded-fonts"]
+embedded-fonts = ["papyros/embedded-fonts"]
+
 [dependencies]
-papyros.workspace = true
-# Muss exakt zur wasm-bindgen-CLI passen (conix: wasm-bindgen-cli 0.2.130)
+papyros = { workspace = true, default-features = false }
+# Must match wasm-bindgen-cli exactly (conix: wasm-bindgen-cli 0.2.130)
 wasm-bindgen = "=0.2.130"
 js-sys = "0.3"
 
