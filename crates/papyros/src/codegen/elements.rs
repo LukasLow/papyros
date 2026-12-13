@@ -42,50 +42,9 @@ impl<'a> Gen<'a> {
             }
             "slot" => self.slot(ctx, el),
             "br" => self.w("#std.linebreak();"),
-            "hr" => self.w("#std.line(length: 100%);"),
+            "hr" => self.hr(ctx, el, pre),
             "include" => self.include(ctx, el),
-            "header" | "footer" => {
-                let key = if lower == "header" { "header" } else { "footer" };
-                let Some(styled) = self.style_of(ctx, el, pre) else { return };
-                let skip_first = self.skip_first(ctx, el, &lower);
-                // Inhalt in einen eigenen Puffer: er landet ggf. auf Dokumentebene.
-                let (content, marks) = self.capture(|g| {
-                    g.boxed(ctx, el, &styled, None, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| {
-                        g.children(ctx, &el.children, inner_block)
-                    });
-                });
-                let value = match skip_first {
-                    SkipFirst::Nein => content,
-                    SkipFirst::Ja => format!("context if std.counter(std.page).get().first() > 1 {content}"),
-                    // Ausdruck: entscheidet erst zur Laufzeit, ob die erste Seite ausbleibt.
-                    SkipFirst::Dynamisch(e) => {
-                        format!("context if not __pp_truthy({e}) or std.counter(std.page).get().first() > 1 {content}")
-                    }
-                };
-                // `;`/Zeilenumbruch: ohne Abschluss meldet Typst „expected semicolon or line break“.
-                let line = format!("#set std.page({key}: {value});\n");
-                if ctx.in_container && !self.hoists.is_empty() {
-                    // In einem Container/einer Bedingung würde `#set std.page(…)` die Seite
-                    // nie erreichen – deshalb nach oben hoisten.
-                    if ctx.in_conditional {
-                        self.warnings.push(
-                            Diagnostic::warning(
-                                "header/footer inside `{#if}`/`{#each}` applies to the whole document – conditions and loop variables are not evaluated",
-                            )
-                            .at(&ctx.file.path, el.line),
-                        );
-                    }
-                    if let Some(buf) = self.hoists.last_mut() {
-                        buf.push(Hoisted { code: line, marks });
-                    }
-                    return;
-                }
-                let base = self.out.len();
-                self.out.push_str(&line);
-                for (off, file, l) in marks {
-                    self.marks.push((base + off, file, l));
-                }
-            }
+            "header" | "footer" | "background" | "foreground" => self.page_slot(ctx, el, pre, &lower),
             _ => {
                 let key = norm_key(&el.name);
                 let Some(comp) = self.comps.get(&key).copied() else {
@@ -158,13 +117,22 @@ impl<'a> Gen<'a> {
             self.err(ctx.file, el.line, "<slot/> is only allowed inside components");
             return;
         }
-        let inner = ctx.contained();
-        match el.attr_str("name") {
-            Some(name) => {
-                self.w(&format!("#if {q} in __slots {{ __slots.at({q}) }} else [", q = quote(&norm_key(name))));
-                self.children(&inner, &el.children, el.block);
-                self.w("];");
-            }
+        let inner = *ctx;
+        match el.attr("name") {
+            Some(a) => match &a.value {
+                AttrValue::Str(name) => {
+                    self.w(&format!("#if {q} in __slots {{ __slots.at({q}) }} else [", q = quote(&norm_key(name))));
+                    self.children(&inner, &el.children, el.block);
+                    self.w("];");
+                }
+                AttrValue::Expr(e) => {
+                    let code = self.expr(ctx.file, a.line, e);
+                    self.w(&format!("#{{ let __s = __pp_slot(__slots, ({code})); if __s != none {{ __s }} else ["));
+                    self.children(&inner, &el.children, el.block);
+                    self.w("] };");
+                }
+                AttrValue::Flag => self.err(ctx.file, a.line, "<slot name=...> requires a slot name"),
+            },
             None => {
                 self.w("#if __body != none { __body } else [");
                 self.children(&inner, &el.children, el.block);
@@ -221,24 +189,33 @@ impl<'a> Gen<'a> {
                 .map(|r| (r.clone(), file.path.clone()))
                 .collect();
             if !page_rules.is_empty() {
+                let mut info = PageRulesInfo { skip_first_header: false, skip_first_footer: false, bg_image: None };
                 let (code, marks) = self.capture(|g| {
-                    g.page_rules(&page_rules);
+                    info = g.page_rules(&page_rules);
                 });
-                if !code.is_empty() {
-                    match self.hoists.last_mut() {
-                        Some(buf) => buf.push(Hoisted { code, marks }),
-                        None => {
-                            let base = self.out.len();
-                            self.out.push_str(&code);
-                            for (off, pfad, line) in marks {
-                                self.marks.push((base + off, pfad, line));
-                            }
-                        }
+                if let Some(scope) = self.page_scopes.last_mut() {
+                    if info.skip_first_header {
+                        scope.skip_first_header = true;
+                    }
+                    if info.skip_first_footer {
+                        scope.skip_first_footer = true;
+                    }
+                    if info.bg_image.is_some() {
+                        scope.page_bg_image = info.bg_image;
+                    }
+                    if !code.is_empty() {
+                        scope.raw_hoists.push(Hoisted { code, marks });
+                    }
+                } else if !code.is_empty() {
+                    let base = self.out.len();
+                    self.out.push_str(&code);
+                    for (off, pfad, line) in marks {
+                        self.marks.push((base + off, pfad, line));
                     }
                 }
             }
             // `#[…]` kapselt Seiten-Einstellungen: Kopf-/Fußzeilen darin werden gehoistet.
-            let ictx = Ctx { file: &file, comp: None, pre_line: false, in_flex: false, in_container: true, ..*ctx };
+            let ictx = Ctx { file: &file, comp: None, pre_line: false, in_flex: false, ..*ctx };
             self.inc_stack.push(p.clone());
             self.blocks(&ictx, &file.body.blocks);
             self.inc_stack.pop();
@@ -266,28 +243,139 @@ impl<'a> Gen<'a> {
         }
         kandidaten.iter().find_map(|f| f.body.footnotes.get(id).map(|body| (f.clone(), body.clone())))
     }
-    /// `skip-first` auswerten: das Attribut schlägt `@page :first { header: none }`.
-    pub(super) fn skip_first(&mut self, ctx: &Ctx, el: &Element, kind: &str) -> SkipFirst {
-        let erbe = if kind == "header" { ctx.skip_first_header } else { ctx.skip_first_footer };
-        let Some(a) = el.attr("skip-first") else {
-            return if erbe { SkipFirst::Ja } else { SkipFirst::Nein };
+    /// `<hr>`: ungestylt als `std.line(length: 100%)`, mit `class`/`style` als
+    /// horizontale oder vertikale Linie inkl. optionaler `position: absolute|fixed`.
+    fn hr(&mut self, ctx: &Ctx, el: &Element, pre: Option<&Styled>) {
+        if pre.is_none() && el.attr("class").is_none() && el.attr("style").is_none() {
+            self.w("#std.line(length: 100%);");
+            return;
+        }
+        let Some(styled) = self.style_of(ctx, el, pre) else { return };
+        if styled.display == Display::None {
+            return;
+        }
+        let is_zero = |s: &str| matches!(s.trim(), "0pt" | "0mm" | "0cm" | "0in" | "0em" | "0%" | "0");
+        let vertical = styled.height.is_some() && styled.width.as_deref().map_or(true, is_zero);
+        let len = if vertical {
+            styled.height.clone().unwrap_or_else(|| "100%".into())
+        } else {
+            styled.width.clone().unwrap_or_else(|| "100%".into())
+        };
+        let stroke = styled.line_stroke.clone().or_else(|| {
+            styled.text.iter().rev().find(|(k, _)| k == "fill").map(|(_, c)| format!("0.5pt + {c}"))
+        });
+        let mut line_args = vec![format!("length: {len}")];
+        if vertical {
+            line_args.push("angle: 90deg".into());
+        }
+        if let Some(st) = stroke {
+            line_args.push(format!("stroke: {st}"));
+        }
+        self.w("#{
+");
+        self.w(&format!("let c = std.line({})
+", line_args.join(", ")));
+        if let Some(pos) = &styled.position {
+            self.place(ctx, el, pos);
+        } else if let Some([t, _, b, _]) = &styled.margin {
+            let mut m = vec![];
+            if styled.margin_set[0] {
+                m.push(format!("above: {t}"));
+            }
+            if styled.margin_set[2] {
+                m.push(format!("below: {b}"));
+            }
+            if !m.is_empty() {
+                self.w(&format!("c = std.block({}, c)
+", m.join(", ")));
+            }
+        }
+        self.w("c
+};");
+    }
+
+    /// `<Header>`, `<Footer>`, `<Background>`, `<Foreground>` im aktuellen `PageScope` sammeln.
+    fn page_slot(&mut self, ctx: &Ctx, el: &Element, pre: Option<&Styled>, kind: &str) {
+        let Some(styled) = self.style_of(ctx, el, pre) else { return };
+        if styled.display == Display::None {
+            return;
+        }
+        let target = self.page_target(ctx, el);
+        if ctx.in_conditional {
+            self.warnings.push(
+                Diagnostic::warning(
+                    "header/footer inside `{#if}`/`{#each}` applies to the whole document – conditions and loop variables are not evaluated",
+                )
+                .at(&ctx.file.path, el.line),
+            );
+        }
+        let (code, marks) = self.capture(|g| {
+            g.boxed(ctx, el, &styled, None, &|g: &mut Gen, ctx: &Ctx, inner_block: bool| {
+                g.children(ctx, &el.children, inner_block)
+            });
+        });
+        let entry = PageSlotEntry { target, code, marks };
+        if let Some(scope) = self.page_scopes.last_mut() {
+            match kind {
+                "header" => scope.headers.push(entry),
+                "footer" => scope.footers.push(entry),
+                "background" => scope.backgrounds.push(entry),
+                "foreground" => scope.foregrounds.push(entry),
+                _ => {}
+            }
+        }
+    }
+
+    /// `page="first|rest|even|odd|left|right|all"` bzw. `skip-first` auswerten.
+    fn page_target(&mut self, ctx: &Ctx, el: &Element) -> PageTarget {
+        let page_attr = el.attr("page");
+        let skip_attr = el.attr("skip-first");
+        if let (Some(p), Some(_)) = (page_attr, skip_attr) {
+            self.err(ctx.file, p.line, "`page` and `skip-first` cannot be combined – use `page=\"rest\"` instead");
+            return PageTarget::All { explicit: false };
+        }
+        if let Some(a) = page_attr {
+            return match &a.value {
+                AttrValue::Str(s) => match s.trim().to_ascii_lowercase().as_str() {
+                    "all" => PageTarget::All { explicit: true },
+                    "first" => PageTarget::First,
+                    "rest" => PageTarget::Rest,
+                    "even" | "left" => PageTarget::Even,
+                    "odd" | "right" => PageTarget::Odd,
+                    other => {
+                        self.err(
+                            ctx.file,
+                            a.line,
+                            format!("unknown `page` target `{other}` (allowed: first, rest, even, odd, left, right, all)"),
+                        );
+                        PageTarget::All { explicit: false }
+                    }
+                },
+                _ => {
+                    self.err(ctx.file, a.line, "`page` expects a string (first, rest, even, odd, left, right, all)");
+                    PageTarget::All { explicit: false }
+                }
+            };
+        }
+        let Some(a) = skip_attr else {
+            return PageTarget::All { explicit: false };
         };
         match &a.value {
-            AttrValue::Flag => SkipFirst::Ja,
+            AttrValue::Flag => PageTarget::Rest,
             AttrValue::Str(s) => match s.trim().to_lowercase().as_str() {
-                "true" | "ja" | "1" => SkipFirst::Ja,
-                "false" | "nein" | "0" => SkipFirst::Nein,
+                "true" | "ja" | "1" => PageTarget::Rest,
+                "false" | "nein" | "0" => PageTarget::All { explicit: true },
                 _ => {
                     self.err(ctx.file, a.line, format!("`skip-first` expects true or false, found \"{s}\""));
-                    SkipFirst::Nein
+                    PageTarget::All { explicit: false }
                 }
             },
             AttrValue::Expr(e) => match e.trim() {
-                "true" | "True" | "1" => SkipFirst::Ja,
-                "false" | "False" | "0" | "none" | "None" => SkipFirst::Nein,
+                "true" | "True" | "1" => PageTarget::Rest,
+                "false" | "False" | "0" | "none" | "None" => PageTarget::All { explicit: true },
                 _ => {
                     let code = self.expr(ctx.file, a.line, e);
-                    SkipFirst::Dynamisch(code)
+                    PageTarget::SkipFirstDyn(code)
                 }
             },
         }

@@ -72,7 +72,7 @@ props:
     lang="de"
   />
 
-  {#if __pp_has(__body)}
+  {#if has_slot()}
   <cmp class="zusatz"><slot/></cmp>
   {/if}
 </din5008-b>

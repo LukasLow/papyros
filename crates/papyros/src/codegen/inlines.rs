@@ -94,9 +94,7 @@ impl<'a> Gen<'a> {
                     comp: ctx.comp,
                     pre_line: false,
                     in_flex: ctx.in_flex,
-                    skip_first_header: ctx.skip_first_header,
-                    skip_first_footer: ctx.skip_first_footer,
-                    in_container: true,
+
                     in_conditional: ctx.in_conditional,
                 };
                 self.fn_stack.push(key);

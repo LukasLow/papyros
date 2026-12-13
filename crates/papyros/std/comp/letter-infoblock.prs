@@ -5,28 +5,41 @@ props:
   date: string?
   info: object?
   positioned: bool = false
-  page_left: length = 25mm
-  page_top: length = 20mm
 ---
-<typst>
-#let __top = if std.upper(form) == "A" { 32mm } else { 50mm }
-#let __rows = if info == none { () } else { info.pairs().filter(((k, v)) => v != none) }
-#let __date_label = if std.lower(__pp_lang).starts-with("de") { "Datum" } else { "Date" }
-#if date != none { __rows.push((__date_label, date)) }
-#let __box = std.block(width: 75mm, spacing: 0pt, {
-  set std.text(size: 8.4pt)
-  if __body != none { __body } else {
-    std.grid(
-      columns: (auto, 1fr),
-      column-gutter: 3.5mm,
-      row-gutter: 1.4mm,
-      ..__rows.map(((k, v)) => (std.text(fill: __pp_color("muted", "#6b7280"), k), __pp_str(v))).flatten(),
-    )
-  }
-})
-#if positioned {
-  std.place(std.top + std.left, dx: 125mm - page_left, dy: __top - page_top, __box)
-} else {
-  __box
-}
-</typst>
+<style>
+.box { width: 75mm; font-size: 8.4pt; margin: 0; }
+.box-pos { position: fixed; left: 125mm; top: {32mm if form.upper() == "A" else 50mm}; width: 75mm; font-size: 8.4pt; margin: 0; }
+.rows { display: grid; grid-template-columns: auto 1fr; column-gap: 3.5mm; row-gap: 1.4mm; margin: 0; }
+.key { color: var(--muted); margin: 0; }
+.val { margin: 0; }
+</style>
+
+{@let date_label = "Datum" if lang.lower().startswith("de") else "Date"}
+{@let base_rows = [{"k": k, "v": v} for k, v in info.items() if v != None] if info != None else []}
+{@let all_rows = base_rows + ([{"k": date_label, "v": date}] if date != None else [])}
+
+{#if positioned}
+<cmp class="box-pos">
+{#if has_slot()}
+<slot/>
+{:else}
+<cmp class="rows">
+{#each all_rows as row}
+<cmp class="key">{row.k}</cmp><cmp class="val">{row.v}</cmp>
+{/each}
+</cmp>
+{/if}
+</cmp>
+{:else}
+<cmp class="box">
+{#if has_slot()}
+<slot/>
+{:else}
+<cmp class="rows">
+{#each all_rows as row}
+<cmp class="key">{row.k}</cmp><cmp class="val">{row.v}</cmp>
+{/each}
+</cmp>
+{/if}
+</cmp>
+{/if}

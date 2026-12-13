@@ -23,13 +23,18 @@ fn sandbox_blocks_user_typst_but_allows_stdlib_typst() {
     let err = err_text(&user_typst, &Options::safe());
     assert!(err.contains("<typst>") && err.contains("security policy"), "{err}");
 
-    // Built-in stdlib components (which use <typst> internally) still work in sandbox()
-    let with_std = Project::from_source("---\nuse: std/norm/report\n---\n<Report title=\"Safe\">\n# Heading\n\nBody.\n</Report>\n");
-    let pdf = with_std.render(&Options::safe()).expect("std/ works in sandbox").pdf;
+    // Migrated stdlib components (like Report) need no <typst> and work even in strict()
+    let report = Project::from_source("---\nuse: std/norm/report\n---\n<Report title=\"Safe\">\n# Heading\n\nBody.\n</Report>\n");
+    let pdf = report.render(&Options::strict()).expect("Report works even in strict mode").pdf;
     assert!(pdf.starts_with(b"%PDF"));
 
-    // Strict policy (DenyAll) blocks <typst> even inside std/
-    let strict_err = err_text(&with_std, &Options::strict());
+    // Built-in stdlib components that still use <typst> (e.g. std/comp/toc) work in sandbox(),
+    // while strict() (DenyAll) blocks <typst> even inside std/.
+    let with_std_typst = Project::from_source("---\nuse: std/comp/toc\n---\n<toc/>\n\n# Heading\n");
+    let pdf = with_std_typst.render(&Options::safe()).expect("std/ works in sandbox").pdf;
+    assert!(pdf.starts_with(b"%PDF"));
+
+    let strict_err = err_text(&with_std_typst, &Options::strict());
     assert!(strict_err.contains("<typst>"), "{strict_err}");
 }
 

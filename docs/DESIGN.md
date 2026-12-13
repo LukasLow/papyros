@@ -104,16 +104,17 @@ Three optional sections:
   - Arithmetic: `+`, `-`, `*`, `/`, `//`, `%`, `**`
   - Data structures: lists, list comprehensions `[x * 2 for x in xs if x > 0]`, dicts, indexing/slicing
   - f-strings: `f"Invoice #{number}"`
-  - Builtins: `len`, `sum`, `min`, `max`, `abs`, `round`, `int`, `float`, `str`, `bool`, `sorted`, `reversed`, `range`, `enumerate`, `any`, `all`, `sqrt`, `sin`, `cos`, `tan`, `floor`, `ceil`, `log`, `ln`, `exp`, `pow`, `pi`
-  - Filters (`|`): `eur`, `currency`, `num`, `percent`, `date`, `upper`, `lower`, `round`, `default`, `join`, `str`
-- **Localization (`lang`)**: defaults to `en` (`1,234.50`, `$1,234.50`, `12%`, `December 6, 2026`). Setting `lang: de` formats German numbers, currencies, and dates (`1.234,50`, `1.234,50 €`, `12 %`, `06.12.2026`).
+  - Builtins: `len`, `sum`, `min`, `max`, `abs`, `round`, `int`, `float`, `str`, `bool`, `sorted`, `reversed`, `range`, `enumerate`, `any`, `all`, `has_slot`, `sqrt`, `sin`, `cos`, `tan`, `floor`, `ceil`, `log`, `ln`, `exp`, `pow`, `pi`
+  - Filters (`|`): `eur`, `currency`, `num`, `percent`, `date`, `upper`, `lower`, `round`, `default`, `join`, `str`, `lines`
+- **Localization (`lang`)**: defaults to `en` (`1,234.50`, `$1,234.50`, `12%`, `December 6, 2026`). Setting `lang: de` formats German numbers, currencies, and dates (`1.234,50`, `1.234,50 €`, `12 %`, `06.12.2026`). The active language is also readable as `lang` in expressions.
 - **Control flow (Svelte-like)**: `{#if ...}...{:else if ...}...{:else}...{/if}`, `{#each items as item, i}...{/each}`, `{@let total = ...}`.
-- **Named slots**: `<cmp slot="header">...</cmp>` as direct children of a component call; `<slot name="header"/>` and `<slot/>` inside the component.
+- **Named slots**: `<cmp slot="header">...</cmp>` as direct children of a component call; `<slot name="header"/>`, dynamic `<slot name={expr}/>`, `<slot/>`, and `has_slot()` / `has_slot("name")` inside components.
+- **Page headers, footers & layers**: `<Header>`, `<Footer>`, `<Background>`, and `<Foreground>` support per-page-type targeting via `page="first|rest|even|odd|left|right|all"` (or `skip-first`), merge cleanly within a scope, and expose `page`/`pages` (formatted) plus numeric `page_num`/`page_count`.
 - **Escape hatch**: `<typst>...</typst>`.
 
 ## 5. Styles, Print Scoping & Theme Tokens
 
-- Standard CSS property names (`font-size`, `margin`, `padding`, `border`, `border-radius`, `width`, `height`, `max-width`, `max-height`, `overflow`, `columns`, `break-before`, `break-inside`, `display: grid / flex`, `flex-wrap`, `position: absolute / fixed`, `transform: rotate(...) / scale(...)`, etc.). Unknown properties raise errors.
+- Standard CSS property names (`font-size`, `margin`, `padding`, `border`, `border-radius`, `width`, `height`, `max-width`, `max-height`, `overflow`, `columns`, `break-before`, `break-inside`, `display: grid / flex`, `grid-template-columns`, `grid-template-rows`, `flex-wrap`, `position: absolute / fixed` with runtime page-edge resolution, `heading-numbering` on `body`, styled `<hr>`, `transform: rotate(...) / scale(...)`, etc.). Unknown properties raise errors.
 - Selectors: `:root`, `body`, elements (`h1`..`h6`, `p`, `table`, `li`, `a`, `code`, `blockquote`, ...), `.class`, `.class element`, `@page` (`:first`, `:left`, `:right`).
 - Scoping: `.class` rules inside `<style>` are file-local; `.css` files imported via `use:` are global; element rules and `@page` cascade through the subtree.
 - Built-in theme tokens (`--accent`, `--text`, `--muted`, `--surface`, `--border`, `--radius`, etc.) overrideable via `:root`.

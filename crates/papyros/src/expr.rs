@@ -32,7 +32,7 @@ pub fn quote(s: &str) -> String {
 }
 
 pub const FILTERS: &[&str] =
-    &["eur", "currency", "num", "percent", "date", "upper", "lower", "round", "default", "join", "str"];
+    &["eur", "currency", "num", "percent", "date", "upper", "lower", "round", "default", "join", "str", "lines"];
 
 const VALID_EXPR_UNITS: &[&str] = &["pt", "mm", "cm", "in", "em", "fr", "%", "deg", "rad"];
 
@@ -895,6 +895,7 @@ impl Parser {
                 | "enumerate"
                 | "any"
                 | "all"
+                | "has_slot"
                 | "sqrt"
                 | "sin"
                 | "cos"
@@ -997,6 +998,11 @@ impl Parser {
             },
             "any" => format!("__pp_iter({}).any(__pp_truthy)", exactly_one("any")?),
             "all" => format!("__pp_iter({}).all(__pp_truthy)", exactly_one("all")?),
+            "has_slot" => match args.as_slice() {
+                [] => "__pp_has(__body)".into(),
+                [slot_name] => format!("__pp_has(__pp_slot(__slots, ({slot_name})))"),
+                _ => return Err("has_slot() takes 0 or 1 argument".into()),
+            },
             "asin" | "acos" | "atan" => format!("std.calc.{name}({}).rad()", exactly_one(name)?),
             "log" => match args.as_slice() {
                 [x] => format!("std.calc.log({x})"),

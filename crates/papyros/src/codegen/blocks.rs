@@ -10,6 +10,39 @@ impl<'a> Gen<'a> {
             self.w("\n\n");
         }
     }
+    /// Blöcke auf Dokument-/Komponentenebene: hält den Einfügepunkt für `#set std.page(…)`
+    /// hinter führenden `{@let}`-Deklarationen und vor dem ersten sichtbaren Inhalt.
+    pub(super) fn blocks_scoped(&mut self, ctx: &Ctx, blocks: &[Block]) {
+        for b in blocks {
+            let is_let = matches!(b, Block::Item(item) if matches!(item.as_ref(), Item::Let { .. }));
+            let is_page_slot = matches!(
+                b,
+                Block::Item(item) if matches!(
+                    item.as_ref(),
+                    Item::Element(el) if matches!(
+                        el.name.to_ascii_lowercase().as_str(),
+                        "header" | "footer" | "background" | "foreground"
+                    )
+                )
+            );
+            if !is_let && !is_page_slot {
+                if let Some(scope) = self.page_scopes.last_mut() {
+                    scope.saw_content = true;
+                }
+            }
+            self.block(ctx, b);
+            if !is_page_slot {
+                self.w("\n\n");
+            }
+            if is_let {
+                if let Some(scope) = self.page_scopes.last_mut() {
+                    if !scope.saw_content {
+                        scope.insert_at = (self.out.len(), self.marks.len());
+                    }
+                }
+            }
+        }
+    }
     /// Inhalt eines Elements: inline (ein Absatz → nur Inlines) oder als Blöcke.
     pub(super) fn children(&mut self, ctx: &Ctx, children: &[Block], block: bool) {
         if !block && let [Block::Paragraph { body, .. }] = children {

@@ -34,7 +34,7 @@ use util::dedupe;
 
 const PRELUDE: &str = include_str!("../prelude.typ");
 
-pub const BUILTIN_ELEMENTS: &[&str] = &["cmp", "slot", "br", "hr", "Include", "Header", "Footer"];
+pub const BUILTIN_ELEMENTS: &[&str] = &["cmp", "slot", "br", "hr", "Include", "Header", "Footer", "Background", "Foreground"];
 
 /// Marke in `Gen::marks` für die Stelle der automatischen Bibliografie. Sie steht
 /// nie im erzeugten Code; Marks wandern durch Captures und Hoisting mit, deshalb
@@ -63,25 +63,15 @@ struct Ctx<'a> {
     pre_line: bool,
     /// Innerhalb einer flex-Zeile: Blöcke nicht auf volle Breite ziehen.
     in_flex: bool,
-    skip_first_header: bool,
-    skip_first_footer: bool,
-    /// `#set std.page(…)` erreicht von hier aus keine Seite: Container (Block, Grid,
-    /// Box), `{#if}`/`{#each}`, `<slot/>` und `<Include>` kapseln die Einstellung.
-    in_container: bool,
     /// Innerhalb von `{#if}`/`{#each}`: Bedingungen und Schleifenvariablen stehen
     /// nicht zur Verfügung, wenn Kopf-/Fußzeilen auf Dokumentebene wandern.
     in_conditional: bool,
 }
 
 impl<'a> Ctx<'a> {
-    /// Kontext innerhalb eines Containers: Seiten-Einstellungen greifen dort nicht.
-    fn contained(&self) -> Ctx<'a> {
-        Ctx { in_container: true, ..*self }
-    }
-
-    /// Kontext innerhalb einer Bedingung/Schleife (dito, plus Bedingung geht verloren).
+    /// Kontext innerhalb einer Bedingung/Schleife (Bedingung/Schleifenvariable geht beim Hoisten verloren).
     fn conditional(&self) -> Ctx<'a> {
-        Ctx { in_container: true, in_conditional: true, ..*self }
+        Ctx { in_conditional: true, ..*self }
     }
 }
 
@@ -102,7 +92,6 @@ struct Gen<'a> {
     doc_classes: Vec<(String, Vec<css::Decl>, String)>,
     doc_class_elements: Vec<(String, String, Vec<css::Decl>, String)>,
     theme_vars: css::Vars,
-    page_margin: Option<[String; 4]>,
     used_cite: bool,
     used_bibliography: bool,
     /// Gerade gerenderte `<Include>`-Dateien (Zyklusschutz, Pfadkette).
@@ -110,16 +99,47 @@ struct Gen<'a> {
     /// Gerade expandierte Fußnoten als (Datei, `[^id]`) – Zyklusschutz.
     fn_stack: Vec<(String, String)>,
     security: SecurityPolicy,
-    /// Puffer für `#set std.page(…)`-Code je offener Ebene (Dokument, Komponente).
-    hoists: Vec<Vec<Hoisted>>,
+    /// Seiten-Scopes je offener Ebene (Dokument, Komponente) für `<Header>`, `<Footer>`,
+    /// `<Background>`, `<Foreground>` sowie gehoistete `@page`-Regeln aus `<Include>`.
+    page_scopes: Vec<PageScope>,
 }
 
-/// Ergebnis der Auswertung von `skip-first` an `<Header>`/`<Footer>`.
-enum SkipFirst {
-    Ja,
-    Nein,
-    /// Ausdruck: entscheidet erst zur Laufzeit (Typst-Bedingung im Kopf/Footer).
-    Dynamisch(String),
+/// Seitentyp-Auswahl an `<Header>`, `<Footer>`, `<Background>` und `<Foreground>`.
+#[derive(Clone)]
+enum PageTarget {
+    /// Alle Seiten (`explicit: true` bei explizitem `page="all"` oder `skip-first="false"`).
+    All { explicit: bool },
+    First,
+    Rest,
+    Even,
+    Odd,
+    /// Laufzeit-Ausdruck aus `skip-first={expr}`.
+    SkipFirstDyn(String),
+}
+
+struct PageSlotEntry {
+    target: PageTarget,
+    code: String,
+    marks: Vec<(usize, String, usize)>,
+}
+
+struct PageScope {
+    insert_at: (usize, usize),
+    saw_content: bool,
+    skip_first_header: bool,
+    skip_first_footer: bool,
+    page_bg_image: Option<String>,
+    raw_hoists: Vec<Hoisted>,
+    headers: Vec<PageSlotEntry>,
+    footers: Vec<PageSlotEntry>,
+    backgrounds: Vec<PageSlotEntry>,
+    foregrounds: Vec<PageSlotEntry>,
+}
+
+pub(super) struct PageRulesInfo {
+    pub skip_first_header: bool,
+    pub skip_first_footer: bool,
+    pub bg_image: Option<String>,
 }
 
 /// Klassen eines Elements, die erst zur Laufzeit feststehen (`class={ausdruck}`).
@@ -154,13 +174,12 @@ pub fn generate(input: Input) -> Result<Generated, Vec<Diagnostic>> {
         doc_classes: vec![],
         doc_class_elements: vec![],
         theme_vars: css::default_vars(),
-        page_margin: None,
         used_cite: false,
         used_bibliography: false,
         inc_stack: vec![],
         fn_stack: vec![],
         security: input.security,
-        hoists: vec![],
+        page_scopes: vec![],
     };
     g.program(input.data, input.today);
     // Dynamische Klassen erzeugen den Elementkörper je Layout-Variante – identische

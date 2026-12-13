@@ -264,6 +264,7 @@
 #let __pp_has(c) = if c == none { false } else if std.type(c) == std.content { c.fields().len() > 0 } else { true }
 // Mehrzeilige Texte aus Props: ein echtes oder geschriebenes "\n" wird zum Zeilenumbruch.
 #let __pp_lines(s) = std.str(s).replace("\\n", "\n").split("\n").map(l => l.trim()).filter(l => l != "").join(std.linebreak())
+#let __pp_f_lines(s, ..a) = __pp_lines(s)
 // Seitenzahlen: `#set page(numbering: …)` in einer Komponente erreicht keine Seite,
 // weil der Komponenten-Block leer ist. `<page-number>` merkt sich das Format deshalb
 // in einem State, den die Fußzeile hier liest.
@@ -283,6 +284,45 @@
   if el != none and el.func() == std.heading and el.numbering == none {
     std.link(el.location(), el.body)
   } else { it }
+}
+#let lang = __pp_lang
+// Laufzeit-Seitenränder für `position: fixed`: liest `std.page.margin` im `context`
+// und löst `auto`, relative Längen sowie `inside`/`outside` (gespiegelte Ränder) auf.
+#let __pp_resolve_len(v, basis) = {
+  if std.type(v) == std.relative {
+    v.length + (if std.type(basis) == std.length { v.ratio * basis } else { 0pt })
+  } else if std.type(v) == std.ratio {
+    if std.type(basis) == std.length { v * basis } else { 0pt }
+  } else {
+    v
+  }
+}
+#let __pp_page_margin(side) = {
+  let m = std.page.margin
+  let auto_m = if std.type(std.page.width) == std.length and std.type(std.page.height) == std.length {
+    std.calc.min(std.page.width, std.page.height) * 2.5 / 21
+  } else { 2.5cm }
+  let basis = if side == "left" or side == "right" { std.page.width } else { std.page.height }
+  let raw = if m == auto {
+    auto
+  } else if std.type(m) != std.dictionary {
+    m
+  } else if side in m {
+    m.at(side)
+  } else if (side == "left" or side == "right") and ("inside" in m or "outside" in m) {
+    let odd = std.calc.rem(std.counter(std.page).get().first(), 2) == 1
+    let left_bind = std.page.binding == std.left
+    let is_inside = (side == "left" and odd == left_bind) or (side == "right" and odd != left_bind)
+    let key = if is_inside { "inside" } else { "outside" }
+    m.at(key, default: m.at("x", default: m.at("rest", default: auto)))
+  } else if (side == "left" or side == "right") and "x" in m {
+    m.at("x")
+  } else if (side == "top" or side == "bottom") and "y" in m {
+    m.at("y")
+  } else {
+    m.at("rest", default: auto)
+  }
+  if raw == auto { auto_m } else { __pp_resolve_len(raw, basis) }
 }
 // `page` und `pages` formatieren gleich: Muster aus `@page`/`#set page(numbering: …)`
 // oder aus `<page-number format="…"/>` (Zustand `__pp_page_fmt`). Muster mit Gesamtzahl

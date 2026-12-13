@@ -1,7 +1,7 @@
 //! Kopf des Programms: Prelude, Theme, Datenbindungen, Seitenregeln und die automatische Bibliografie.
 
 use super::*;
-use super::util::{align_kw, args, pseudo_file, typst_ident_ok};
+use super::util::{align_kw, args, pseudo_file, push_captured, typst_ident_ok};
 
 impl<'a> Gen<'a> {
     pub(super) fn program(&mut self, data: Option<&Json>, today: Option<(i32, u8, u8)>) {
@@ -82,23 +82,6 @@ impl<'a> Gen<'a> {
             if theme_entries.is_empty() { ":".to_string() } else { theme_entries.join(", ") }
         ));
 
-        // Feste Seitenränder für `position: fixed` sammeln: zuerst die Komponenten
-        // (`<A4>`, `<Report>`, `<Din5008B>` … setzen sie im eigenen `@page`), dann
-        // Dokument und `.css` – die globalen Regeln gewinnen.
-        let comp_margins: Vec<(Rule, String)> = unit
-            .components
-            .iter()
-            .flat_map(|c| {
-                c.file
-                    .rules
-                    .iter()
-                    .filter(|r| r.selector == Selector::Page(None))
-                    .map(|r| (r.clone(), c.file.path.clone()))
-            })
-            .collect();
-        self.take_page_margins(&comp_margins);
-        self.take_page_margins(&global_rules);
-
         // Komponenten
         for comp in &unit.components {
             self.component_def(comp);
@@ -151,7 +134,7 @@ impl<'a> Gen<'a> {
         }
 
         // Globale Styles
-        let (skip_first_header, skip_first_footer) = self.page_rules(&global_rules);
+        let page_info = self.page_rules(&global_rules);
         for (r, path) in &global_rules {
             let file = self.file_for(path);
             if let Some(file) = file {
@@ -172,13 +155,10 @@ impl<'a> Gen<'a> {
             comp: None,
             pre_line: false,
             in_flex: false,
-            skip_first_header,
-            skip_first_footer,
-            in_container: false,
             in_conditional: false,
         };
-        let hoisted = self.hoist_open();
-        self.blocks(&ctx, &blocks);
+        self.page_scope_open(page_info);
+        self.blocks_scoped(&ctx, &blocks);
 
         if self.used_bibliography && unit.bibs.is_empty() {
             self.errors.push(
@@ -199,7 +179,7 @@ impl<'a> Gen<'a> {
                 bib = "\n#std.bibliography(__pp_bib, style: __pp_cite_style)\n".to_string();
             }
         }
-        self.hoist_close(hoisted);
+        self.page_scope_close();
         self.bib_einsetzen(bib);
     }
 
@@ -257,56 +237,46 @@ impl<'a> Gen<'a> {
             _ => false,
         })
     }
-    /// Feste Seitenränder aus `@page`-Regeln übernehmen (für `position: fixed`).
-    pub(super) fn take_page_margins(&mut self, rules: &[(Rule, String)]) {
-        for (r, path) in rules {
-            if r.selector != Selector::Page(None) {
-                continue;
-            }
-            let vars = match self.file_for(path) {
-                Some(file) => self.vars_for(&file),
-                // `.css`-Datei: nur Theme-Variablen
-                None => self.theme_vars.clone(),
-            };
-            let resolve = |_: &str| Ok(String::new());
-            if let Ok(s) = css::compute_page(&r.decls, path, &vars, &resolve)
-                && s.page_margin.is_some()
-            {
-                self.page_margin = s.page_margin;
-            }
+    // ── Seiten-Scopes (Header, Footer, Background, Foreground, @page-Hoists) ──
+    /// Neuen `PageScope` für ein Dokument oder eine Komponente öffnen.
+    pub(super) fn page_scope_open(&mut self, info: PageRulesInfo) {
+        self.page_scopes.push(PageScope {
+            insert_at: (self.out.len(), self.marks.len()),
+            saw_content: false,
+            skip_first_header: info.skip_first_header,
+            skip_first_footer: info.skip_first_footer,
+            page_bg_image: info.bg_image,
+            raw_hoists: vec![],
+            headers: vec![],
+            footers: vec![],
+            backgrounds: vec![],
+            foregrounds: vec![],
+        });
+    }
+    /// `PageScope` schließen, alle Kanäle (`header`, `footer`, `background`, `foreground`)
+    /// pro Seitentyp zusammenführen und am gemerkten Einfügepunkt einsetzen.
+    pub(super) fn page_scope_close(&mut self) {
+        let Some(scope) = self.page_scopes.pop() else { return };
+        let mut code = String::new();
+        let mut marks = vec![];
+        for h in scope.raw_hoists {
+            push_captured(&mut code, &mut marks, &h.code, &h.marks);
         }
-    }
-
-    // ── Seiten-Einstellungen auf Dokumentebene ────────────────────
-    /// Puffer für `#set std.page(…)` öffnen, das auf diese Ebene gehört.
-    /// Liefert die Einfügestelle (Position im Code, Anzahl Marks) für `hoist_close`.
-    pub(super) fn hoist_open(&mut self) -> (usize, usize) {
-        self.hoists.push(vec![]);
-        (self.out.len(), self.marks.len())
-    }
-    /// Puffer schließen und den gesammelten Code an der gemerkten Stelle einsetzen.
-    pub(super) fn hoist_close(&mut self, start: (usize, usize)) {
-        let Some(items) = self.hoists.pop() else { return };
-        if items.is_empty() {
+        emit_page_slot_channel(&mut code, &mut marks, "header", &scope.headers, scope.skip_first_header);
+        emit_page_slot_channel(&mut code, &mut marks, "footer", &scope.footers, scope.skip_first_footer);
+        emit_page_layer_channel(&mut code, &mut marks, "background", &scope.backgrounds, scope.page_bg_image.as_deref());
+        emit_page_layer_channel(&mut code, &mut marks, "foreground", &scope.foregrounds, None);
+        if code.is_empty() {
             return;
         }
-        let (at, marks_ab) = start;
+        let (at, marks_ab) = scope.insert_at;
         let tail = self.out.split_off(at);
         let mut tail_marks = self.marks.split_off(marks_ab);
         for m in &mut tail_marks {
             m.0 -= at;
         }
-        let mut code = String::new();
-        let mut hoisted = vec![];
-        for h in items {
-            let base = code.len();
-            code.push_str(&h.code);
-            for (off, file, line) in h.marks {
-                hoisted.push((base + off, file, line));
-            }
-        }
         self.out.push_str(&code);
-        for (off, file, line) in hoisted {
+        for (off, file, line) in marks {
             self.marks.push((at + off, file, line));
         }
         let base = self.out.len();
@@ -395,7 +365,7 @@ impl<'a> Gen<'a> {
         let all = obj.map_or("(:)".to_string(), |o| front::json_to_typst(&Json::Object(o.clone())));
         self.w(&format!("#let data = {all}\n"));
     }
-    pub(super) fn page_rules(&mut self, rules: &[(Rule, String)]) -> (bool, bool) {
+    pub(super) fn page_rules(&mut self, rules: &[(Rule, String)]) -> PageRulesInfo {
         let mut page_args: Vec<(String, String)> = vec![];
         let mut margin: Option<[String; 4]> = None;
         let mut left: Option<[String; 4]> = None;
@@ -488,15 +458,151 @@ impl<'a> Gen<'a> {
                 page_args.push(("margin".into(), dict));
             }
         }
+        let mut bg_image = None;
         if let Some((src, fit)) = bg {
             let fit = if fit == "contain" { "contain" } else { "cover" };
-            page_args.push(("background".into(), format!("std.image({src}, width: 100%, height: 100%, fit: {})", quote(fit))));
+            let img = format!("std.image({src}, width: 100%, height: 100%, fit: {})", quote(fit));
+            page_args.push(("background".into(), img.clone()));
+            bg_image = Some(img);
         }
         if !page_args.is_empty() {
             self.w(&format!("#set std.page({})\n", args(&page_args)));
         }
-        (skip_first_header, skip_first_footer)
+        PageRulesInfo { skip_first_header, skip_first_footer, bg_image }
     }
+}
+
+/// Führt alle `<Header>`- oder `<Footer>`-Einträge eines Scopes zu einem einzigen
+/// `#set std.page(<key>: context { ... });` mit `page_num` & `page_count` zusammen.
+/// Spezifität (CSS-Kaskade): `first` > `even`/`odd` > `rest`/`skip-first={expr}` > `all`.
+fn emit_page_slot_channel(
+    buf: &mut String,
+    marks: &mut Vec<(usize, String, usize)>,
+    key: &str,
+    entries: &[PageSlotEntry],
+    skip_first_css: bool,
+) {
+    if entries.is_empty() {
+        return;
+    }
+    let mut first: Option<&PageSlotEntry> = None;
+    let mut even: Option<&PageSlotEntry> = None;
+    let mut odd: Option<&PageSlotEntry> = None;
+    let mut rest: Option<&PageSlotEntry> = None;
+    let mut dyn_skip: Option<(&str, &PageSlotEntry)> = None;
+    let mut all: Option<(bool, &PageSlotEntry)> = None;
+    for e in entries {
+        match &e.target {
+            PageTarget::First => first = Some(e),
+            PageTarget::Even => even = Some(e),
+            PageTarget::Odd => odd = Some(e),
+            PageTarget::Rest => rest = Some(e),
+            PageTarget::SkipFirstDyn(expr) => dyn_skip = Some((expr.as_str(), e)),
+            PageTarget::All { explicit } => all = Some((*explicit, e)),
+        }
+    }
+    let suppress_first = first.is_none()
+        && skip_first_css
+        && !matches!(all, Some((true, _)))
+        && (all.is_some() || odd.is_some());
+
+    push_captured(
+        buf,
+        marks,
+        &format!(
+            "#set std.page({key}: context {{\n  let page_num = std.counter(std.page).get().first()\n  let page_count = std.counter(std.page).final().first()\n  "
+        ),
+        &[],
+    );
+
+    let mut started = false;
+    let mut open_branch = |buf: &mut String, marks: &mut Vec<(usize, String, usize)>, cond: &str| {
+        let head = if started { format!(" else if {cond} ") } else { format!("if {cond} ") };
+        started = true;
+        push_captured(buf, marks, &head, &[]);
+    };
+
+    if let Some(f) = first {
+        open_branch(buf, marks, "page_num == 1");
+        push_captured(buf, marks, &f.code, &f.marks);
+    } else if suppress_first {
+        open_branch(buf, marks, "page_num == 1");
+        push_captured(buf, marks, "{ none }", &[]);
+    }
+
+    if let Some(e) = even {
+        open_branch(buf, marks, "std.calc.rem(page_num, 2) == 0");
+        push_captured(buf, marks, &e.code, &e.marks);
+    }
+    if let Some(o) = odd {
+        open_branch(buf, marks, "std.calc.rem(page_num, 2) == 1");
+        push_captured(buf, marks, &o.code, &o.marks);
+    }
+    if let Some((expr, d)) = dyn_skip {
+        open_branch(buf, marks, &format!("not __pp_truthy({expr}) or page_num > 1"));
+        push_captured(buf, marks, &d.code, &d.marks);
+    }
+    if let Some(r) = rest {
+        open_branch(buf, marks, "page_num > 1");
+        push_captured(buf, marks, &r.code, &r.marks);
+    }
+    if let Some((_, a)) = all {
+        if started {
+            push_captured(buf, marks, " else ", &[]);
+        }
+        push_captured(buf, marks, &a.code, &a.marks);
+    }
+    push_captured(buf, marks, "\n});\n", &[]);
+}
+
+/// Führt alle `<Background>`- oder `<Foreground>`-Layer eines Scopes stapelnd zusammen.
+/// Jeder Layer sitzt in einer 100%-×-100%-Seitenbox ab oberer linker Papierkante `(0, 0)`.
+fn emit_page_layer_channel(
+    buf: &mut String,
+    marks: &mut Vec<(usize, String, usize)>,
+    key: &str,
+    entries: &[PageSlotEntry],
+    page_bg_image: Option<&str>,
+) {
+    if entries.is_empty() {
+        return;
+    }
+    push_captured(
+        buf,
+        marks,
+        &format!(
+            "#set std.page({key}: context {{\n  let page_num = std.counter(std.page).get().first()\n  let page_count = std.counter(std.page).final().first()\n"
+        ),
+        &[],
+    );
+    if let Some(img) = page_bg_image {
+        push_captured(buf, marks, &format!("  std.place(std.top + std.left, {img})\n"), &[]);
+    }
+    for e in entries {
+        let cond = match &e.target {
+            PageTarget::All { .. } => None,
+            PageTarget::First => Some("page_num == 1".to_string()),
+            PageTarget::Rest => Some("page_num > 1".to_string()),
+            PageTarget::Even => Some("std.calc.rem(page_num, 2) == 0".to_string()),
+            PageTarget::Odd => Some("std.calc.rem(page_num, 2) == 1".to_string()),
+            PageTarget::SkipFirstDyn(expr) => Some(format!("not __pp_truthy({expr}) or page_num > 1")),
+        };
+        if let Some(c) = &cond {
+            push_captured(buf, marks, &format!("  if {c} {{\n"), &[]);
+        }
+        push_captured(
+            buf,
+            marks,
+            "  std.place(std.top + std.left, std.block(width: 100%, height: 100%, spacing: 0pt, [#set std.align(std.top + std.left); #",
+            &[],
+        );
+        push_captured(buf, marks, &e.code, &e.marks);
+        push_captured(buf, marks, "]))\n", &[]);
+        if cond.is_some() {
+            push_captured(buf, marks, "  }\n", &[]);
+        }
+    }
+    push_captured(buf, marks, "});\n", &[]);
 }
 
 /// Seitenrand-Dict für Typst; ungesetzte Seiten (`auto`) fallen weg, damit

@@ -20,31 +20,36 @@ props:
   marks: bool = true
   font_size: length = 10.5pt
 ---
-<typst>
-#set std.text(size: font_size)
-#set std.par(justify: false)
-#set std.page(
-  paper: "a4",
-  margin: (left: 25mm, right: 20mm, top: 20mm, bottom: 25mm),
-  footer: context {
-    set std.text(size: 7.5pt, fill: __pp_color("muted", "#6b7280"))
-    let total = std.counter(std.page).final().first()
-    let f = __pp_slot(__slots, "footer")
-    if f != none { f }
-    if total > 1 { std.align(std.right)[Seite #std.counter(std.page).display() von #total] }
-  },
-)
-#if marks { __c_FoldMarks(form: "A", page_left: 25mm, page_top: 20mm) }
-#let __h = __pp_slot(__slots, "header")
-#if __h != none {
-  std.place(std.top + std.left, dy: -20mm, std.block(width: 100%, height: 27mm, __h))
-}
-#__c_GermanLetterwindow(form: "A", sender: sender, recipient: recipient, note: note, positioned: true, page_left: 25mm, page_top: 20mm)
-#__c_LetterInfoblock(form: "A", date: date, info: info, positioned: true, page_left: 25mm, page_top: 20mm, __body: __pp_slot(__slots, "info"))
-#std.v(60.5mm)
-#if subject != none { std.block(below: 7.5mm, std.text(weight: "bold", subject)) }
-#__body
-#if (greeting != none and greeting != "") or name != none {
-  __c_Signature(greeting: greeting, name: name, role: role)
-}
-</typst>
+<style>
+@page { size: A4; margin: 20mm 20mm 25mm 25mm; }
+body { font-size: {font_size}; text-align: left; }
+.din-footer { font-size: 7.5pt; color: var(--muted); }
+.din-pages { text-align: right; margin: 0; }
+.briefkopf { position: fixed; top: 0; width: 100%; height: 27mm; margin: 0; }
+.body-start { height: 60.5mm; margin: 0; }
+.subject { font-weight: bold; margin: 0 0 7.5mm 0; }
+</style>
+
+<Footer class="din-footer">
+<slot name="footer"/>
+{#if page_count > 1}
+<cmp class="din-pages">Seite {page} von {pages}</cmp>
+{/if}
+</Footer>
+
+{#if marks}<fold-marks form="A"/>{/if}
+{#if has_slot("header")}<cmp class="briefkopf"><slot name="header"/></cmp>{/if}
+<german-letterwindow form="A" sender={sender} recipient={recipient} note={note} positioned={true}/>
+{#if has_slot("info")}
+<letter-infoblock form="A" date={date} info={info} positioned={true}><slot name="info"/></letter-infoblock>
+{:else}
+<letter-infoblock form="A" date={date} info={info} positioned={true}/>
+{/if}
+<cmp class="body-start"/>
+{#if subject != None}
+<cmp class="subject">{subject}</cmp>
+{/if}
+<slot/>
+{#if (greeting != None and greeting != "") or name != None}
+<signature greeting={greeting} name={name} role={role}/>
+{/if}

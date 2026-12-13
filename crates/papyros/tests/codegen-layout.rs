@@ -138,9 +138,10 @@ fn partielle_seitenraender_ohne_auto_arithmetik() {
     let svg = p
         .render_svg(&Options::default())
         .unwrap_or_else(|e| panic!("Fehler: {}", e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")));
-    // `margin-top` gilt, links bleibt der Standardrand (20mm) → x bleibt dort.
+    // Mit Laufzeit-Seitenrändern (`__pp_page_margin`) sitzt `left: 0` auch bei
+    // partiellem `@page { margin-top: 2cm; }` exakt an der linken Papierkante.
     let x = glyphen(&svg.pages[0])[0].0;
-    assert!(x > 1.0, "ohne festen linken Rand bleibt der Text im Satzspiegel (x = {x}pt)");
+    assert!(x < 2.0, "`position: fixed; left: 0` muss auch ohne explizites `margin-left` an der Papierkante sitzen (x = {x}pt)");
 }
 
 // ── Grid/Flex ─────────────────────────────────────────────────────
@@ -253,4 +254,196 @@ fn transform(tag: &str) -> Option<(f64, f64)> {
 
 fn inner_zahlen(text: &str) -> Vec<f64> {
     text.split_whitespace().filter_map(|t| t.parse().ok()).collect()
+}
+
+// ── Seiten-Header/-Footer & Layer pro Seitentyp ───────────────────
+
+#[test]
+fn header_footer_pro_seitentyp_und_let_davor() {
+    let p = Project::from_source(&format!(
+        "{SEITEN}{{@let titel = \"Bericht 2026\"}}\n\
+         <Header page=\"first\">TITELKOPF</Header>\n\
+         <Header page=\"rest\">FOLGE: {{titel}}</Header>\n\
+         <Footer page=\"even\">LINKS</Footer>\n\
+         <Footer page=\"odd\">RECHTS</Footer>\n\
+         Seite eins\n<page-break/>\nSeite zwei\n<page-break/>\nSeite drei\n"
+    ));
+    let s = pages(&p);
+    assert_eq!(s.len(), 3, "{s:?}");
+    assert!(s[0].contains("TITELKOPF") && !s[0].contains("FOLGE:"), "Seite 1 Header: {:?}", s[0]);
+    assert!(s[1].contains("FOLGE: Bericht 2026") && !s[1].contains("TITELKOPF"), "Seite 2 Header: {:?}", s[1]);
+    assert!(s[2].contains("FOLGE: Bericht 2026") && !s[2].contains("TITELKOPF"), "Seite 3 Header: {:?}", s[2]);
+    assert!(s[0].contains("RECHTS") && !s[0].contains("LINKS"), "Seite 1 Footer: {:?}", s[0]);
+    assert!(s[1].contains("LINKS") && !s[1].contains("RECHTS"), "Seite 2 Footer: {:?}", s[1]);
+    assert!(s[2].contains("RECHTS") && !s[2].contains("LINKS"), "Seite 3 Footer: {:?}", s[2]);
+
+    // Kombination `page` + `skip-first` ergibt einen Fehler.
+    let bad = Project::from_source("<Header page=\"rest\" skip-first>X</Header>\nHallo\n");
+    let err = bad.check(&Options::default()).unwrap_err().iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+    assert!(err.contains("cannot be combined"), "{err}");
+}
+
+#[test]
+fn footer_page_count_und_formatierte_seitenzahl() {
+    let src_one = "---\nuse:\n  - std/comp/page-number\n---\n\
+        <page-number format=\"I\"/>\n\
+        <Footer>{#if page_count > 1}Seite {page} von {pages}{/if}</Footer>\n\
+        Nur ein Blatt.\n";
+    let s1 = pages(&Project::from_source(src_one));
+    assert_eq!(s1.len(), 1);
+    assert!(!s1[0].contains("Seite"), "einseitig darf keine Seitenzahl zeigen: {:?}", s1[0]);
+
+    let src_two = "---\nuse:\n  - std/comp/page-break\n  - std/comp/page-number\n---\n\
+        <page-number format=\"I\"/>\n\
+        <Footer>{#if page_count > 1}Seite {page} von {pages}{/if}</Footer>\n\
+        Eins\n<page-break/>\nZwei\n";
+    let s2 = pages(&Project::from_source(src_two));
+    assert_eq!(s2.len(), 2);
+    assert!(s2[0].contains("Seite I von II"), "römische Seitenzahl auf Seite 1 fehlt: {:?}", s2[0]);
+    assert!(s2[1].contains("Seite II von II"), "römische Seitenzahl auf Seite 2 fehlt: {:?}", s2[1]);
+}
+
+#[test]
+fn background_und_foreground_layer_pro_seitentyp() {
+    let p = Project::from_source(&format!(
+        "{SEITEN}\
+         <Background page=\"all\">BG_ALLE</Background>\n\
+         <Background page=\"first\">BG_ERSTE</Background>\n\
+         <Foreground page=\"rest\">FG_FOLGE</Foreground>\n\
+         Inhalt 1\n<page-break/>\nInhalt 2\n"
+    ));
+    let s = pages(&p);
+    assert_eq!(s.len(), 2, "{s:?}");
+    assert!(s[0].contains("BG_ALLE") && s[0].contains("BG_ERSTE") && !s[0].contains("FG_FOLGE"), "Seite 1: {:?}", s[0]);
+    assert!(s[1].contains("BG_ALLE") && !s[1].contains("BG_ERSTE") && s[1].contains("FG_FOLGE"), "Seite 2: {:?}", s[1]);
+}
+
+// ── Laufzeit-`position: fixed` & Slots ────────────────────────────
+
+#[test]
+fn fixed_mit_dynamischem_und_gespiegeltem_rand_aus_unterkomponente() {
+    // Dynamischer Rand per Prop in `<a5>` + Unterkomponente ohne `page_left`/`page_top`.
+    let p = project(&[
+        (
+            "+document.prs",
+            "---\nuse:\n  - std/paper/a5\n  - ecke.prs\nprops:\n  r: length = 25mm\n---\n<a5 margin={r}>\n<ecke/>\nText\n</a5>\n",
+        ),
+        (
+            "ecke.prs",
+            "<cmp style=\"position: fixed; top: 0; left: 0\">ECKE</cmp>\n",
+        ),
+    ]);
+    let svg = p.render_svg(&Options::default()).unwrap();
+    let (x, y) = glyphen(&svg.pages[0])[0];
+    assert!(x < 2.0, "dynamischer linker Rand nicht ausgeglichen (x = {x}pt)");
+    assert!(y < 15.0, "dynamischer oberer Rand nicht ausgeglichen (y = {y}pt)");
+
+    // Gespiegelte Ränder (`@page :left` / `@page :right`): `left: 0` trifft auf beiden Seiten x = 0.
+    let mirrored = Project::from_source(
+        "---\nuse: std/comp/page-break\n---\n\
+         <style>\n@page { size: A5; margin: 15mm; }\n@page :left { margin-left: 30mm; }\n@page :right { margin-left: 10mm; }\n</style>\n\
+         <cmp style=\"position: fixed; top: 0; left: 0\">EINS</cmp>\nA\n<page-break/>\n\
+         <cmp style=\"position: fixed; top: 0; left: 0\">ZWEI</cmp>\nB\n",
+    );
+    let svg = mirrored.render_svg(&Options::default()).unwrap();
+    assert_eq!(svg.pages.len(), 2);
+    assert!(glyphen(&svg.pages[0])[0].0 < 2.0, "Seite 1 (right) nicht am linken Rand");
+    assert!(glyphen(&svg.pages[1])[0].0 < 2.0, "Seite 2 (left) nicht am linken Rand");
+}
+
+#[test]
+fn has_slot_und_dynamischer_slot_name() {
+    let p = project(&[
+        (
+            "+document.prs",
+            "---\nuse: karte.prs\n---\n<karte>\n<cmp slot=\"back-left\">HINT_L</cmp>\nVORNE\n</karte>\n",
+        ),
+        (
+            "karte.prs",
+            "{#if has_slot()}BODY:<slot/>{/if}\n\
+             {#if has_slot(\"back-left\")}HAT_BL{/if}\n\
+             {#if has_slot(\"missing\")}FEHLT{/if}\n\
+             {#each [\"back-left\", \"missing\"] as n}[<slot name={n}>FALLBACK</slot>]{/each}\n",
+        ),
+    ]);
+    let s = pages(&p);
+    assert!(s[0].contains("BODY:VORNE"), "{:?}", s[0]);
+    assert!(s[0].contains("HAT_BL"), "{:?}", s[0]);
+    assert!(!s[0].contains("FEHLT"), "{:?}", s[0]);
+    assert!(s[0].contains("[HINT_L]"), "{:?}", s[0]);
+    assert!(s[0].contains("[FALLBACK]"), "{:?}", s[0]);
+}
+
+// ── DIN-5008-Geometrie & Strict Safe Mode ─────────────────────────
+
+#[test]
+fn din5008_falzmarken_geometrie_und_mehrseitige_fusszeile() {
+    for (norm, ys) in [("din5008-a", [87.0, 148.5, 192.0]), ("din5008-b", [105.0, 148.5, 210.0])] {
+        let one = Project::from_source(&format!(
+            "---\nuse: std/norm/{norm}\n---\n<{norm} recipient=\"Frau Muster\\nWeg 1\\n10115 Berlin\" subject=\"Betreff\">Hallo.</{norm}>\n"
+        ));
+        let txt1 = pages(&one);
+        assert_eq!(txt1.len(), 1, "{norm}: einseitig erwartet: {txt1:?}");
+        assert!(!txt1[0].contains("Seite 1 von"), "{norm}: einseitiger Brief darf kein 'Seite 1 von 1' zeigen: {:?}", txt1[0]);
+
+        // Falz- und Lochmarken im SVG: horizontale Linien bei x = 5 mm und y = ys.
+        let svg = one.render_svg(&Options::default()).unwrap();
+        let mut found_ys = vec![];
+        let mut rest = svg.pages[0].as_str();
+        while let Some(i) = rest.find("<path") {
+            rest = &rest[i..];
+            let end = rest.find("/>").unwrap_or(rest.len());
+            let el = &rest[..end];
+            rest = &rest[end..];
+            if let Some((x, y)) = transform(el)
+                && (x - mm(5.0)).abs() < 1.5
+            {
+                found_ys.push(y);
+            }
+        }
+        for target in ys {
+            assert!(
+                found_ys.iter().any(|&y| (y - mm(target)).abs() < 1.5),
+                "{norm}: Marke bei y={target}mm ({}pt) fehlt in {found_ys:?}",
+                mm(target)
+            );
+        }
+
+        // Mehrseitiger Brief zeigt 'Seite 1 von 2' / 'Seite 2 von 2'.
+        let two = Project::from_source(&format!(
+            "---\nuse:\n  - std/norm/{norm}\n  - std/comp/page-break\n---\n\
+             <{norm} recipient=\"Frau Muster\">Seite 1\n<page-break/>\nSeite 2</{norm}>\n"
+        ));
+        let txt2 = pages(&two);
+        assert_eq!(txt2.len(), 2, "{norm}: zweiseitig erwartet: {txt2:?}");
+        assert!(txt2[0].contains("Seite 1 von 2"), "{norm} Seite 1: {:?}", txt2[0]);
+        assert!(txt2[1].contains("Seite 2 von 2"), "{norm} Seite 2: {:?}", txt2[1]);
+    }
+}
+
+#[test]
+fn migrierte_std_komponenten_laufen_im_strict_safe_mode() {
+    let cases = [
+        ("std/norm/report", "<report title=\"R\"># Kap\nText</report>"),
+        ("std/norm/thesis", "<thesis title=\"T\"># Kap\nText</thesis>"),
+        ("std/norm/din5008-a", "<din5008-a recipient=\"Empf\" subject=\"Sub\">Text</din5008-a>"),
+        ("std/norm/din5008-b", "<din5008-b recipient=\"Empf\" subject=\"Sub\">Text</din5008-b>"),
+        ("std/comp/fold-marks", "<fold-marks/>"),
+        ("std/comp/german-letterwindow", "<german-letterwindow recipient=\"Empf\" positioned={true}/>"),
+        ("std/comp/letter-infoblock", "<letter-infoblock date=\"01.01.2026\" positioned={true}/>"),
+        ("std/paper/bifold", "<bifold><cmp slot=\"cover\">C</cmp></bifold>"),
+        ("std/paper/trifold-wrap", "<trifold-wrap><cmp slot=\"cover\">C</cmp></trifold-wrap>"),
+        ("std/paper/trifold-z", "<trifold-z><cmp slot=\"cover\">C</cmp></trifold-z>"),
+        ("std/paper/flyer-half", "<flyer-half>F</flyer-half>"),
+        ("std/paper/flyer-third", "<flyer-third>F</flyer-third>"),
+        ("std/paper/flyer-quarter", "<flyer-quarter>F</flyer-quarter>"),
+        ("std/paper/cards-sheet", "<cards-sheet>K</cards-sheet>"),
+    ];
+    for (imp, body) in cases {
+        let p = Project::from_source(&format!("---\nuse: {imp}\n---\n{body}\n"));
+        let out = p
+            .render(&Options::strict())
+            .unwrap_or_else(|e| panic!("{imp} muss ohne <typst> im strict()-Modus rendern:\n{}", e.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")));
+        assert!(out.pdf.starts_with(b"%PDF"), "{imp}: kein PDF");
+    }
 }

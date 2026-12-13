@@ -2,34 +2,41 @@
 # 3× DIN lang (1/3 DIN A4, je 99 × 210 mm) auf einem Bogen DIN A4 quer mit Schnittmarken.
 # Standard-Slot (<slot/>) wiederholt ein Motiv 3× nebeneinander; alternativ Slots: left, center, right.
 # Optional Rückseite (beidseitig an kurzer Kante wenden): slot="back" (3×) oder back-left, back-center, back-right.
+use: std/comp/page-break
 props:
   marks: bool = true
 ---
-<typst>
-#set std.page(paper: "a4", flipped: true, margin: 0pt, header: none, footer: none, numbering: none)
-#let __m(x) = {
-  // `bottom` = Unterkante der Marke am Bogenrand (ohne `dy`), oben am `top`-Rand.
-  std.place(std.top + std.left, dx: x, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(145)))
-  std.place(std.bottom + std.left, dx: x, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(145)))
-}
-#let __sheet(a, b, c) = std.block(width: 297mm, height: 210mm, spacing: 0pt, {
-  std.grid(columns: (99mm, 99mm, 99mm), rows: 210mm,
-    std.block(width: 100%, height: 210mm, clip: true, spacing: 0pt, a),
-    std.block(width: 100%, height: 210mm, clip: true, spacing: 0pt, b),
-    std.block(width: 100%, height: 210mm, clip: true, spacing: 0pt, c),
-  )
-  if marks { __m(99mm); __m(198mm) }
-})
-#let __l = __pp_slot(__slots, "left")
-#let __c = __pp_slot(__slots, "center")
-#let __r = __pp_slot(__slots, "right")
-#__sheet(if __l != none { __l } else { __body }, if __c != none { __c } else { __body }, if __r != none { __r } else { __body })
-#let __bk = __pp_slot(__slots, "back")
-#let __bl = __pp_slot(__slots, "back-left")
-#let __bc = __pp_slot(__slots, "back-center")
-#let __br = __pp_slot(__slots, "back-right")
-#if __bk != none or __bl != none or __bc != none or __br != none {
-  std.pagebreak()
-  __sheet(if __bl != none { __bl } else { __bk }, if __bc != none { __bc } else { __bk }, if __br != none { __br } else { __bk })
-}
-</typst>
+<style>
+@page { size: 297mm 210mm; margin: 0pt; header: none; footer: none; }
+.sheet { width: 297mm; height: 210mm; margin: 0; }
+.panels { display: grid; grid-template-columns: 99mm 99mm 99mm; grid-template-rows: 210mm; margin: 0; }
+.panel { width: 100%; height: 210mm; overflow: hidden; margin: 0; }
+.mark-top { position: absolute; top: 0; height: 4mm; border-left: 0.3pt solid #919191; }
+.mark-bottom { position: absolute; bottom: 0; height: 4mm; border-left: 0.3pt solid #919191; }
+</style>
+
+<cmp class="sheet">
+<cmp class="panels">
+<cmp class="panel"><slot name="left"><slot/></slot></cmp>
+<cmp class="panel"><slot name="center"><slot/></slot></cmp>
+<cmp class="panel"><slot name="right"><slot/></slot></cmp>
+</cmp>
+{#if marks}
+<hr class="mark-top" style="left: 99mm"/><hr class="mark-bottom" style="left: 99mm"/>
+<hr class="mark-top" style="left: 198mm"/><hr class="mark-bottom" style="left: 198mm"/>
+{/if}
+</cmp>
+{#if has_slot("back") or has_slot("back-left") or has_slot("back-center") or has_slot("back-right")}
+<page-break/>
+<cmp class="sheet">
+<cmp class="panels">
+<cmp class="panel"><slot name="back-left"><slot name="back"/></slot></cmp>
+<cmp class="panel"><slot name="back-center"><slot name="back"/></slot></cmp>
+<cmp class="panel"><slot name="back-right"><slot name="back"/></slot></cmp>
+</cmp>
+{#if marks}
+<hr class="mark-top" style="left: 99mm"/><hr class="mark-bottom" style="left: 99mm"/>
+<hr class="mark-top" style="left: 198mm"/><hr class="mark-bottom" style="left: 198mm"/>
+{/if}
+</cmp>
+{/if}

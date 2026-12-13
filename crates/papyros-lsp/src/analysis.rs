@@ -24,14 +24,17 @@ const FILTERS: &[(&str, &str)] = &[
     ("default", "Fallback value when None or empty, e.g. `x | default(\"N/A\")`"),
     ("join", "Join list items with separator, e.g. `tags | join(\", \")`"),
     ("str", "Convert value to string"),
+    ("lines", "Split multi-line text (including `\\n`) into line breaks"),
 ];
 
 const BUILTIN_TAGS: &[(&str, &str)] = &[
     ("cmp", "Generic styled element (block on its own line, inline in prose)"),
     ("slot", "Component slot placeholder (`<slot/>` or `<slot name=\"...\"/>`)"),
     ("Include", "Include another `.prs` file (`<Include src=\"chapters/*.prs\"/>`)"),
-    ("Header", "Running page header (`<Header skip-first>...</Header>`)"),
-    ("Footer", "Running page footer (`<Footer>...</Footer>`)"),
+    ("Header", "Running page header (`<Header page=\"first|rest|even|odd|all\">...</Header>`)"),
+    ("Footer", "Running page footer (`<Footer page=\"first|rest|even|odd|all\">...</Footer>`)"),
+    ("Background", "Full-page background layer from paper edge `(0, 0)` (`<Background page=\"...\">...</Background>`)"),
+    ("Foreground", "Full-page foreground layer from paper edge `(0, 0)` (`<Foreground page=\"...\">...</Foreground>`)"),
     ("style", "Scoped CSS stylesheet block"),
     ("typst", "Raw Typst escape hatch block"),
     ("svg", "Inline or external SVG vector graphic (`<svg src=\"icon.svg\"/>`)"),
@@ -41,9 +44,13 @@ const BUILTIN_EXPRS: &[(&str, &str)] = &[
     ("data", "Full input data dictionary"),
     ("meta", "Frontmatter metadata fields"),
     ("today", "Current local date (`datetime` or `None`)"),
-    ("page", "Current page number (inside Header/Footer)"),
-    ("pages", "Total page count (inside Header/Footer)"),
+    ("lang", "Active document language code (e.g. `\"en\"`, `\"de\"`)"),
+    ("page", "Formatted current page number (inside Header/Footer/layers)"),
+    ("pages", "Formatted total page count (inside Header/Footer/layers)"),
+    ("page_num", "Numeric current page number (int, inside Header/Footer/layers)"),
+    ("page_count", "Numeric total page count (int, inside Header/Footer/layers)"),
     ("slots", "Named slots dictionary inside components"),
+    ("has_slot", "Check whether default (`has_slot()`) or named (`has_slot(\"name\")`) slot has content"),
     ("#if", "Conditional block: `{#if cond}...{/if}`"),
     ("#each", "Loop block: `{#each items as item, i}...{/each}`"),
     ("@let", "Local binding: `{@let total = ...}`"),
@@ -565,7 +572,12 @@ fn tag_attr_completions(tag: &str, _attr_part: &str, ctx: &DocContext) -> Vec<Js
     if tag.eq_ignore_ascii_case("Include") || tag.eq_ignore_ascii_case("svg") {
         items.push(completion_item("src", 5, Some("path"), None));
     }
-    if tag.eq_ignore_ascii_case("Header") || tag.eq_ignore_ascii_case("Footer") {
+    if tag.eq_ignore_ascii_case("Header")
+        || tag.eq_ignore_ascii_case("Footer")
+        || tag.eq_ignore_ascii_case("Background")
+        || tag.eq_ignore_ascii_case("Foreground")
+    {
+        items.push(completion_item("page", 5, Some("first | rest | even | odd | left | right | all"), None));
         items.push(completion_item("skip-first", 5, Some("bool"), None));
     }
     if tag.eq_ignore_ascii_case("slot") {

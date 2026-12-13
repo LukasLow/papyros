@@ -53,10 +53,10 @@ impl<'a> Gen<'a> {
             .filter(|r| matches!(r.selector, Selector::Page(_)))
             .map(|r| (r.clone(), file.path.clone()))
             .collect();
-        let (skip_first_header, skip_first_footer) = if !page_rules.is_empty() {
+        let page_info = if !page_rules.is_empty() {
             self.page_rules(&page_rules)
         } else {
-            (false, false)
+            PageRulesInfo { skip_first_header: false, skip_first_footer: false, bg_image: None }
         };
         for r in &file.rules {
             if !matches!(r.selector, Selector::Page(_)) {
@@ -68,16 +68,13 @@ impl<'a> Gen<'a> {
             comp: Some(comp),
             pre_line: false,
             in_flex: false,
-            skip_first_header,
-            skip_first_footer,
-            in_container: false,
             in_conditional: false,
         };
-        // Kopf-/Fußzeilen aus Containern/Bedingungen gehören an den Anfang des
-        // Komponenten-Blocks – von dort erreichen sie die Seiten.
-        let hoisted = self.hoist_open();
-        self.blocks(&ctx, &file.body.blocks);
-        self.hoist_close(hoisted);
+        // Kopf-/Fußzeilen und Seiten-Layer werden im `PageScope` zusammengeführt und
+        // nach führenden `{@let}`s, aber vor dem ersten Inhalt eingesetzt.
+        self.page_scope_open(page_info);
+        self.blocks_scoped(&ctx, &file.body.blocks);
+        self.page_scope_close();
         self.w("]\n");
     }
     /// Typst-Code, der einen Wert gemäß Schema normalisiert – verschachtelte Objekte

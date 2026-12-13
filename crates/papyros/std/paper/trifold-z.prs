@@ -3,21 +3,35 @@
 #   Seite 1 (außen): flap | back | cover
 #   Seite 2 (innen): inside-left | inside-center | inside-right
 # Drucken: beidseitig, an der kurzen Kante wenden.
+use: std/comp/page-break
 props:
   marks: bool = true
 ---
-<typst>
-#set std.page(paper: "a4", flipped: true, margin: 0pt, header: none, footer: none, numbering: none)
-#let __mark(x) = {
-  // `bottom` = Unterkante der Marke am Bogenrand (ohne `dy`), oben am `top`-Rand.
-  std.place(std.top + std.left, dx: x, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(150)))
-  std.place(std.bottom + std.left, dx: x, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(150)))
-}
-#let __side(names) = std.block(width: 297mm, height: 210mm, spacing: 0pt, {
-  std.grid(columns: (99mm, 99mm, 99mm), rows: 210mm, ..names.map(n => std.block(width: 100%, height: 210mm, clip: true, spacing: 0pt, __pp_slot(__slots, n))))
-  if marks { __mark(99mm); __mark(198mm) }
-})
-#__side(("flap", "back", "cover"))
-#std.pagebreak()
-#__side(("inside-left", "inside-center", "inside-right"))
-</typst>
+<style>
+@page { size: 297mm 210mm; margin: 0pt; header: none; footer: none; }
+.sheet { width: 297mm; height: 210mm; margin: 0; }
+.panels { display: grid; grid-template-columns: 99mm 99mm 99mm; grid-template-rows: 210mm; margin: 0; }
+.panel { width: 100%; height: 210mm; overflow: hidden; margin: 0; }
+.mark-top { position: absolute; top: 0; height: 4mm; border-left: 0.3pt solid #969696; }
+.mark-bottom { position: absolute; bottom: 0; height: 4mm; border-left: 0.3pt solid #969696; }
+</style>
+
+<cmp class="sheet">
+<cmp class="panels">
+{#each ["flap", "back", "cover"] as name}<cmp class="panel"><slot name={name}/></cmp>{/each}
+</cmp>
+{#if marks}
+<hr class="mark-top" style="left: 99mm"/><hr class="mark-bottom" style="left: 99mm"/>
+<hr class="mark-top" style="left: 198mm"/><hr class="mark-bottom" style="left: 198mm"/>
+{/if}
+</cmp>
+<page-break/>
+<cmp class="sheet">
+<cmp class="panels">
+{#each ["inside-left", "inside-center", "inside-right"] as name}<cmp class="panel"><slot name={name}/></cmp>{/each}
+</cmp>
+{#if marks}
+<hr class="mark-top" style="left: 99mm"/><hr class="mark-bottom" style="left: 99mm"/>
+<hr class="mark-top" style="left: 198mm"/><hr class="mark-bottom" style="left: 198mm"/>
+{/if}
+</cmp>

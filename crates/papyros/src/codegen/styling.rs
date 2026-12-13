@@ -29,6 +29,9 @@ impl<'a> Gen<'a> {
             if let Some(a) = &styled.align {
                 self.w(&format!("#set std.align({})\n", align_kw(a)));
             }
+            if let Some(n) = &styled.heading_numbering {
+                self.w(&format!("#set std.heading(numbering: {n})\n"));
+            }
             for wr in &styled.wrappers {
                 self.w(&format!("#show: it => {}\n", wrap_expr(wr, "it")));
             }
@@ -446,6 +449,9 @@ pub(super) fn merge_layout(base: &Styled, cls: &Styled) -> Styled {
     if base.grid_columns.is_none() && cls.grid_columns.is_some() {
         s.grid_columns = cls.grid_columns.clone();
     }
+    if base.grid_rows.is_none() && cls.grid_rows.is_some() {
+        s.grid_rows = cls.grid_rows.clone();
+    }
     if base.row_gap.is_none() && cls.row_gap.is_some() {
         s.row_gap = cls.row_gap.clone();
     }
@@ -483,6 +489,7 @@ pub(super) fn merge_layout(base: &Styled, cls: &Styled) -> Styled {
 pub(super) fn same_layout(a: &Styled, b: &Styled) -> bool {
     a.display == b.display
         && a.grid_columns == b.grid_columns
+        && a.grid_rows == b.grid_rows
         && a.row_gap == b.row_gap
         && a.col_gap == b.col_gap
         && a.justify == b.justify

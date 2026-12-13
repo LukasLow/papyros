@@ -1,33 +1,39 @@
 ---
 # Visitenkarten-Druckbogen: 10 Karten (2 × 5, je 85 × 55 mm) auf DIN A4 hochkant mit Schnittmarken.
 # Standard-Slot (<slot/>) wird 10× gekachelt; optional Rückseite über slot="back".
+use: std/comp/page-break
 props:
   marks: bool = true
 ---
-<typst>
-#set std.page(paper: "a4", margin: 0pt, header: none, footer: none, numbering: none)
-#let __sheet(card) = std.block(width: 210mm, height: 297mm, spacing: 0pt, {
-  // 2 × 85 mm = 170 mm → 20 mm Rand links/rechts; 5 × 55 mm = 275 mm → 11 mm Rand oben/unten
-  std.place(std.top + std.left, dx: 20mm, dy: 11mm,
-    std.grid(columns: (85mm, 85mm), rows: (55mm,) * 5,
-      ..std.range(10).map(_ => std.block(width: 85mm, height: 55mm, clip: true, spacing: 0pt, card))
-    )
-  )
-  if marks {
-    for x in (20mm, 105mm, 190mm) {
-      std.place(std.top + std.left, dx: x, dy: 5mm, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(145)))
-      std.place(std.top + std.left, dx: x, dy: 288mm, std.line(length: 4mm, angle: 90deg, stroke: 0.3pt + std.luma(145)))
-    }
-    for y in (11mm, 66mm, 121mm, 176mm, 231mm, 286mm) {
-      std.place(std.top + std.left, dx: 14mm, dy: y, std.line(length: 4mm, stroke: 0.3pt + std.luma(145)))
-      std.place(std.top + std.left, dx: 192mm, dy: y, std.line(length: 4mm, stroke: 0.3pt + std.luma(145)))
-    }
-  }
-})
-#__sheet(__body)
-#let __bk = __pp_slot(__slots, "back")
-#if __bk != none {
-  std.pagebreak()
-  __sheet(__bk)
-}
-</typst>
+<style>
+@page { size: 210mm 297mm; margin: 0pt; header: none; footer: none; }
+.sheet { width: 210mm; height: 297mm; margin: 0; }
+.cards { position: absolute; top: 11mm; left: 20mm; display: grid; grid-template-columns: 85mm 85mm; grid-template-rows: repeat(5, 55mm); margin: 0; }
+.card { width: 85mm; height: 55mm; overflow: hidden; margin: 0; }
+.mark-v-top { position: absolute; top: 5mm; height: 4mm; border-left: 0.3pt solid #919191; }
+.mark-v-bot { position: absolute; top: 288mm; height: 4mm; border-left: 0.3pt solid #919191; }
+.mark-h-left { position: absolute; left: 14mm; width: 4mm; border-top: 0.3pt solid #919191; }
+.mark-h-right { position: absolute; left: 192mm; width: 4mm; border-top: 0.3pt solid #919191; }
+</style>
+
+<cmp class="sheet">
+<cmp class="cards">
+{#each range(10) as _}<cmp class="card"><slot/></cmp>{/each}
+</cmp>
+{#if marks}
+{#each [20mm, 105mm, 190mm] as x}<hr class="mark-v-top" style="left: {x}"/><hr class="mark-v-bot" style="left: {x}"/>{/each}
+{#each [11mm, 66mm, 121mm, 176mm, 231mm, 286mm] as y}<hr class="mark-h-left" style="top: {y}"/><hr class="mark-h-right" style="top: {y}"/>{/each}
+{/if}
+</cmp>
+{#if has_slot("back")}
+<page-break/>
+<cmp class="sheet">
+<cmp class="cards">
+{#each range(10) as _}<cmp class="card"><slot name="back"/></cmp>{/each}
+</cmp>
+{#if marks}
+{#each [20mm, 105mm, 190mm] as x}<hr class="mark-v-top" style="left: {x}"/><hr class="mark-v-bot" style="left: {x}"/>{/each}
+{#each [11mm, 66mm, 121mm, 176mm, 231mm, 286mm] as y}<hr class="mark-h-left" style="top: {y}"/><hr class="mark-h-right" style="top: {y}"/>{/each}
+{/if}
+</cmp>
+{/if}

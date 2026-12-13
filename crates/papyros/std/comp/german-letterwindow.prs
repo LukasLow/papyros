@@ -1,35 +1,32 @@
 ---
 # DIN-5008-Anschriftfenster (85 × 45 mm) für Fensterbriefumschläge (DIN lang / C6/5).
 # form="B" (Standard, tiefgestellt: 45 mm ab Oberkante) oder form="A" (hochgestellt: 27 mm).
-# Mit positioned=true wird es per DIN-Koordinaten relativ zu einem Standard-Briefrand (left=25mm, top=20mm) gesetzt.
+# Mit positioned=true wird es per `position: fixed` automatisch an die DIN-Papierkoordinaten gesetzt.
 props:
   form: string = "B"
   sender: string?
   recipient: string
   note: string?
   positioned: bool = false
-  page_left: length = 25mm
-  page_top: length = 20mm
 ---
-<typst>
-#let __is_b = std.upper(form) != "A"
-#let __top = if __is_b { 45mm } else { 27mm }
-#let __vermerk_h = if __is_b { 17.7mm } else { 12.7mm }
-#let __box = std.block(width: 85mm, height: 45mm, inset: (x: 5mm), spacing: 0pt, [
-  #std.block(height: __vermerk_h, width: 100%, spacing: 0pt, std.align(std.bottom, {
-    if sender != none {
-      std.text(size: 6.8pt, fill: __pp_color("muted", "#6b7280"), std.underline(sender))
-    }
-    if note != none {
-      std.linebreak()
-      std.text(size: 7.5pt, fill: __pp_color("muted", "#6b7280"), __pp_lines(note))
-    }
-  }))
-  #std.block(above: 2.5mm, spacing: 0pt, std.text(size: 10pt, fill: __pp_color("text", "#111827"), __pp_lines(recipient)))
-])
-#if positioned {
-  std.place(std.top + std.left, dx: 20mm - page_left, dy: __top - page_top, __box)
-} else {
-  __box
-}
-</typst>
+<style>
+.box { width: 85mm; height: 45mm; padding: 0 5mm; margin: 0; }
+.box-pos { position: fixed; left: 20mm; top: {27mm if form.upper() == "A" else 45mm}; width: 85mm; height: 45mm; padding: 0 5mm; margin: 0; }
+.vermerk { display: grid; grid-template-columns: 1fr; grid-template-rows: {12.7mm if form.upper() == "A" else 17.7mm}; align-items: flex-end; width: 100%; margin: 0; }
+.vermerk-inner { margin: 0; }
+.sender { font-size: 6.8pt; color: var(--muted); text-decoration: underline; margin: 0; }
+.note { font-size: 7.5pt; color: var(--muted); margin: 0; }
+.recipient { font-size: 10pt; color: var(--text); margin: 2.5mm 0 0 0; }
+</style>
+
+{#if positioned}
+<cmp class="box-pos">
+<cmp class="vermerk"><cmp class="vermerk-inner">{#if sender != None}<cmp class="sender">{sender}</cmp>{/if}{#if note != None}<cmp class="note">{note | lines}</cmp>{/if}</cmp></cmp>
+<cmp class="recipient">{recipient | lines}</cmp>
+</cmp>
+{:else}
+<cmp class="box">
+<cmp class="vermerk"><cmp class="vermerk-inner">{#if sender != None}<cmp class="sender">{sender}</cmp>{/if}{#if note != None}<cmp class="note">{note | lines}</cmp>{/if}</cmp></cmp>
+<cmp class="recipient">{recipient | lines}</cmp>
+</cmp>
+{/if}

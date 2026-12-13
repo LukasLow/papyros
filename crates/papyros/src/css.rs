@@ -837,6 +837,7 @@ pub struct Styled {
     pub nowrap: bool,
     pub display_set: bool,
     pub grid_columns: Option<String>,
+    pub grid_rows: Option<String>,
     pub row_gap: Option<String>,
     pub col_gap: Option<String>,
     pub justify: Option<String>,
@@ -857,6 +858,10 @@ pub struct Styled {
     pub max_height: Option<String>,
     /// `flex-wrap: wrap` – Zellen einer `flex`-Zeile brechen in weitere Zeilen um.
     pub flex_wrap: bool,
+    /// `heading-numbering` für `body` (`none`, String oder `{expr}`).
+    pub heading_numbering: Option<String>,
+    /// Strukturierter Strichwert aus `border`/`border-*` für `<hr>`.
+    pub line_stroke: Option<String>,
     /// `@page`-Argumente
     pub page: Vec<(String, String)>,
     pub page_margin: Option<[String; 4]>,
@@ -903,11 +908,11 @@ pub const PROPERTIES: &[&str] = &[
     "text-align", "text-transform", "text-decoration", "text-indent", "hyphens", "white-space", "lang", "background", "background-color",
     "background-image", "background-size", "border", "border-top", "border-right", "border-bottom", "border-left", "border-radius",
     "padding", "padding-top", "padding-right", "padding-bottom", "padding-left", "margin", "margin-top", "margin-right", "margin-bottom",
-    "margin-left", "width", "height", "min-height", "max-width", "max-height", "display", "grid-template-columns", "gap", "row-gap",
+    "margin-left", "width", "height", "min-height", "max-width", "max-height", "display", "grid-template-columns", "grid-template-rows", "gap", "row-gap",
     "column-gap", "justify-content", "align-items", "flex-direction", "flex-wrap", "position", "top", "left", "right", "bottom", "transform",
     "break-before", "break-after", "overflow",
     "break-inside", "page-break-before", "page-break-after", "page-break-inside", "columns", "column-count", "grid-column", "grid-row",
-    "size", "opacity", "visibility",
+    "size", "opacity", "visibility", "heading-numbering",
 ];
 
 /// Deklarationen auswerten. `url_base` löst `url(…)` relativ zur Datei auf.
@@ -1075,12 +1080,29 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                 },
                 "border" => {
                     let st = stroke(v)?;
+                    s.line_stroke = Some(st.clone());
                     border = [Some(st.clone()), Some(st.clone()), Some(st.clone()), Some(st)];
                 }
-                "border-top" => border[0] = Some(stroke(v)?),
-                "border-right" => border[1] = Some(stroke(v)?),
-                "border-bottom" => border[2] = Some(stroke(v)?),
-                "border-left" => border[3] = Some(stroke(v)?),
+                "border-top" => {
+                    let st = stroke(v)?;
+                    s.line_stroke = Some(st.clone());
+                    border[0] = Some(st);
+                }
+                "border-right" => {
+                    let st = stroke(v)?;
+                    s.line_stroke = Some(st.clone());
+                    border[1] = Some(st);
+                }
+                "border-bottom" => {
+                    let st = stroke(v)?;
+                    s.line_stroke = Some(st.clone());
+                    border[2] = Some(st);
+                }
+                "border-left" => {
+                    let st = stroke(v)?;
+                    s.line_stroke = Some(st.clone());
+                    border[3] = Some(st);
+                }
                 "border-radius" => {
                     let parts: Vec<String> = split_ws_outside_parens(v).iter().map(|s| length(s)).collect::<Result<_, _>>()?;
                     let r = match parts.as_slice() {
@@ -1135,6 +1157,7 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                     }
                 }
                 "grid-template-columns" => s.grid_columns = Some(track_cols(v)?),
+                "grid-template-rows" => s.grid_rows = Some(track_cols(v)?),
                 "gap" => {
                     let parts = split_ws_outside_parens(v);
                     match parts.as_slice() {
@@ -1275,6 +1298,24 @@ pub fn compute(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn Fn(&st
                     }
                     if landscape {
                         s.page.push(("flipped".into(), "true".into()));
+                    }
+                }
+                "heading-numbering" => {
+                    let t = v.trim();
+                    if t == "none" {
+                        s.heading_numbering = Some("none".into());
+                    } else if let Some(res) = dyn_expr(t) {
+                        let e = res?;
+                        s.heading_numbering = Some(format!(
+                            "{{ let __n = ({e}); if __n == none or __n == \"\" {{ none }} else {{ std.str(__n) }} }}"
+                        ));
+                    } else {
+                        let unq = t
+                            .strip_prefix('"')
+                            .and_then(|x| x.strip_suffix('"'))
+                            .or_else(|| t.strip_prefix('\'').and_then(|x| x.strip_suffix('\'')))
+                            .unwrap_or(t);
+                        s.heading_numbering = Some(if unq.is_empty() { "none".into() } else { quote(unq) });
                     }
                 }
                 "opacity" => return Err("opacity is not supported yet – use rgba() colors".into()),

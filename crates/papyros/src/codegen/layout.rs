@@ -71,10 +71,14 @@ impl<'a> Gen<'a> {
         let is_block = match l.display {
             Display::Inline => false,
             Display::Block | Display::Grid | Display::Flex => true,
-            _ => el.block || el.name.eq_ignore_ascii_case("header") || el.name.eq_ignore_ascii_case("footer"),
+            _ => el.block
+                || el.name.eq_ignore_ascii_case("header")
+                || el.name.eq_ignore_ascii_case("footer")
+                || el.name.eq_ignore_ascii_case("background")
+                || el.name.eq_ignore_ascii_case("foreground"),
         };
         let in_flex = ctx.in_flex || (l.display == Display::Flex && !l.flex_column);
-        let inner_ctx = Ctx { pre_line: l.pre_line || ctx.pre_line, in_flex, in_container: true, ..*ctx };
+        let inner_ctx = Ctx { pre_line: l.pre_line || ctx.pre_line, in_flex, ..*ctx };
         if l.display == Display::None {
             // Dynamische Klasse mit `display: none`: dieser Zweig gibt nichts aus
             // (statisch erkennt `element_markup` das schon vorher).
@@ -150,8 +154,9 @@ impl<'a> Gen<'a> {
                 let align = align_kw(&l.align_items.clone().unwrap_or_else(|| "top".into()));
                 if l.display == Display::Grid {
                     let cols = l.grid_columns.clone().unwrap_or_else(|| "(1fr,)".into());
+                    let rows = l.grid_rows.as_ref().map(|r| format!("rows: {r}, ")).unwrap_or_default();
                     self.w(&format!(
-                        "let c = std.grid(columns: {cols}, column-gutter: {gap_c}, row-gutter: {gap_r}, align: {align}, ..cells)\n"
+                        "let c = std.grid(columns: {cols}, {rows}column-gutter: {gap_c}, row-gutter: {gap_r}, align: {align}, ..cells)\n"
                     ));
                 } else if l.flex_column {
                     let map = match l.align_items.as_deref() {
@@ -475,42 +480,51 @@ impl<'a> Gen<'a> {
         ));
     }
     /// `position: absolute|fixed` in `std.place` übersetzen.
-    pub(super) fn place(&mut self, ctx: &Ctx, el: &Element, pos: &Position) {
+    /// Bei `position: fixed` werden die aktuellen Seitenränder erst zur Typst-Laufzeit
+    /// über `__pp_page_margin(...)` im `context` aufgelöst – funktioniert auch bei
+    /// dynamischen, partiellen, gespiegelten und komponenten-lokalen `@page`-Rändern.
+    pub(super) fn place(&mut self, _ctx: &Ctx, _el: &Element, pos: &Position) {
         let v = if pos.bottom.is_some() && pos.top.is_none() { "bottom" } else { "top" };
         let h = if pos.right.is_some() && pos.left.is_none() { "right" } else { "left" };
-        let mut dx = match (&pos.left, &pos.right) {
-            (Some(l), _) => l.clone(),
-            (None, Some(r)) => format!("-({r})"),
-            _ => "0pt".into(),
+        let is_zero = |s: &str| matches!(s.trim(), "0pt" | "0mm" | "0cm" | "0in" | "0em" | "0%" | "0");
+        let (dx, dy) = if pos.fixed {
+            let dx = match (&pos.left, &pos.right) {
+                (Some(l), _) if is_zero(l) => Some("-__pp_page_margin(\"left\")".into()),
+                (Some(l), _) => Some(format!("({l}) - __pp_page_margin(\"left\")")),
+                (None, Some(r)) if is_zero(r) => Some("__pp_page_margin(\"right\")".into()),
+                (None, Some(r)) => Some(format!("-({r}) + __pp_page_margin(\"right\")")),
+                _ => None,
+            };
+            let dy = match (&pos.top, &pos.bottom) {
+                (Some(t), _) if is_zero(t) => Some("-__pp_page_margin(\"top\")".into()),
+                (Some(t), _) => Some(format!("({t}) - __pp_page_margin(\"top\")")),
+                (None, Some(b)) if is_zero(b) => Some("__pp_page_margin(\"bottom\")".into()),
+                (None, Some(b)) => Some(format!("-({b}) + __pp_page_margin(\"bottom\")")),
+                _ => None,
+            };
+            (dx, dy)
+        } else {
+            let dx = match (&pos.left, &pos.right) {
+                (Some(l), _) if !is_zero(l) => Some(l.clone()),
+                (None, Some(r)) if !is_zero(r) => Some(format!("-({r})")),
+                _ => None,
+            };
+            let dy = match (&pos.top, &pos.bottom) {
+                (Some(t), _) if !is_zero(t) => Some(t.clone()),
+                (None, Some(b)) if !is_zero(b) => Some(format!("-({b})")),
+                _ => None,
+            };
+            (dx, dy)
         };
-        let mut dy = match (&pos.top, &pos.bottom) {
-            (Some(t), _) => t.clone(),
-            (None, Some(b)) => format!("-({b})"),
-            _ => "0pt".into(),
-        };
-        if pos.fixed {
-            match self.page_margin.clone() {
-                Some([t, r, b, l]) => {
-                    // `auto` (z. B. bei nur `margin-top`) hat keinen Zahlenwert – dann
-                    // bleibt der Versatz 0, statt `(0pt) - (auto)` zu erzeugen.
-                    let fest = |m: &str| m != "auto";
-                    if h == "left" && fest(&l) {
-                        dx = format!("({dx}) - ({l})");
-                    } else if h == "right" && fest(&r) {
-                        dx = format!("({dx}) + ({r})");
-                    }
-                    if v == "top" && fest(&t) {
-                        dy = format!("({dy}) - ({t})");
-                    } else if v == "bottom" && fest(&b) {
-                        dy = format!("({dy}) + ({b})");
-                    }
-                }
-                None => self.warnings.push(
-                    Diagnostic::warning("position: fixed requires fixed page margins in @page { margin: ... } – treating as absolute")
-                        .at(&ctx.file.path, el.line),
-                ),
-            }
+        let mut a = vec![format!("{} + {}", align_kw(v), align_kw(h))];
+        if let Some(dx) = dx {
+            a.push(format!("dx: {dx}"));
         }
-        self.w(&format!("c = std.place({} + {}, dx: {dx}, dy: {dy}, c)\n", align_kw(v), align_kw(h)));
+        if let Some(dy) = dy {
+            a.push(format!("dy: {dy}"));
+        }
+        a.push("c".into());
+        let prefix = if pos.fixed { "context " } else { "" };
+        self.w(&format!("c = {prefix}std.place({})\n", a.join(", ")));
     }
 }
