@@ -7,6 +7,8 @@ version = "0.0.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/LukasLow/papyros"
+homepage = "https://github.com/LukasLow/papyros"
+readme = "README.md"
 
 [workspace.dependencies]
 papyros = { path = "crates/papyros", version = "0.0.1" }

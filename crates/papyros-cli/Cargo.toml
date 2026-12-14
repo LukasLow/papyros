@@ -1,9 +1,15 @@
 [package]
 autotests = false
 name = "papyros-cli"
+description = "CLI for papyros: build PDF/SVG documents from Markdown + components + CSS."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords = ["papyros", "pdf", "cli", "markdown", "typst"]
+categories = ["command-line-utilities", "text-processing"]
 
 [lib]
 name = "papyros_cli"

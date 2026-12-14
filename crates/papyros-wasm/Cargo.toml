@@ -5,6 +5,11 @@ description = "papyros for WebAssembly: files + JSON in, PDF/SVG out."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords = ["papyros", "wasm", "pdf", "svg", "documents"]
+categories = ["wasm", "text-processing"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
