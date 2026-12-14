@@ -1,0 +1,9 @@
+---
+title: My Document
+use: std/paper/a4
+---
+<A4>
+  # Hello, World!
+
+  Markdown, components, and CSS -> PDF.
+</A4>

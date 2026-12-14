@@ -154,7 +154,7 @@ fn einzeilige_schleife_im_grid_ergibt_zellen() {
         "---\nuse: std/paper/a5\n---\n<a5 margin=\"10mm\">\n<comp style=\"display: grid; grid-template-columns: repeat(3, 1fr); width: 90mm\">\n{#each [\"A\", \"B\", \"C\"] as n}<comp>{n}</comp>{/each}\n</comp>\n</a5>\n",
     );
     let src = typst(&p);
-    assert!(src.contains("..for"), "die Schleife muss ihre Zellen auspacken:\n{src}");
+    assert!(src.contains("..{ let __pp_s"), "die Schleife muss ihre Zellen auspacken:\n{src}");
     let svg = p.render_svg(&Options::default()).unwrap();
     let pos: Vec<(f64, f64)> = glyphen(&svg.pages[0]);
     assert_eq!(pos.len(), 3, "drei Zellen erwartet: {pos:?}");

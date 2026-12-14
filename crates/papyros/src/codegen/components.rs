@@ -22,6 +22,8 @@ impl<'a> Gen<'a> {
         }
         params.push("__slots: (:)".into());
         params.push("__body: none".into());
+        // Iterationsbudget des Aufrufers (Schleifen innerhalb der Komponente zählen mit).
+        params.push("__pp_budget: __pp_budget".into());
         self.w(&format!("#let __c_{}({}) = [", comp.name, params.join(", ")));
         self.w("#let slots = __slots;");
         // Komponenten-lokales `:root` gilt auch für `__pp_var`/`__pp_color(…)` im
@@ -248,6 +250,7 @@ impl<'a> Gen<'a> {
             self.w(code);
             self.w(", ");
         }
+        self.w("__pp_budget: __pp_budget, ");
         if !named.is_empty() {
             self.w("__slots: (");
             for (name, block) in named {

@@ -56,30 +56,40 @@ impl QrMatrix {
         (x < 7 && y < 7) || (x >= s - 7 && y < 7) || (x < 7 && y >= s - 7)
     }
 
-    /// Encode UTF-8 text into the smallest fitting QR version (1..=40) at the given ECC level.
-    pub fn encode(text: &str, ecc: Ecc) -> Result<Self, String> {
+    /// Encode UTF-8 text into the smallest fitting QR version (`min_version..=40`) at the given
+    /// ECC level; `eci_utf8` announces the bytes as UTF-8 via ECI 26.
+    pub fn encode_with(text: &str, ecc: Ecc, min_version: u8, eci_utf8: bool) -> Result<Self, String> {
         if text.is_empty() {
             return Err("QR code `value` must not be empty".into());
         }
-        let mode = choose_mode(text);
         let bytes = text.as_bytes();
+        let eci_bits = if eci_utf8 { 12 } else { 0 };
 
-        // Find smallest version 1..=40 that fits the encoded bitstream.
-        let mut chosen_ver = None;
-        for ver in 1u8..=40 {
+        // Smallest version whose optimal mixed-mode segmentation fits.
+        let mut chosen = None;
+        for ver in min_version.clamp(1, 40)..=40 {
             let cap_bits = num_data_codewords(ver, ecc) * 8;
-            if let Some(used) = encoded_bit_len(mode, bytes, ver)
-                && used <= cap_bits
+            let segs = optimal_segments(bytes, ver);
+            if let Some(used) = segments_bit_len(&segs, ver)
+                && used + eci_bits <= cap_bits
             {
-                chosen_ver = Some(ver);
+                chosen = Some((ver, segs));
                 break;
             }
         }
-        let version = chosen_ver.ok_or_else(|| format!("QR code data too long ({} bytes) for ECC {:?}", bytes.len(), ecc))?;
+        let (version, segs) =
+            chosen.ok_or_else(|| format!("QR code data too long ({} bytes) for ECC {:?}", bytes.len(), ecc))?;
+
+        let mut bits = BitBuf::new();
+        if eci_utf8 {
+            bits.push_bits(0b0111, 4);
+            bits.push_bits(26, 8);
+        }
+        for (mode, range) in &segs {
+            encode_segment(&mut bits, *mode, &bytes[range.clone()], version);
+        }
 
         let data_codewords = num_data_codewords(version, ecc);
-        let mut bits = BitBuf::new();
-        encode_segment(&mut bits, mode, bytes, version);
 
         // Terminator (up to 4 zero bits) + zero-pad to byte boundary
         let cap_bits = data_codewords * 8;
@@ -267,6 +277,49 @@ impl QrMatrix {
         }
     }
 
+    /// Module coordinates of every data bit in placement order (ISO/IEC 18004 §7.7.3).
+    fn data_module_order(&self) -> Vec<(usize, usize)> {
+        let s = self.size;
+        let mut out = Vec::with_capacity(s * s);
+        let mut right = (s as isize) - 1;
+        while right >= 1 {
+            if right == 6 {
+                right = 5;
+            }
+            for vert in 0..s {
+                let upward = ((right + 1) & 2) == 0;
+                let y = if upward { s - 1 - vert } else { vert };
+                for j in 0..2 {
+                    let x = (right - j) as usize;
+                    if !self.is_function[y * s + x] {
+                        out.push((x, y));
+                    }
+                }
+            }
+            right -= 2;
+        }
+        out
+    }
+
+    /// Block index of every interleaved codeword plus the ECC codewords per block.
+    fn codeword_blocks(&self) -> (Vec<usize>, usize) {
+        let (ver, ecc) = (self.version, self.ecc);
+        let num_blocks = NUM_ERROR_CORRECTION_BLOCKS[ecc as usize][ver as usize] as usize;
+        let ec_len = ECC_CODEWORDS_PER_BLOCK[ecc as usize][ver as usize] as usize;
+        let raw = num_raw_data_modules(ver) / 8;
+        let num_short = num_blocks - (raw % num_blocks);
+        let short_len = raw / num_blocks;
+        let mut out = Vec::with_capacity(raw);
+        for i in 0..=short_len {
+            for j in 0..num_blocks {
+                if i != short_len - ec_len || j >= num_short {
+                    out.push(j);
+                }
+            }
+        }
+        (out, ec_len)
+    }
+
     fn apply_mask(&mut self, mask: u8) {
         let s = self.size;
         for y in 0..s {
@@ -290,10 +343,10 @@ impl QrMatrix {
 
         // N1 + N3: adjacent same-colored modules & finder-like patterns in rows and columns
         for y in 0..s {
-            score += line_penalty((0..s).map(|x| self.get(x, y)));
+            score += line_penalty((0..s).map(|x| self.get(x, y)), s);
         }
         for x in 0..s {
-            score += line_penalty((0..s).map(|y| self.get(x, y)));
+            score += line_penalty((0..s).map(|y| self.get(x, y)), s);
         }
 
         // N2: 2x2 blocks of same color
@@ -329,39 +382,29 @@ fn mask_bit(mask: u8, x: usize, y: usize) -> bool {
     }
 }
 
-fn line_penalty(iter: impl Iterator<Item = bool>) -> i64 {
+/// N1 (runs ≥ 5) and N3 (1:1:3:1:1 finder-like patterns with ≥ 4 light modules on one side)
+/// for one row or column. The light border outside the symbol counts as `size` light modules on
+/// both ends (ISO/IEC 18004 §7.8.3.1, as in the reference implementations).
+fn line_penalty(iter: impl Iterator<Item = bool>, size: usize) -> i64 {
+    let size = size as i64;
     let mut score = 0i64;
-    let mut run_color = false;
-    let mut run_len = 0i64;
     let mut hist = [0i64; 7];
-    let mut first = true;
-
-    let push_run = |hist: &mut [i64; 7], len: i64| {
+    let add = |hist: &mut [i64; 7], mut len: i64| {
+        if hist[0] == 0 {
+            len += size; // light border before the first run
+        }
         hist.copy_within(0..6, 1);
         hist[0] = len;
     };
-    let count_finder = |hist: &[i64; 7]| -> i64 {
-        let n = hist[1];
-        if n > 0 && hist[2] == n && hist[3] == n * 3 && hist[4] == n && hist[5] == n {
-            let mut hits = 0;
-            if hist[0] >= n * 4 && hist[6] >= n {
-                hits += 1;
-            }
-            if hist[6] >= n * 4 && hist[0] >= n {
-                hits += 1;
-            }
-            hits
-        } else {
-            0
-        }
+    let count = |h: &[i64; 7]| -> i64 {
+        let n = h[1];
+        let core = n > 0 && h[2] == n && h[3] == n * 3 && h[4] == n && h[5] == n;
+        i64::from(core && h[0] >= n * 4 && h[6] >= n) + i64::from(core && h[6] >= n * 4 && h[0] >= n)
     };
-
+    let mut run_color = false;
+    let mut run_len = 0i64;
     for c in iter {
-        if first {
-            run_color = c;
-            run_len = 1;
-            first = false;
-        } else if c == run_color {
+        if c == run_color {
             run_len += 1;
             if run_len == 5 {
                 score += 3;
@@ -369,26 +412,21 @@ fn line_penalty(iter: impl Iterator<Item = bool>) -> i64 {
                 score += 1;
             }
         } else {
+            add(&mut hist, run_len);
             if !run_color {
-                push_run(&mut hist, run_len);
-                score += count_finder(&hist) * 40;
-            } else {
-                push_run(&mut hist, run_len);
+                score += count(&hist) * 40;
             }
             run_color = c;
             run_len = 1;
         }
     }
-    // Flush trailing run + implicit white border
     if run_color {
-        push_run(&mut hist, run_len);
-        push_run(&mut hist, 4); // light border for N3 pattern matching
-        score += count_finder(&hist) * 40;
-    } else {
-        push_run(&mut hist, run_len + 4);
-        score += count_finder(&hist) * 40;
+        add(&mut hist, run_len);
+        run_len = 0;
     }
-    score
+    run_len += size; // light border after the last run
+    add(&mut hist, run_len);
+    score + count(&hist) * 40
 }
 
 #[derive(Clone, Copy)]
@@ -404,15 +442,66 @@ fn alphanum_val(b: u8) -> Option<u32> {
     ALPHANUM.iter().position(|&c| c == b).map(|p| p as u32)
 }
 
-fn choose_mode(text: &str) -> Mode {
-    let b = text.as_bytes();
-    if b.iter().all(|c| c.is_ascii_digit()) {
-        Mode::Numeric
-    } else if b.iter().all(|&c| alphanum_val(c).is_some()) {
-        Mode::Alphanumeric
-    } else {
-        Mode::Byte
+/// Optimal mixed-mode segmentation (Numeric / Alphanumeric / Byte) for a given version
+/// (dynamic programming over costs in 1/6 bit, as in ISO/IEC 18004 Annex J).
+fn optimal_segments(bytes: &[u8], ver: u8) -> Vec<(Mode, std::ops::Range<usize>)> {
+    const MODES: [Mode; 3] = [Mode::Byte, Mode::Alphanumeric, Mode::Numeric];
+    let head: [usize; 3] = MODES.map(|m| (4 + count_bits(m, ver)) * 6);
+    let mut prev = head;
+    // char_modes[i][j]: mode of byte i when the state after byte i is "in mode j"
+    let mut char_modes: Vec<[Option<usize>; 3]> = Vec::with_capacity(bytes.len());
+    for &b in bytes {
+        let mut cur = [usize::MAX; 3];
+        let mut cm = [None; 3];
+        cur[0] = prev[0] + 8 * 6;
+        cm[0] = Some(0);
+        if alphanum_val(b).is_some() {
+            cur[1] = prev[1] + 33;
+            cm[1] = Some(1);
+        }
+        if b.is_ascii_digit() {
+            cur[2] = prev[2] + 20;
+            cm[2] = Some(2);
+        }
+        let snapshot = cur;
+        let snap_cm = cm;
+        for j in 0..3 {
+            for k in 0..3 {
+                if snap_cm[k].is_none() {
+                    continue;
+                }
+                let new_cost = snapshot[k].div_ceil(6) * 6 + head[j];
+                if cm[j].is_none() || new_cost < cur[j] {
+                    cur[j] = new_cost;
+                    cm[j] = Some(k);
+                }
+            }
+        }
+        char_modes.push(cm);
+        prev = cur;
     }
+    let mut mode = (0..3).min_by_key(|&j| prev[j]).unwrap_or(0);
+    let mut per_byte = vec![0usize; bytes.len()];
+    for i in (0..bytes.len()).rev() {
+        mode = char_modes[i][mode].unwrap_or(0);
+        per_byte[i] = mode;
+    }
+    let mut segs: Vec<(Mode, std::ops::Range<usize>)> = Vec::new();
+    for (i, &m) in per_byte.iter().enumerate() {
+        match segs.last_mut() {
+            Some((lm, r)) if std::mem::discriminant(lm) == std::mem::discriminant(&MODES[m]) => r.end = i + 1,
+            _ => segs.push((MODES[m], i..i + 1)),
+        }
+    }
+    segs
+}
+
+fn segments_bit_len(segs: &[(Mode, std::ops::Range<usize>)], ver: u8) -> Option<usize> {
+    let mut total = 0;
+    for (mode, r) in segs {
+        total += encoded_bit_len(*mode, r.len(), ver)?;
+    }
+    Some(total)
 }
 
 fn count_bits(mode: Mode, ver: u8) -> usize {
@@ -424,15 +513,15 @@ fn count_bits(mode: Mode, ver: u8) -> usize {
     }
 }
 
-fn encoded_bit_len(mode: Mode, bytes: &[u8], ver: u8) -> Option<usize> {
+fn encoded_bit_len(mode: Mode, len: usize, ver: u8) -> Option<usize> {
     let cc = count_bits(mode, ver);
-    if bytes.len() >= (1usize << cc) {
+    if len >= (1usize << cc) {
         return None;
     }
     let payload_bits = match mode {
-        Mode::Numeric => (bytes.len() / 3) * 10 + match bytes.len() % 3 { 0 => 0, 1 => 4, _ => 7 },
-        Mode::Alphanumeric => (bytes.len() / 2) * 11 + (bytes.len() % 2) * 6,
-        Mode::Byte => bytes.len() * 8,
+        Mode::Numeric => (len / 3) * 10 + match len % 3 { 0 => 0, 1 => 4, _ => 7 },
+        Mode::Alphanumeric => (len / 2) * 11 + (len % 2) * 6,
+        Mode::Byte => len * 8,
     };
     Some(4 + cc + payload_bits)
 }
@@ -727,6 +816,8 @@ pub struct QrRenderOptions {
     pub logo_padding: f64,
     pub logo_bg: Option<String>,
     pub logo_shape: LogoShape,
+    /// Announce non-ASCII content as UTF-8 via ECI 26 (disable for EPC/GiroCode payloads).
+    pub eci: bool,
 }
 
 impl Default for QrRenderOptions {
@@ -747,14 +838,78 @@ impl Default for QrRenderOptions {
             logo_padding: 1.0,
             logo_bg: None,
             logo_shape: LogoShape::Rounded,
+            eci: true,
         }
     }
 }
 
 /// Render a QR code directly to a crisp vector SVG string.
 pub fn render_svg(value: &str, opts: &QrRenderOptions) -> Result<String, String> {
-    let qr = QrMatrix::encode(value, opts.ecc)?;
-    Ok(matrix_to_svg(&qr, opts))
+    let eci = opts.eci && !value.is_ascii();
+    if !opts.has_logo {
+        let qr = QrMatrix::encode_with(value, opts.ecc, 1, eci)?;
+        return Ok(matrix_to_svg(&qr, opts));
+    }
+    // A logo always uses ECC H, and the version grows until the modules hidden under the logo
+    // stay well within the Reed-Solomon capacity of every block.
+    let mut min_ver = 1u8;
+    loop {
+        let qr = QrMatrix::encode_with(value, Ecc::High, min_ver, eci)?;
+        if logo_damage_ok(&qr, opts) {
+            return Ok(matrix_to_svg(&qr, opts));
+        }
+        if qr.version >= 40 {
+            return Err("QR logo hides too much of the code: reduce `logo_size` or `logo_padding`".into());
+        }
+        min_ver = qr.version + 1;
+    }
+}
+
+/// `true` when the logo cutout damages at most 40 % of the ECC codewords of every block
+/// (i.e. 80 % of the correction capacity, leaving headroom for print and scan noise).
+fn logo_damage_ok(qr: &QrMatrix, opts: &QrRenderOptions) -> bool {
+    let order = qr.data_module_order();
+    let (blocks, ec_len) = qr.codeword_blocks();
+    let mut damaged = vec![false; blocks.len()];
+    for (bit, &(x, y)) in order.iter().enumerate() {
+        let cw = bit / 8;
+        if cw < damaged.len() && in_logo_cutout(qr.size, opts, x, y) {
+            damaged[cw] = true;
+        }
+    }
+    let nb = blocks.iter().copied().max().unwrap_or(0) + 1;
+    let mut per_block = vec![0usize; nb];
+    for (cw, &d) in damaged.iter().enumerate() {
+        if d {
+            per_block[blocks[cw]] += 1;
+        }
+    }
+    per_block.iter().all(|&n| n * 10 <= ec_len * 4)
+}
+
+/// Logo cutout geometry in module units: (min, max, center, half-size).
+fn logo_cutout(size: usize, opts: &QrRenderOptions) -> Option<(f64, f64, f64, f64)> {
+    if !opts.has_logo {
+        return None;
+    }
+    let frac = opts.logo_size.clamp(0.08, 0.32);
+    let half = (size as f64 * frac) / 2.0 + opts.logo_padding.clamp(0.0, 3.0);
+    let center = (size as f64) / 2.0;
+    Some((center - half, center + half, center, half))
+}
+
+fn in_logo_cutout(size: usize, opts: &QrRenderOptions, x: usize, y: usize) -> bool {
+    let Some((min_c, max_c, center, half)) = logo_cutout(size, opts) else { return false };
+    let mx = x as f64 + 0.5;
+    let my = y as f64 + 0.5;
+    match opts.logo_shape {
+        LogoShape::Circle => {
+            let dx = mx - center;
+            let dy = my - center;
+            dx * dx + dy * dy <= half * half
+        }
+        LogoShape::Square | LogoShape::Rounded => mx >= min_c && mx <= max_c && my >= min_c && my <= max_c,
+    }
 }
 
 pub fn matrix_to_svg(qr: &QrMatrix, opts: &QrRenderOptions) -> String {
@@ -792,29 +947,8 @@ pub fn matrix_to_svg(qr: &QrMatrix, opts: &QrRenderOptions) -> String {
         let _ = write!(svg, "<rect width=\"{total}\" height=\"{total}\" fill=\"{}\"/>", opts.background);
     }
 
-    // Compute module cutout bounds for centered logo (clamped safely to <= 32% of matrix)
-    let cutout = if opts.has_logo {
-        let frac = opts.logo_size.clamp(0.08, 0.32);
-        let half = (qr.size as f64 * frac) / 2.0 + opts.logo_padding.clamp(0.0, 3.0);
-        let center = (qr.size as f64) / 2.0;
-        Some((center - half, center + half, center, half))
-    } else {
-        None
-    };
-
-    let in_cutout = |x: usize, y: usize| -> bool {
-        let Some((min_c, max_c, center, half)) = cutout else { return false };
-        let mx = x as f64 + 0.5;
-        let my = y as f64 + 0.5;
-        match opts.logo_shape {
-            LogoShape::Circle => {
-                let dx = mx - center;
-                let dy = my - center;
-                dx * dx + dy * dy <= half * half
-            }
-            LogoShape::Square | LogoShape::Rounded => mx >= min_c && mx <= max_c && my >= min_c && my <= max_c,
-        }
-    };
+    let cutout = logo_cutout(qr.size, opts);
+    let in_cutout = |x: usize, y: usize| in_logo_cutout(qr.size, opts, x, y);
 
     let data_fill = if use_grad { "url(#g)" } else { opts.color.as_str() };
     let eye_outer_fill = opts.eye_color.as_deref().unwrap_or(data_fill);
@@ -1295,6 +1429,9 @@ mod tests {
             let mode = read_bits(&mut pos, 4);
             match mode {
                 0b0000 => break, // Terminator
+                0b0111 => {
+                    let _eci = read_bits(&mut pos, 8);
+                }
                 0b0001 => {
                     let count = read_bits(&mut pos, count_bits(Mode::Numeric, ver)) as usize;
                     let mut rem = count;
@@ -1350,7 +1487,7 @@ mod tests {
         ];
         for sample in samples {
             for ecc in [Ecc::Low, Ecc::Medium, Ecc::Quartile, Ecc::High] {
-                let qr = QrMatrix::encode(sample, ecc).unwrap();
+                let qr = QrMatrix::encode_with(sample, ecc, 1, !sample.is_ascii()).unwrap();
                 let decoded = decode_matrix(&qr.modules, qr.size)
                     .unwrap_or_else(|e| panic!("decode failed for len={}, ecc={ecc:?}, ver={}: {e}", sample.len(), qr.version));
                 assert_eq!(decoded, sample, "roundtrip mismatch for ecc={ecc:?}, ver={}", qr.version);
@@ -1361,7 +1498,7 @@ mod tests {
     #[test]
     fn qr_roundtrip_survives_center_logo_cutout_under_ecc_high() {
         let payload = "https://papyros.dev/rechnungen/2026-0042";
-        let qr = QrMatrix::encode(payload, Ecc::High).unwrap();
+        let qr = QrMatrix::encode_with(payload, Ecc::High, 1, false).unwrap();
         // Simulate erasing the center 22% logo cutout (+ 1 module padding) to white!
         let mut damaged = qr.modules.clone();
         let half = (qr.size as f64 * 0.22) / 2.0 + 1.0;

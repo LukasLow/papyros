@@ -11,7 +11,8 @@ use:
   date="13.12.2026"
   subject="Ordentliche Kündigung meines Mobilfunkvertrags (Kunden-Nr. 7749201)"
   info={{"Kundennummer": "7749201", "Rufnummer": "+49 170 5550192", "Vertragsende": "31.03.2027"}}
-  greeting="Sehr geehrte Damen und Herren,"
+  salutation="Sehr geehrte Damen und Herren,"
+  greeting=""
 >
   hiermit kündige ich meinen oben genannten Mobilfunkvertrag ordentlich und fristgerecht zum **31.03.2027**, hilfsweise zum nächstmöglichen Zeitpunkt.
 

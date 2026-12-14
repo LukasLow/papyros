@@ -614,7 +614,8 @@ impl Parser {
         loop {
             if self.eat_op("*") {
                 let right = self.parse_unary()?;
-                left = format!("({left} * {right})");
+                // `__pp_mul` begrenzt String-/Listen-Wiederholung (`"x" * 10**9`).
+                left = format!("__pp_mul({left}, {right})");
             } else if self.eat_op("/") {
                 let right = self.parse_unary()?;
                 left = format!("({left} / {right})");
@@ -826,10 +827,14 @@ impl Parser {
                 // Doppelte Klammern für Typst-Tupel-Destructuring: ((i, x)) => ...
                 format!("(({}))", vars.join(", "))
             };
-            let base = format!("__pp_iter({iter})");
+            // Das Iterationsbudget wird lexikalisch an verschachtelte Comprehensions/Schleifen
+            // weitergegeben (Produkt der Längen ≤ `max_total_iterations`).
+            let base = format!(
+                "{{ let __pp_s = __pp_iter({iter}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); __pp_s"
+            );
             return Ok(match cond {
-                Some(c) => format!("{base}.filter({param} => __pp_truthy({c})).map({param} => {first})"),
-                None => format!("{base}.map({param} => {first})"),
+                Some(c) => format!("{base}.filter({param} => __pp_truthy({c})).map({param} => {first}) }}"),
+                None => format!("{base}.map({param} => {first}) }}"),
             });
         }
         let mut items = vec![first];
@@ -902,6 +907,7 @@ impl Parser {
                 | "barcode_hri"
                 | "matrix_url"
                 | "zugferd_url"
+                | "invoice_totals"
                 | "sqrt"
                 | "sin"
                 | "cos"
@@ -973,7 +979,7 @@ impl Parser {
                     for arg in rest {
                         if !(arg.starts_with("key:") || arg.starts_with("reverse:")) {
                             return Err(format!(
-                                "`sorted()` akzeptiert nur benannte Zusatzargumente `key=` und `reverse=`, gefunden `{arg}`"
+                                "`sorted()` only accepts the named arguments `key=` and `reverse=`, found `{arg}`"
                             ));
                         }
                     }
@@ -1014,6 +1020,10 @@ impl Parser {
             "barcode_hri" => format!("std.read(__pp_code_src(\"barcode-hri\", {}, __pp_theme, ext: \".txt\"))", exactly_one("barcode_hri")?),
             "matrix_url" => format!("__pp_code_src(\"matrix\", {}, __pp_theme)", exactly_one("matrix_url")?),
             "zugferd_url" => format!("__pp_code_src(\"zugferd\", {}, __pp_theme, ext: \".xml\")", exactly_one("zugferd_url")?),
+            "invoice_totals" => format!(
+                "std.json(__pp_code_src(\"invoice-totals\", {}, __pp_theme, ext: \".json\"))",
+                exactly_one("invoice_totals")?
+            ),
             "asin" | "acos" | "atan" => format!("std.calc.{name}({}).rad()", exactly_one(name)?),
             "log" => match args.as_slice() {
                 [x] => format!("std.calc.log({x})"),
@@ -1148,12 +1158,12 @@ mod tests {
             "({ let __l = (a); if __pp_truthy(__l) { ((not __pp_truthy(b))) } else { __l } })"
         );
         assert_eq!(t("a != b"), "(a != b)");
-        assert_eq!(t("p.menge * p.preis | eur"), "__pp_f_eur((p.menge * p.preis))");
+        assert_eq!(t("p.menge * p.preis | eur"), "__pp_f_eur(__pp_mul(p.menge, p.preis))");
         assert_eq!(t("d | date('DD.MM.YYYY')"), "__pp_f_date(d, \"DD.MM.YYYY\")");
         assert_eq!(t("'ja' if x else 'nein'"), "(if __pp_truthy(x) { \"ja\" } else { \"nein\" })");
         assert_eq!(t("len(liste)"), "__pp_len(liste)");
-        assert_eq!(t("sum([p.menge * p.preis for p in posten])"), "__pp_sum(__pp_iter(posten).map(p => (p.menge * p.preis)))");
-        assert_eq!(t("[x * 2 for x in xs if x > 0]"), "__pp_iter(xs).filter(x => __pp_truthy((x > 0))).map(x => (x * 2))");
+        assert_eq!(t("sum([p.menge * p.preis for p in posten])"), "__pp_sum({ let __pp_s = __pp_iter(posten, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); __pp_s.map(p => __pp_mul(p.menge, p.preis)) })");
+        assert_eq!(t("[x * 2 for x in xs if x > 0]"), "{ let __pp_s = __pp_iter(xs, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); __pp_s.filter(x => __pp_truthy((x > 0))).map(x => __pp_mul(x, 2)) }");
         assert_eq!(t("{\"a\": 1, \"b\": x}"), "(\"a\": 1, \"b\": x)");
         assert_eq!(t("{a: 1, b: 2}"), "(\"a\": 1, \"b\": 2)");
         assert_eq!(t("xs[-1]"), "__pp_at(xs, (-1))");
@@ -1178,7 +1188,7 @@ mod tests {
         assert_eq!(t("a // b"), "std.calc.floor(a / b)");
         assert_eq!(t("a % b"), "__pp_mod(a, b)");
         assert_eq!(t("f'{{literal}} {x | num(1)}'"), "__pp_concat(\"{literal} \", __pp_f_num(x, 1))");
-        assert_eq!(t("[i + x for i, x in enumerate(xs)]"), "__pp_iter(__pp_iter(xs).enumerate()).map(((i, x)) => (i + x))");
+        assert_eq!(t("[i + x for i, x in enumerate(xs)]"), "{ let __pp_s = __pp_iter(__pp_iter(xs).enumerate(), budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); __pp_s.map(((i, x)) => (i + x)) }");
         assert_eq!(t("lambda a, b: a + b"), "((a, b) => (a + b))");
         assert_eq!(t("price | currency('USD')"), "__pp_f_currency(price, \"USD\")");
         assert_eq!(t("round(x, digits=2)"), "std.calc.round(x, digits: 2)");

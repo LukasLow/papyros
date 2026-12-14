@@ -1,0 +1,15 @@
+---
+title: Technical Proposal
+author: Engineering Team
+use:
+  - std/norm/report
+  - std/comp/title-page
+  - std/comp/toc
+---
+<Report title="Technical Proposal">
+  <title-page title="Technical Proposal" subtitle="Version 1.0" date="December 2026"/>
+
+  <toc/>
+
+  <Include src="chapters/*.ppr"/>
+</Report>

@@ -60,11 +60,11 @@ impl<'a> Gen<'a> {
                         }
                         let l = self.expr(ctx.file, *line, list);
                         match index {
-                            Some(i) => self.w(&format!("..for ({i}, {var}) in __pp_iter({l}).enumerate() {{ ")),
-                            None => self.w(&format!("..for {var} in __pp_iter({l}) {{ ")),
+                            Some(i) => self.w(&format!("..{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for ({i}, {var}) in __pp_s.enumerate() {{ ")),
+                            None => self.w(&format!("..{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for {var} in __pp_s {{ ")),
                         }
                         self.cell_body(ctx, body);
-                        self.w(" }, ");
+                        self.w(" } }, ");
                     }
                     Item::If { branches, otherwise, line } => {
                         self.mark(ctx.file, *line);
@@ -526,11 +526,11 @@ impl<'a> Gen<'a> {
                         let l = self.expr(ctx.file, *line, list);
                         let inner_ctx = ctx.conditional();
                         match index {
-                            Some(i) => self.w(&format!("..for ({i}, {var}) in __pp_iter({l}).enumerate() {{ ")),
-                            None => self.w(&format!("..for {var} in __pp_iter({l}) {{ ")),
+                            Some(i) => self.w(&format!("..{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for ({i}, {var}) in __pp_s.enumerate() {{ ")),
+                            None => self.w(&format!("..{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for {var} in __pp_s {{ ")),
                         }
                         self.table_branch_body(&inner_ctx, body, default_repeat, cls_th, cls_td, false, true);
-                        self.w(" }, ");
+                        self.w(" } }, ");
                     }
                     Item::If { branches, otherwise, line } => {
                         self.mark(ctx.file, *line);
@@ -588,11 +588,11 @@ impl<'a> Gen<'a> {
                         let l = self.expr(ctx.file, *line, list);
                         let inner_ctx = ctx.conditional();
                         match index {
-                            Some(i) => self.w(&format!("..for ({i}, {var}) in __pp_iter({l}).enumerate() {{ ")),
-                            None => self.w(&format!("..for {var} in __pp_iter({l}) {{ ")),
+                            Some(i) => self.w(&format!("..{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for ({i}, {var}) in __pp_s.enumerate() {{ ")),
+                            None => self.w(&format!("..{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for {var} in __pp_s {{ ")),
                         }
                         self.table_branch_body(&inner_ctx, body, "true", cls_th, cls_td, in_thead, false);
-                        self.w(" }, ");
+                        self.w(" } }, ");
                     }
                     Item::If { branches, otherwise, line } => {
                         self.mark(ctx.file, *line);
@@ -703,11 +703,11 @@ impl<'a> Gen<'a> {
                         let l = self.expr(ctx.file, *line, list);
                         let inner_ctx = ctx.conditional();
                         match index {
-                            Some(i) => self.w(&format!("..for ({i}, {var}) in __pp_iter({l}).enumerate() {{ (")),
-                            None => self.w(&format!("..for {var} in __pp_iter({l}) {{ (")),
+                            Some(i) => self.w(&format!("..{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for ({i}, {var}) in __pp_s.enumerate() {{ (")),
+                            None => self.w(&format!("..{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for {var} in __pp_s {{ (")),
                         }
                         self.table_row_cells(&inner_ctx, body, tr_styled, cls_th, cls_td, in_thead);
-                        self.w(") }, ");
+                        self.w(") } }, ");
                     }
                     Item::If { branches, otherwise, line } => {
                         self.mark(ctx.file, *line);

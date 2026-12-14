@@ -90,6 +90,44 @@ fn max_loop_iterations_blocks_large_each_range_and_comprehension() {
 }
 
 #[test]
+fn total_iteration_budget_covers_nested_loops_components_and_repetition() {
+    // Each loop alone stays under the per-loop limit, but 1000 × 1000 × 1000 nested would run 10⁹ times.
+    let opts = Options::new().with_security(
+        SecurityPolicy::permissive().with_max_loop_iterations(Some(1000)).with_max_total_iterations(Some(100_000)),
+    );
+    let nested = Project::from_source(
+        "{#each range(1000) as a}\n{#each range(1000) as b}\n{#each range(1000) as c}\n.\n{/each}\n{/each}\n{/each}\n",
+    );
+    let err = err_text(&nested, &opts);
+    assert!(err.contains("budget"), "{err}");
+
+    // Nested comprehensions
+    let comp = Project::from_source("{len([[y for y in range(1000)] for x in range(1000)])}\n");
+    assert!(err_text(&comp, &opts).contains("budget"));
+
+    // A loop inside a component called from a loop counts against the caller's budget.
+    let files = vec![
+        (
+            "+document.ppr".to_string(),
+            b"---\nuse: inner\n---\n{#each range(1000) as a}\n<inner/>\n{/each}\n".to_vec(),
+        ),
+        ("inner.ppr".to_string(), b"{#each range(1000) as b}\n.\n{/each}\n".to_vec()),
+    ];
+    let via_comp = Project::from_files(files).unwrap();
+    assert!(err_text(&via_comp, &opts).contains("budget"));
+
+    // String / list repetition
+    let rep = Project::from_source("{len(\"x\" * 1000000000)}\n");
+    assert!(err_text(&rep, &Options::safe()).contains("repetition too large"));
+    let rep_list = Project::from_source("{len([1] * 1000000000)}\n");
+    assert!(err_text(&rep_list, &Options::safe()).contains("repetition too large"));
+
+    // Normal nested usage stays fine
+    let ok = Project::from_source("{#each range(20) as a}\n{#each range(20) as b}\n{a * b} \n{/each}\n{/each}\n{\"-\" * 20}\n");
+    assert!(ok.render(&Options::safe()).is_ok());
+}
+
+#[test]
 fn block_source_reads_prevents_std_read_of_prs_and_json_files() {
     let files = vec![
         ("+document.ppr".to_string(), "<typst>\n#std.read(\"/secret.json\")\n</typst>\n".as_bytes().to_vec()),

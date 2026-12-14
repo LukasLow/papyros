@@ -37,8 +37,9 @@ Rohdaten sind als PDF/A-3b-Anhang eingebettet.
     assert!(pdf.starts_with(b"%PDF-1.7"));
     let raw = String::from_utf8_lossy(&pdf);
     assert!(raw.contains("pdfaid:part>3</pdfaid:part>") || raw.contains("pdfaid:part=\"3\""), "PDF/A-3 XMP erwartet");
-    assert!(raw.contains("messwerte.csv"), "Eingebettete CSV im PDF erwartet");
-    assert!(raw.contains("notizen.txt"), "Programmatischer Anhang im PDF erwartet");
+    assert!(raw.contains("/F(daten/messwerte.csv)"), "Eingebettete CSV im PDF erwartet");
+    assert!(raw.contains("/F(notizen.txt)"), "Programmatischer Anhang mit exaktem Namen erwartet");
+    assert!(!raw.contains(".papyros/"), "Anhangsnamen dürfen keinen internen Pfad enthalten");
     assert!(raw.contains("/AFRelationship/Supplement") || raw.contains("/AFRelationship /Supplement"), "AFRelationship Supplement erwartet");
     assert!(raw.contains("/AFRelationship/Data") || raw.contains("/AFRelationship /Data"), "AFRelationship Data erwartet");
 }
@@ -103,7 +104,13 @@ props:
     assert!(pdf.starts_with(b"%PDF-1.7"));
     let raw = String::from_utf8_lossy(&pdf);
     assert!(raw.contains("pdfaid:part>3</pdfaid:part>") || raw.contains("pdfaid:part=\"3\""), "automatisches PDF/A-3b erwartet");
-    assert!(raw.contains("factur-x.xml"), "factur-x.xml Anhang im PDF erwartet");
+    // XRechnung-Profil: Anhang heißt exakt `xrechnung.xml` (nicht `.papyros/…`), XMP trägt Factur-X-Schema.
+    assert!(raw.contains("/F(xrechnung.xml)") && raw.contains("/UF(xrechnung.xml)"), "Anhang `xrechnung.xml` im PDF erwartet");
+    assert!(!raw.contains(".papyros/"), "Anhangsname darf keinen internen Pfad enthalten");
+    assert!(raw.contains("<fx:ConformanceLevel>XRECHNUNG</fx:ConformanceLevel>"), "Factur-X-XMP erwartet");
+    assert!(raw.contains("<fx:DocumentFileName>xrechnung.xml</fx:DocumentFileName>"));
+    assert!(raw.contains("<fx:DocumentType>INVOICE</fx:DocumentType>") && raw.contains("<fx:Version>1.0</fx:Version>"));
+    assert!(raw.contains("<pdfaSchema:namespaceURI>urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#</pdfaSchema:namespaceURI>"));
     assert!(raw.contains("/AFRelationship/Alternative") || raw.contains("/AFRelationship /Alternative"), "AFRelationship Alternative erwartet");
 
     // Auch kombiniert mit PDF/UA-1 (Barrierefreiheit + ZUGFeRD PDF/A-3b!)
@@ -129,4 +136,53 @@ fn standalone_zugferd_xml_api_erzeugt_en16931_xml() {
     assert!(xml.contains("urn:cen.eu:en16931:2017"));
     assert!(xml.contains("<ram:GrandTotalAmount>1190.00</ram:GrandTotalAmount>"));
     assert!(xml.contains("unitCode=\"DAY\""));
+}
+
+fn rechnung_mit(extra: &str) -> Project {
+    Project::from_source(&format!(
+        r##"---
+title: Rechnung
+lang: de
+use: std/norm/din5008-invoice
+---
+<din5008-invoice
+  number="RE-1"
+  date="2026-12-13"
+  sender={{{{"name": "Atelier Nord GmbH", "street": "Speicherstraße 12", "city": "20457 Hamburg", "email": "a@nord.example", "phone": "+49 40 1", "iban": "DE89370400440532013000", "vat_id": "DE298765432"}}}}
+  customer={{{{"name": "Kunde GmbH", "street": "Marktplatz 5", "city": "80331 München"}}}}
+  items={{[{{"text": "Beratung", "qty": 4, "unit": "Std.", "price": 125.0}}, {{"text": "Fachbuch", "qty": 2, "unit": "Stk.", "price": 24.9, "vat": 7}}]}}
+  allowances={{[{{"amount": 20, "vat": 19, "reason": "Treuerabatt"}}]}}
+  {extra}
+/>
+"##
+    ))
+}
+
+#[test]
+fn en16931_heisst_factur_x_xml_und_pdf_summen_gleich_xml_summen() {
+    let p = rechnung_mit("zugferd=\"en16931\"");
+    let opts = Options::strict().with_today((2026, 12, 13));
+    let out = p.render(&opts).expect("EN 16931 muss rendern");
+    let raw = String::from_utf8_lossy(&out.pdf);
+    assert!(raw.contains("/F(factur-x.xml)"), "Anhang `factur-x.xml` erwartet");
+    assert!(raw.contains("<fx:ConformanceLevel>EN 16931</fx:ConformanceLevel>"));
+    assert!(raw.contains("/AFRelationship/Alternative"));
+    assert!(out.warnings.iter().all(|w| !w.to_string().contains("not an EN 16931")));
+
+    // Gleiche Beträge in PDF-Text und XML: 500 + 49,80 − 20 = 529,80 netto;
+    // 19 % auf 480,00 = 91,20, 7 % auf 49,80 = 3,49 → 624,49 brutto.
+    let text = p.extract_text(&opts).unwrap().join("\n");
+    for betrag in ["529,80", "91,20", "3,49", "624,49"] {
+        assert!(text.contains(betrag), "{betrag} fehlt im PDF:\n{text}");
+    }
+}
+
+#[test]
+fn minimum_profil_warnt_und_ist_nur_data_anhang() {
+    let p = rechnung_mit("zugferd=\"minimum\"");
+    let out = p.render(&Options::strict().with_today((2026, 12, 13))).expect("MINIMUM muss rendern");
+    let raw = String::from_utf8_lossy(&out.pdf);
+    assert!(raw.contains("/AFRelationship/Data"));
+    assert!(raw.contains("<fx:ConformanceLevel>MINIMUM</fx:ConformanceLevel>"));
+    assert!(out.warnings.iter().any(|w| w.to_string().contains("not an EN 16931 invoice")), "Warnung erwartet");
 }

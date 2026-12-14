@@ -11,7 +11,7 @@ use:
   date="13.12.2026"
   subject="Gutschrift Nr. GS-2026-008 (zu Rechnung RE-2026-0912)"
   info={{"Gutschriftsnummer": "GS-2026-008", "Bezugsrechnung": "RE-2026-0912", "Kundennummer": "KD-8821", "USt-IdNr.": "DE147852369"}}
-  greeting="Sehr geehrte Damen und Herren,"
+  salutation="Sehr geehrte Damen und Herren,"
 >
   für die fristgerecht zurückgesendete Ware schreiben wir Ihnen folgenden Betrag gut:
 

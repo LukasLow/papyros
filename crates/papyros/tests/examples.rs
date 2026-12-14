@@ -42,7 +42,8 @@ fn alle_beispiele_bauen() {
             assert!(text.contains("Literatur"), "text: {text}");
         } else if name == "zugferd-xrechnung.papyros" {
             let raw = String::from_utf8_lossy(&out.pdf);
-            assert!(raw.contains("factur-x.xml"), "zugferd-xrechnung muss factur-x.xml einbetten");
+            assert!(raw.contains("xrechnung.xml"), "zugferd-xrechnung muss xrechnung.xml einbetten");
+            assert!(raw.contains("XRECHNUNG"), "fx:ConformanceLevel XRECHNUNG fehlt im XMP");
         }
         count += 1;
     }

@@ -2,12 +2,34 @@
 // Standardschrift: Atkinson Hyperlegible (eingebaut), Formeln in New Computer Modern Math
 #set std.text(font: ("Atkinson Hyperlegible", "Libertinus Serif"))
 #show std.math.equation: set std.text(font: ("New Computer Modern Math",))
-#let __pp_iter(x) = {
+// `budget` ist das lexikalisch weitergereichte Gesamtbudget (`__pp_budget`): verschachtelte
+// Schleifen/Comprehensions teilen es durch die Länge der äußeren Sequenz, sodass das Produkt
+// aller Schleifenlängen `max_total_iterations` nicht überschreiten kann.
+#let __pp_iter(x, budget: auto) = {
   let seq = if x == none { () } else if std.type(x) == std.dictionary { x.pairs() } else if std.type(x) == std.str { x.clusters() } else { x }
-  if __pp_max_iter != none and std.type(seq) == std.array and seq.len() > __pp_max_iter {
-    std.panic("loop iteration limit exceeded (" + std.str(seq.len()) + " items, max " + std.str(__pp_max_iter) + ")")
+  if std.type(seq) == std.array {
+    if __pp_max_iter != none and seq.len() > __pp_max_iter {
+      std.panic("loop iteration limit exceeded (" + std.str(seq.len()) + " items, max " + std.str(__pp_max_iter) + ")")
+    }
+    if budget != auto and budget != none and seq.len() > budget {
+      std.panic("total loop iteration budget exceeded: nested loops would run more than " + std.str(__pp_max_total) + " iterations")
+    }
   }
   seq
+}
+#let __pp_split(budget, n) = if budget == none { none } else { std.calc.quo(budget, std.calc.max(n, 1)) }
+// Wiederholung (`"ab" * n`, `[x] * n`) mit Größenlimit im Sandbox-Modus.
+#let __pp_mul(a, b) = {
+  if __pp_max_total != none {
+    let (seq, n) = if std.type(b) == std.int and std.type(a) in (std.str, std.array, std.content) { (a, b) } else if std.type(a) == std.int and std.type(b) in (std.str, std.array, std.content) { (b, a) } else { (none, 0) }
+    if seq != none {
+      let size = if std.type(seq) == std.content { n } else { seq.len() * n }
+      if size > __pp_max_total {
+        std.panic("repetition too large (" + std.str(size) + " elements, max " + std.str(__pp_max_total) + ")")
+      }
+    }
+  }
+  a * b
 }
 #let __pp_range(..a) = {
   let p = a.pos()

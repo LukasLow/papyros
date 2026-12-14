@@ -2,11 +2,16 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use akku::json::{Object, Value as Json};
 
 use crate::analysis;
 use crate::rpc::{notification, read_message, response_err, response_ok, write_message};
+
+/// Quiet period after the last `didChange` before diagnostics are recomputed.
+pub const DEBOUNCE: Duration = Duration::from_millis(200);
 
 /// Stateful LSP server instance (testable in-memory via any `BufRead`/`Write`).
 #[derive(Default)]
@@ -20,14 +25,69 @@ impl Server {
         Self::default()
     }
 
-    pub fn run(&mut self, mut reader: impl BufRead, mut writer: impl Write) -> io::Result<()> {
-        while let Some(msg) = read_message(&mut reader)? {
-            let responses = self.handle_message(&msg);
-            for out in responses {
+    /// Serve until `exit` / EOF. Messages are read on a separate thread; `didChange`
+    /// notifications only update the document and are **debounced**: diagnostics run once
+    /// the client has been quiet for [`DEBOUNCE`], so a burst of keystrokes compiles once
+    /// with the latest text instead of once per keystroke (stale versions are skipped).
+    pub fn run(&mut self, reader: impl BufRead + Send + 'static, mut writer: impl Write) -> io::Result<()> {
+        let (tx, rx) = mpsc::channel::<io::Result<Option<Json>>>();
+        std::thread::spawn(move || {
+            let mut reader = reader;
+            loop {
+                let msg = read_message(&mut reader);
+                let done = !matches!(msg, Ok(Some(_)));
+                if tx.send(msg).is_err() || done {
+                    break;
+                }
+            }
+        });
+        let mut pending: Vec<String> = Vec::new();
+        loop {
+            let next = if pending.is_empty() {
+                rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+            } else {
+                rx.recv_timeout(DEBOUNCE)
+            };
+            let msg = match next {
+                Ok(Ok(Some(msg))) => msg,
+                Ok(Ok(None)) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Ok(Err(e)) => {
+                    self.flush_pending(&mut pending, &mut writer)?;
+                    return Err(e);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    self.flush_pending(&mut pending, &mut writer)?;
+                    continue;
+                }
+            };
+            let method = msg.as_object().and_then(|o| o.get("method")).and_then(Json::as_str).unwrap_or("");
+            if method == "textDocument/didChange" {
+                if let Some(uri) = self.apply_change(msg.as_object().and_then(|o| o.get("params")))
+                    && !pending.contains(&uri)
+                {
+                    pending.push(uri);
+                }
+                continue;
+            }
+            if method == "$/cancelRequest" {
+                continue;
+            }
+            // Everything else sees the latest state: publish outstanding diagnostics first.
+            self.flush_pending(&mut pending, &mut writer)?;
+            for out in self.handle_message(&msg) {
                 write_message(&mut writer, &out)?;
             }
             if self.is_exit(&msg) {
-                break;
+                return Ok(());
+            }
+        }
+        self.flush_pending(&mut pending, &mut writer)
+    }
+
+    fn flush_pending(&mut self, pending: &mut Vec<String>, writer: &mut impl Write) -> io::Result<()> {
+        for uri in pending.drain(..) {
+            if self.open_docs.contains_key(&uri) {
+                write_message(writer, &publish_diagnostics(&uri, analysis::diagnose(&uri, &self.open_docs)))?;
             }
         }
         Ok(())
@@ -127,16 +187,22 @@ impl Server {
         vec![publish_diagnostics(uri, analysis::diagnose(uri, &self.open_docs))]
     }
 
-    fn on_did_change(&mut self, params: Option<&Json>) -> Vec<Json> {
-        let Some(p) = params.and_then(Json::as_object) else { return vec![] };
-        let Some(uri) = p.get("textDocument").and_then(Json::as_object).and_then(|td| td.get("uri")).and_then(Json::as_str) else {
-            return vec![];
-        };
-        let Some(changes) = p.get("contentChanges").and_then(Json::as_array) else { return vec![] };
+    /// Store the new full text of a `didChange` (full sync) and return the document URI.
+    fn apply_change(&mut self, params: Option<&Json>) -> Option<String> {
+        let p = params.and_then(Json::as_object)?;
+        let uri = p.get("textDocument").and_then(Json::as_object).and_then(|td| td.get("uri")).and_then(Json::as_str)?;
+        let changes = p.get("contentChanges").and_then(Json::as_array)?;
         if let Some(last_text) = changes.last().and_then(Json::as_object).and_then(|c| c.get("text")).and_then(Json::as_str) {
             self.open_docs.insert(uri.to_string(), last_text.to_string());
         }
-        vec![publish_diagnostics(uri, analysis::diagnose(uri, &self.open_docs))]
+        Some(uri.to_string())
+    }
+
+    fn on_did_change(&mut self, params: Option<&Json>) -> Vec<Json> {
+        match self.apply_change(params) {
+            Some(uri) => vec![publish_diagnostics(&uri, analysis::diagnose(&uri, &self.open_docs))],
+            None => vec![],
+        }
     }
 
     fn on_did_save(&mut self, params: Option<&Json>) -> Vec<Json> {
@@ -314,9 +380,43 @@ mod tests {
             frame(r#"{"jsonrpc":"2.0","method":"exit"}"#)
         );
         let mut out = Vec::new();
-        server.run(Cursor::new(stream.as_bytes()), &mut out).expect("run succeeds");
+        server.run(Cursor::new(stream.into_bytes()), &mut out).expect("run succeeds");
         let out_str = String::from_utf8(out).unwrap();
         assert!(out_str.contains("UnknownTag"), "diagnostic missing UnknownTag: {out_str}");
+    }
+
+    #[test]
+    fn did_change_bursts_are_debounced_to_one_compile_of_the_latest_text() {
+        let uri = "file:///tmp/papyros-lsp-debounce/+document.ppr";
+        let change = |text: &str| {
+            frame(&format!(
+                r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"{uri}"}},"contentChanges":[{{"text":{}}}]}}}}"#,
+                akku::json::to_string(&Json::String(text.into()))
+            ))
+        };
+        let open = frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{uri}","text":"Hallo"}}}}}}"#
+        ));
+        let stream = format!(
+            "{open}{}{}{}{}",
+            change("<FirstBroken/>\n"),
+            change("<SecondBroken/>\n"),
+            change("<LatestBroken/>\n"),
+            frame(r#"{"jsonrpc":"2.0","method":"exit"}"#)
+        );
+        let mut out = Vec::new();
+        Server::new().run(Cursor::new(stream.into_bytes()), &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(out.matches("publishDiagnostics").count(), 2, "didOpen + one debounced compile:\n{out}");
+        assert!(out.contains("LatestBroken") && !out.contains("FirstBroken") && !out.contains("SecondBroken"), "{out}");
+    }
+
+    #[test]
+    fn diagnostic_ranges_point_at_the_quoted_token() {
+        use crate::analysis::diagnostic_columns;
+        assert_eq!(diagnostic_columns("  Hallo <Unbekannt/> Welt", "unknown element `<Unbekannt>`"), (9, 18));
+        assert_eq!(diagnostic_columns("    {kunde.name}", "unknown variable `xyz`"), (4, 16));
+        assert_eq!(diagnostic_columns("ä `ö` {wert}", "`wert` is undefined"), (7, 11));
     }
 
     #[test]

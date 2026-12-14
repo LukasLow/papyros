@@ -1,0 +1,33 @@
+---
+title: Test mixed
+lang: de
+use: std/norm/din5008-invoice
+data: data.json
+props:
+  number: any
+  date: any
+  sender: any
+  customer: any
+  zugferd: any
+  items: any
+  allowances: any
+  charges: any
+  skonto: any
+  service_date: any
+  order_reference: any
+  prepaid: any
+---
+<din5008-invoice
+  number={number}
+  date={date}
+  sender={sender}
+  customer={customer}
+  zugferd={zugferd}
+  items={items}
+  allowances={allowances}
+  charges={charges}
+  skonto={skonto}
+  service_date={service_date}
+  order_reference={order_reference}
+  prepaid={prepaid}
+/>

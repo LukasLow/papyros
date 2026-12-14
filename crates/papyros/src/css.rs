@@ -380,7 +380,7 @@ fn parse_selector(s: &str) -> Result<Selector, String> {
             return Err(format!("CSS: `.` without class name in `{s}`"));
         }
         if !name.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_')) {
-            let hint = if name.contains('.') { " – verkettete Klassen (`.a.b`) werden nicht unterstützt" } else { "" };
+            let hint = if name.contains('.') { " – chained classes (`.a.b`) are not supported" } else { "" };
             return Err(format!("CSS: selector `{s}` is not supported{hint} (allowed: element, .class, .class element)"));
         }
         Ok(name.to_string())
@@ -520,7 +520,7 @@ pub fn color(v: &str) -> Result<String, String> {
         let a: f64 = num.parse().map_err(|_| format!("invalid alpha value in `{v}`"))?;
         let a = if percent { a / 100.0 } else { a };
         if !a.is_finite() || !(0.0..=1.0).contains(&a) {
-            return Err(format!("Deckkraft in `{v}` muss zwischen 0 und 1 (bzw. 0% und 100%) liegen"));
+            return Err(format!("opacity in `{v}` must be between 0 and 1 (or 0% and 100%)"));
         }
         return Ok(format!("std.rgb({r}, {g}, {b}, {}%)", fmt_num((a * 100.0).round())));
     }
@@ -766,7 +766,7 @@ fn angle(v: &str) -> Result<String, String> {
     }
     let num_end = v.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+')).unwrap_or(v.len());
     let (num, unit) = v.split_at(num_end);
-    let n: f64 = num.parse().map_err(|_| format!("rotate: Winkel erwartet, gefunden `{v}`"))?;
+    let n: f64 = num.parse().map_err(|_| format!("rotate: expected an angle, found `{v}`"))?;
     if !n.is_finite() {
         return Err(format!("rotate: angle must be a finite number, found `{v}`"));
     }
@@ -788,8 +788,8 @@ fn track_cols(v: &str) -> Result<String, String> {
     let mut cols = vec![];
     for tok in split_ws_outside_parens(v) {
         if let Some(args) = tok.strip_prefix("repeat(").and_then(|a| a.strip_suffix(')')) {
-            let (n, what) = args.split_once(',').ok_or("repeat(anzahl, breite) erwartet")?;
-            let n: usize = n.trim().parse().map_err(|_| "repeat: Anzahl erwartet".to_string())?;
+            let (n, what) = args.split_once(',').ok_or("expected repeat(count, width)")?;
+            let n: usize = n.trim().parse().map_err(|_| "repeat: expected a count".to_string())?;
             if n == 0 {
                 return Err("repeat: count must be at least 1".into());
             }

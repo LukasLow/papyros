@@ -1,5 +1,6 @@
 ---
 # GS1-DataMatrix (ECC 200 mit FNC1-Präfix) für Pharmazie (PPN/GTIN), Logistik und Industrie.
+# `value` als `(01)04012345678901(17)261231(10)LOT42` – Datenbezeichner werden geprüft.
 use: std/matrix/matrix-code
 props:
   value: string
@@ -7,6 +8,7 @@ props:
   color: string = "#000000"
   background: string = "#ffffff"
   quiet_zone: number = 2
+  shape: string = "square"
   frame: string = "none"
   label: string?
 ---
@@ -17,6 +19,7 @@ props:
   color={color}
   background={background}
   quiet_zone={quiet_zone}
+  shape={shape}
   gs1={true}
   frame={frame}
   label={label}

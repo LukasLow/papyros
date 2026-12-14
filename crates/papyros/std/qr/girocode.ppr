@@ -1,5 +1,7 @@
 ---
-# SEPA-Überweisungs-QR-Code nach EPC069-12 v002 (GiroCode / Stuzza-QR) mit IBAN-Mod-97-Prüfung.
+# SEPA-Überweisungs-QR-Code nach EPC069-12 v002 (GiroCode / Stuzza-QR) mit IBAN-Mod-97-Prüfung,
+# ISO-11649-Prüfung für RF-Referenzen und 331-Byte-Grenze. Die Norm schreibt Fehlerkorrektur M
+# vor, daher gibt es hier bewusst kein Logo in der Mitte.
 use: std/qr/qr-code
 props:
   iban: string
@@ -20,18 +22,11 @@ props:
   eye_dot_color: string?
   shape: string = "square"
   eye_style: string = "square"
-  ecc: string? = "M"
   quiet_zone: number = 4
-  logo: path?
-  logo_size: number = 0.22
-  logo_bg: string?
-  logo_shape: string = "rounded"
-  logo_padding: number = 1
   label: string? = "GiroCode"
   frame: string = "none"
 ---
 {@let p = {"type": "epc", "iban": iban, "name": name, "amount": amount, "bic": bic, "reference": reference, "structured_ref": structured_ref, "purpose": purpose, "info": info, "currency": currency}}
-{#if has_slot()}
 <qr-code
   payload={p}
   size={size}
@@ -43,36 +38,8 @@ props:
   eye_dot_color={eye_dot_color}
   shape={shape}
   eye_style={eye_style}
-  ecc={ecc}
+  ecc="M"
   quiet_zone={quiet_zone}
-  logo={logo}
-  logo_size={logo_size}
-  logo_bg={logo_bg}
-  logo_shape={logo_shape}
-  logo_padding={logo_padding}
-  label={label}
-  frame={frame}
-><slot/></qr-code>
-{:else}
-<qr-code
-  payload={p}
-  size={size}
-  color={color}
-  background={background}
-  gradient={gradient}
-  gradient_angle={gradient_angle}
-  eye_color={eye_color}
-  eye_dot_color={eye_dot_color}
-  shape={shape}
-  eye_style={eye_style}
-  ecc={ecc}
-  quiet_zone={quiet_zone}
-  logo={logo}
-  logo_size={logo_size}
-  logo_bg={logo_bg}
-  logo_shape={logo_shape}
-  logo_padding={logo_padding}
   label={label}
   frame={frame}
 />
-{/if}

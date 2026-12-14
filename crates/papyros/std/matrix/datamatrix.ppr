@@ -1,5 +1,6 @@
 ---
 # DataMatrix ECC 200 (ISO/IEC 16022) für Post, Industrie, Pharma und Logistik.
+# `shape`: square (Standard), rect (rechteckig), dmre (rechteckig erweitert, ISO/IEC 21471), auto.
 use: std/matrix/matrix-code
 props:
   value: string
@@ -7,6 +8,7 @@ props:
   color: string = "#000000"
   background: string = "#ffffff"
   quiet_zone: number = 2
+  shape: string = "square"
   gs1: bool = false
   frame: string = "none"
   label: string?
@@ -18,6 +20,7 @@ props:
   color={color}
   background={background}
   quiet_zone={quiet_zone}
+  shape={shape}
   gs1={gs1}
   frame={frame}
   label={label}

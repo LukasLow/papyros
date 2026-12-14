@@ -1,0 +1,35 @@
+{
+ "number": "T-export",
+ "date": "2026-12-13",
+ "sender": {
+  "name": "Atelier Nord GmbH",
+  "street": "Speicherstraße 12",
+  "city": "20457 Hamburg",
+  "email": "buchhaltung@atelier-nord.example",
+  "phone": "+49 40 1234567",
+  "iban": "DE89 3704 0044 0532 0130 00",
+  "bic": "COBADEFFXXX",
+  "bank": "Commerzbank",
+  "vat_id": "DE298765432",
+  "tax_number": "22/123/45678"
+ },
+ "customer": {
+  "name": "NY Inc.",
+  "street": "Marktplatz 5",
+  "city": "New York",
+  "email": "rechnung@kunde.example",
+  "number": "K-17",
+  "zip": "10001",
+  "country": "US"
+ },
+ "zugferd": "en16931",
+ "tax_category": "G",
+ "items": [
+  {
+   "text": "Software-Lizenz",
+   "qty": 1,
+   "unit": "Lizenz",
+   "price": 900
+  }
+ ]
+}

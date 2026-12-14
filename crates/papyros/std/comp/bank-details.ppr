@@ -1,5 +1,5 @@
 ---
-# Bank details and payment instructions card (with optional EPC-QR GiroCode).
+# Bank details and payment instructions card (with optional EPC-QR GiroCode; EPC only allows EUR).
 use: std/qr/girocode
 props:
   holder: string?
@@ -9,6 +9,7 @@ props:
   reference: string?
   due_days: number = 14
   amount: number?
+  currency: string = "EUR"
   girocode: bool = false
   qr_size: length = 26mm
   lang: string?
@@ -41,9 +42,17 @@ props:
     <comp>
       {#if due_days > 0}
       {#if is_de}
-      <comp class="note">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen{#if reference != None} unter Angabe von **{reference}**{/if} auf folgendes Konto:</comp>
+      {#if reference != None}
+      <comp class="note">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen unter Angabe von **{reference}** auf folgendes Konto:</comp>
       {:else}
-      <comp class="note">Please transfer the amount within {due_days} days{#if reference != None} using reference **{reference}**{/if} to the following account:</comp>
+      <comp class="note">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen auf folgendes Konto:</comp>
+      {/if}
+      {:else}
+      {#if reference != None}
+      <comp class="note">Please transfer the amount within {due_days} days using reference **{reference}** to the following account:</comp>
+      {:else}
+      <comp class="note">Please transfer the amount within {due_days} days to the following account:</comp>
+      {/if}
       {/if}
       {/if}
       <comp class="grid">
@@ -66,15 +75,23 @@ props:
       </comp>
     </comp>
     <comp class="qr-col">
-      <girocode iban={iban} name={holder} bic={bic} amount={amount} reference={reference} size={qr_size}/>
+      <girocode iban={iban} name={holder} bic={bic} amount={amount} currency={currency} reference={reference} size={qr_size}/>
     </comp>
   </comp>
   {:else}
   {#if due_days > 0}
   {#if is_de}
-  <comp class="note">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen{#if reference != None} unter Angabe von **{reference}**{/if} auf folgendes Konto:</comp>
+  {#if reference != None}
+      <comp class="note">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen unter Angabe von **{reference}** auf folgendes Konto:</comp>
+      {:else}
+      <comp class="note">Bitte überweisen Sie den Betrag innerhalb von {due_days} Tagen auf folgendes Konto:</comp>
+      {/if}
   {:else}
-  <comp class="note">Please transfer the amount within {due_days} days{#if reference != None} using reference **{reference}**{/if} to the following account:</comp>
+  {#if reference != None}
+      <comp class="note">Please transfer the amount within {due_days} days using reference **{reference}** to the following account:</comp>
+      {:else}
+      <comp class="note">Please transfer the amount within {due_days} days to the following account:</comp>
+      {/if}
   {/if}
   {/if}
   <comp class="grid">

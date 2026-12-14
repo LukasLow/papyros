@@ -1,7 +1,8 @@
 ---
 # Stilvolle, drucktaugliche QR-Code-Komponente (ISO/IEC 18004, Vektor-SVG).
 # Unterstützt Farben, Theme-Tokens (`var(--accent)`), Farbverläufe, Modul-/Finder-Formen,
-# Logo-Bild oder freien `<slot/>` in der Mitte (mit automatischem ECC H & Freistellung),
+# Logo-Bild oder freien `<slot/>` in der Mitte (immer ECC H; die Version wächst, bis die
+# Freistellung sicher korrigierbar bleibt), Umlaute als UTF-8 per ECI (`eci={false}` schaltet ab),
 # sowie optionalen Rahmen (`frame="card" | "badge"`) und Beschriftung (`label`).
 props:
   value: string?
@@ -24,6 +25,7 @@ props:
   logo_padding: number = 1
   label: string?
   frame: string = "none"
+  eci: bool = true
 ---
 <style>
 .wrap { display: block; width: {size}; margin: 0; break-inside: avoid; }
@@ -55,6 +57,7 @@ props:
   "logo_padding": logo_padding,
   "logo_bg": logo_bg,
   "logo_shape": logo_shape,
+  "eci": eci,
 })}
 {@let logo_dim = size * logo_size * 0.78}
 

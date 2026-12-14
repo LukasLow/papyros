@@ -1,0 +1,41 @@
+{
+ "number": "T-correction",
+ "date": "2026-12-13",
+ "sender": {
+  "name": "Atelier Nord GmbH",
+  "street": "Speicherstraße 12",
+  "city": "20457 Hamburg",
+  "email": "buchhaltung@atelier-nord.example",
+  "phone": "+49 40 1234567",
+  "iban": "DE89 3704 0044 0532 0130 00",
+  "bic": "COBADEFFXXX",
+  "bank": "Commerzbank",
+  "vat_id": "DE298765432",
+  "tax_number": "22/123/45678"
+ },
+ "customer": {
+  "name": "Kunde GmbH",
+  "street": "Marktplatz 5",
+  "city": "80331 München",
+  "email": "rechnung@kunde.example",
+  "number": "K-17"
+ },
+ "zugferd": "xrechnung",
+ "type_code": "384",
+ "buyer_reference": "991-1-2",
+ "preceding_invoice": "RE-2026-0998",
+ "items": [
+  {
+   "text": "Korrektur Menge",
+   "qty": 1,
+   "unit": "Stk.",
+   "price": -40
+  },
+  {
+   "text": "Neue Position",
+   "qty": 3,
+   "unit": "Stk.",
+   "price": 30
+  }
+ ]
+}

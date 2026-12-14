@@ -3,22 +3,28 @@ title: Paletten-Begleitschein
 lang: de
 use:
   - std/paper/a5
-  - std/barcode/itf
+  - std/barcode/itf14
+  - std/barcode/gs1-128
   - std/matrix/gs1-datamatrix
   - std/comp/key-value
 ---
 <style>
 .hdr { background: #0f172a; color: #ffffff; padding: 3mm 4mm; font-size: 12pt; font-weight: bold; margin-bottom: 4mm; }
 .row { display: grid; grid-template-columns: 1fr 28mm; gap: 4mm; align-items: center; margin-top: 4mm; }
+.sscc { margin-top: 5mm; }
 </style>
 
 <A5 margin="10mm">
   <comp class="hdr">PALETTENSCHEIN · SSCC / GS1-LOGISTIK</comp>
 
-  <key-value items={{"SSCC": "340123450000000018", "Artikel": "Karton 24× Glasflasche 0,5 L (GTIN 04012345678901)", "Menge": "40 Kartons (1 Europalette)", "Lagerplatz": "Halle B · Gang 04 · Fach 12"}}/>
+  <key-value items={{"SSCC": "340123450000000017", "Artikel": "Karton 24× Glasflasche 0,5 L (GTIN 04012345678901)", "Menge": "40 Kartons (1 Europalette)", "MHD": "31.12.2027", "Lagerplatz": "Halle B · Gang 04 · Fach 12"}}/>
 
   <comp class="row">
-    <itf value="1401234567890" check_digit={true} width="82mm" height="18mm" label="ITF-14 Handelseinheit"/>
-    <gs1-datamatrix value="01040123456789011727123110PAL40^121SSCC0018" size="26mm" label="GS1"/>
+    <itf14 value="1401234567890" width="82mm" height="18mm" label="ITF-14 Handelseinheit (mit Rahmenbalken)"/>
+    <gs1-datamatrix value="(01)04012345678901(17)271231(10)PAL40" size="26mm" label="GS1 DataMatrix"/>
+  </comp>
+
+  <comp class="sscc">
+    <gs1-128 value="(00)340123450000000017" width="110mm" height="22mm" label="SSCC (GS1-128)"/>
   </comp>
 </A5>

@@ -2,25 +2,61 @@
   "name": "papyros",
   "displayName": "papyros",
   "description": "Language support, syntax highlighting, LSP (autocomplete, live diagnostics, formatting), and icons for papyros (.ppr)",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "publisher": "lukaslow",
   "license": "MIT OR Apache-2.0",
-  "repository": { "type": "git", "url": "https://github.com/LukasLow/papyros.git", "directory": "editors/vscode" },
-  "engines": { "vscode": "^1.75.0" },
-  "categories": ["Programming Languages", "Formatters", "Themes"],
-  "keywords": ["papyros", "ppr", "pdf", "markdown", "typst", "lsp"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LukasLow/papyros.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters",
+    "Themes"
+  ],
+  "keywords": [
+    "papyros",
+    "ppr",
+    "pdf",
+    "markdown",
+    "typst",
+    "lsp"
+  ],
   "icon": "icon.png",
   "main": "./extension.js",
-  "activationEvents": ["onLanguage:papyros"],
-  "files": ["extension.js", "icons/**", "syntaxes/**", "icon.png", "language-configuration.json"],
+  "activationEvents": [
+    "onLanguage:papyros"
+  ],
+  "files": [
+    "extension.js",
+    "icons/**",
+    "syntaxes/**",
+    "icon.png",
+    "language-configuration.json",
+    "node_modules/**",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
   "contributes": {
     "languages": [
       {
         "id": "papyros",
-        "aliases": ["papyros", "ppr"],
-        "extensions": [".ppr"],
+        "aliases": [
+          "papyros",
+          "ppr"
+        ],
+        "extensions": [
+          ".ppr"
+        ],
         "configuration": "./language-configuration.json",
-        "icon": { "light": "./icons/komponente.svg", "dark": "./icons/komponente.svg" }
+        "icon": {
+          "light": "./icons/komponente.svg",
+          "dark": "./icons/komponente.svg"
+        }
       }
     ],
     "grammars": [
@@ -36,7 +72,13 @@
         }
       }
     ],
-    "iconThemes": [{ "id": "papyros-icons", "label": "papyros", "path": "./icons/theme.json" }],
+    "iconThemes": [
+      {
+        "id": "papyros-icons",
+        "label": "papyros",
+        "path": "./icons/theme.json"
+      }
+    ],
     "commands": [
       {
         "command": "papyros.restartServer",
@@ -58,5 +100,8 @@
         }
       }
     }
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
   }
 }

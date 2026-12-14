@@ -1,0 +1,25 @@
+---
+title: Event Flyer
+use:
+  - std/paper/flyer-third
+  - flyer.css
+---
+<flyer-third>
+  <comp class="page">
+    <comp class="hero">
+      # Summer Festival
+      Saturday, June 12 · City Park
+    </comp>
+
+    <comp class="grid">
+      <comp class="tile">**Music**\
+      Live from 6 PM</comp>
+      <comp class="tile">**Food**\
+      Local street food</comp>
+      <comp class="tile">**Entry**\
+      Free</comp>
+    </comp>
+
+    <comp class="badge">Free!</comp>
+  </comp>
+</flyer-third>

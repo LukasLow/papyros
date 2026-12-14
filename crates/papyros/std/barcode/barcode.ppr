@@ -1,6 +1,7 @@
 ---
 # Drucktaugliche 1D-Barcode-Komponente (Vektor-SVG).
-# Unterstützt Code 128, EAN-13, EAN-8, Code 39, ITF (Interleaved 2 of 5), ISBN und ISSN
+# Unterstützt Code 128, GS1-128, EAN-13 (+ EAN-2/5-Add-on), EAN-8, Code 39 (auch Full ASCII),
+# ITF (Interleaved 2 of 5), ITF-14 (mit Rahmenbalken), ISBN und ISSN
 # mit konfigurierbarer Breite/Höhe, Farben/Theme-Tokens, Prüfziffern und Klartextzeile (HRI).
 props:
   value: string
@@ -14,6 +15,8 @@ props:
   text: string?
   check_digit: bool = false
   guard_drop: bool = true
+  full_ascii: bool = false
+  addon: string?
   frame: string = "none"
   label: string?
 ---
@@ -34,9 +37,11 @@ props:
   "quiet_zone": quiet_zone,
   "check_digit": check_digit,
   "guard_drop": guard_drop,
+  "full_ascii": full_ascii,
+  "addon": addon,
 }}
 {@let src = barcode_url(params)}
-{@let hri = text if text != None else barcode_hri({"value": value, "format": format, "check_digit": check_digit})}
+{@let hri = text if text != None else barcode_hri({"value": value, "format": format, "check_digit": check_digit, "full_ascii": full_ascii, "addon": addon})}
 
 <comp class={"wrap-card" if frame == "card" else ("wrap-badge" if frame == "badge" else "wrap")}>
   <svg src={src} width={width} height={height} alt={label if label != None and label != "" else hri}/>

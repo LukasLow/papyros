@@ -1,0 +1,44 @@
+---
+title: Antwort an eine Behörde
+lang: de
+use:
+  - std/norm/din5008-b
+  - std/comp/signature
+data: data.json
+output: "Antwort-{aktenzeichen}"
+props:
+  absender: { name: string, strasse: string, plz: string, ort: string }
+  behoerde: { name: string, abteilung: string?, strasse: string, ort: string }
+  aktenzeichen: string
+  schreiben_vom: date
+  datum: date
+  betreff: string
+  anlagen: list?
+---
+<din5008-b
+  sender={f"{absender.name} · {absender.strasse} · {absender.plz} {absender.ort}"}
+  recipient={f"{behoerde.name}\n{behoerde.abteilung | default('')}\n{behoerde.strasse}\n{behoerde.ort}"}
+  date={datum | date}
+  subject={f"{betreff} – Ihr Zeichen {aktenzeichen}"}
+  info={{"Ihr Zeichen": aktenzeichen, "Ihr Schreiben vom": schreiben_vom | date}}
+  salutation="Sehr geehrte Damen und Herren,"
+  greeting=""
+>
+  vielen Dank für Ihr Schreiben vom {schreiben_vom | date}. Zu Ihrer Anfrage nehme ich wie folgt Stellung:
+
+  1. Die angeforderten Unterlagen füge ich diesem Schreiben bei.
+  2. Für Rückfragen erreichen Sie mich unter der oben genannten Anschrift.
+
+  Bitte bestätigen Sie mir den Eingang dieses Schreibens.
+
+  Mit freundlichen Grüßen
+
+  <signature name={absender.name} place_date={f"{absender.ort}, den {datum | date}"} line={true}/>
+
+  {#if anlagen}
+  **Anlagen**
+  {#each anlagen as anlage}
+  - {anlage}
+  {/each}
+  {/if}
+</din5008-b>

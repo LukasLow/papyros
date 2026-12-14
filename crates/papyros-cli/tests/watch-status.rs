@@ -1,7 +1,7 @@
 //! Tests für die Live-Vorschau (`papyros watch`): JSON-Status, Header, Warnungen und die Vorschau-Seite.
 
 use papyros::Diagnostic;
-use papyros_cli::watch::{
+use papyros_cli::args_watch::{
     PAGE, State, apply_failure, apply_success, apply_warnings, build_info, pages_body,
     pages_response, status_body, status_response,
 };

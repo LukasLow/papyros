@@ -1,0 +1,9 @@
+{
+  "number": "2026-042",
+  "date": "2026-12-06",
+  "customer": { "name": "Acme Corporation", "address": "456 Market St, San Francisco, CA 94105" },
+  "items": [
+    { "text": "Brand identity design", "qty": 1, "price": 1200 },
+    { "text": "Advisory workshop", "qty": 3.5, "unit": "h", "price": 95 }
+  ]
+}

@@ -16,7 +16,7 @@ use:
   date="13.12.2026"
   subject="1. Mahnung – Offene Rechnung RE-2026-0774"
   info={{"Rechnungsnummer": "RE-2026-0774", "Rechnungsdatum": "02.11.2026", "Fällig seit": "16.11.2026", "Kundennummer": "KD-3310"}}
-  greeting="Sehr geehrte Damen und Herren,"
+  salutation="Sehr geehrte Damen und Herren,"
 >
   bei der Prüfung unserer Buchhaltung mussten wir feststellen, dass unsere Rechnung **RE-2026-0774** bislang noch nicht beglichen wurde.
 

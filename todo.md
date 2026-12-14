@@ -90,3 +90,19 @@
 - [x] **(erledigt)** **VS-Code-Grammar auf Python-Expression-Syntax aktualisieren (`editors/vscode/syntaxes/papyros.tmLanguage.json:480-555`)**: `True`/`False`/`None`, `if`/`else`/`for`/`lambda`, `pi`, `slots`, `**`/`//`/`%` und `f"..."`-Interpolation ergänzen sowie veraltete/verbotene JS-Tokens (`===`, `&&`, `||`, `?`, `undefined`, `nil`) entfernen. *(Runde 2)*
 - [x] **(erledigt)** **Editor-Tooling (LSP & Formatter)**: Language Server für VS Code (Props-Autocomplete aus Frontmatter, `std/`-Komponenten, CSS-Klassen, Live-Diagnostics) und Code-Formatter ergänzen. *(Basis-Review)*
 - [x] **(erledigt)** **Sprachstrategie klären (Deutsch vs. Englisch)**: Bewusste Entscheidung/Konzept für konsistente Sprache bei CLI, Fehlermeldungen, Doku und `std/`-Komponenten-/Prop-Namen. *(Basis-Review)*
+
+## Review round 5 (Opus 5.5) – done
+
+- [x] E-invoicing: shared cent-based calculation, all VAT categories, business-rule checks, Factur-X XMP, `xrechnung.xml`, validated with Mustang.
+- [x] Sandbox: total iteration budget, `--timeout`, folder load limits.
+- [x] LSP debouncing and diagnostic columns; VS Code client based on `vscode-languageclient`.
+- [x] Codes: ITF-14, GS1-128, Aztec rune, add-ons, Code 39 Full ASCII, ECI, GS1 validation.
+- [x] CLI with one file per command, `static/skill/*` and `static/init/*`, `papyros init`, `papyros skill <topic>`, `NO_COLOR`.
+- [x] DIN 5008: `salutation` prop (previously `greeting` was misused as the salutation and rendered at the bottom).
+- [x] Release files: licenses, CI workflow, CHANGELOG, fuzz targets.
+
+## Deferred (details in `.todo/`)
+
+- [ ] QR Kanji mode → `.todo/qr-kanji-mode.md`
+- [ ] Hashed virtual code paths → `.todo/code-path-hash.md`
+- [ ] rustfmt/clippy in CI → `.todo/rustfmt-clippy-ci.md`

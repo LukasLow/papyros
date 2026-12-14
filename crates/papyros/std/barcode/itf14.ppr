@@ -1,0 +1,29 @@
+---
+# ITF-14 (GTIN-14 auf Versandkartons, GS1): 13 Ziffern mit automatischer oder 14 mit geprüfter
+# Prüfziffer, Mindest-Ruhezonen und Rahmenbalken (Bearer Bars).
+use: std/barcode/barcode
+props:
+  value: string
+  width: length = 70mm
+  height: length = 20mm
+  color: string = "#000000"
+  background: string = "#ffffff"
+  quiet_zone: number = 10
+  show_text: bool = true
+  text: string?
+  frame: string = "none"
+  label: string?
+---
+<barcode
+  value={value}
+  format="itf14"
+  width={width}
+  height={height}
+  color={color}
+  background={background}
+  quiet_zone={quiet_zone}
+  show_text={show_text}
+  text={text}
+  frame={frame}
+  label={label}
+/>

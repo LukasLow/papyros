@@ -193,11 +193,13 @@ impl<'a> Gen<'a> {
                     return;
                 }
                 match index {
-                    Some(i) => self.w(&format!("#for ({i}, {var}) in __pp_iter({l}).enumerate() [")),
-                    None => self.w(&format!("#for {var} in __pp_iter({l}) [")),
+                    // Lexikalisches Iterationsbudget: verschachtelte Schleifen teilen sich
+                    // `__pp_budget` (Produkt der Längen), siehe `SecurityPolicy::max_total_iterations`.
+                    Some(i) => self.w(&format!("#{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for ({i}, {var}) in __pp_s.enumerate() [")),
+                    None => self.w(&format!("#{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for {var} in __pp_s [")),
                 }
                 self.children(&ctx.conditional(), body, block);
-                self.w("];");
+                self.w("]};");
             }
         }
     }

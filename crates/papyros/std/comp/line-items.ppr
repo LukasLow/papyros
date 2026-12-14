@@ -1,12 +1,20 @@
 ---
-# Positionstabelle für Rechnungen & Angebote mit automatischer Netto-/MwSt-/Brutto-Berechnung.
-# items: [{ text|description|beschreibung|name|title, qty/menge, unit/einheit?, price/preis }]
-# Alle Beträge werden cent-genau kaufmännisch gerundet (§ 14 UStG): das Netto ist die Summe
-# der gerundeten Positionen, die MwSt wird auf das gerundete Netto berechnet.
+# Positionstabelle für Rechnungen & Angebote mit automatischer Netto-/USt-/Brutto-Berechnung.
+# items: [{ text|description|beschreibung|name|title, qty/menge, unit/einheit?, price/preis, vat?, tax_category? }]
+# Alle Beträge rechnet `invoice_totals()` in Rust cent-genau (kaufmännisch gerundet, § 14 UStG,
+# EN 16931): Netto = Summe der gerundeten Positionen, USt je Steuersatz auf die gerundete Basis.
+# Dieselbe Rechnung steckt in der ZUGFeRD-/XRechnung-XML, PDF und XML stimmen also immer überein.
+# Gemischte Steuersätze (vat je Position), Nachlässe/Zuschläge (allowances/charges: [{reason, amount, vat?}]),
+# Anzahlungen (prepaid) und Steuerkategorien (tax_category: S, Z, E, AE, K, G, O) werden unterstützt.
 props:
   items: list
   vat: number = 19
   small_business: bool = false
+  tax_category: string?
+  exemption_reason: string?
+  allowances: list?
+  charges: list?
+  prepaid: number?
   currency: string = "EUR"
   lang: string?
 ---
@@ -14,24 +22,21 @@ props:
 .items { table-columns: auto 1fr auto auto auto; column-align: right left right right right; padding: 6pt; border: none; }
 .items th { border-bottom: 0.8pt solid black; }
 .items td { border-bottom: 0.3pt solid #d7d7d7; }
-.summary { table-columns: auto 34mm; column-align: right right; column-gap: 8mm; row-gap: 2mm; padding: 0; border: none; margin: 3mm 0 0 auto; }
+.summary { table-columns: auto 34mm; column-align: right right; column-gap: 8mm; row-gap: 2mm; padding: 0; border: none; margin: 3mm 0 4mm auto; }
 .small-biz { margin: 3mm 0 0 0; font-size: 8.5pt; color: var(--muted); }
 </style>
 
 {@let eff_lang = lang if lang != None else doc_lang}
 {@let is_en = eff_lang.lower().startswith("en")}
-{@let round_half = lambda x: -floor(-x + 0.5) if x < 0 else floor(x + 0.5)}
-{@let cent = lambda x: round_half(float(x) * 100) / 100}
 {@let qty_of = lambda p: float(p.get("qty") if "qty" in p else (p.get("menge") if "menge" in p else 1))}
 {@let price_of = lambda p: float(p.get("price") if "price" in p else (p.get("preis") if "preis" in p else 0))}
 {@let unit_of = lambda p: p.get("unit") or p.get("einheit") or ""}
 {@let desc_of = lambda p: p.get("text") or p.get("description") or p.get("beschreibung") or p.get("name") or p.get("title") or ""}
-{@let totals = [cent(qty_of(p) * price_of(p)) for p in items]}
-{@let net = cent(sum(totals))}
-{@let tax = 0.0 if small_business else cent(net * vat / 100.0)}
-{@let gross = net + tax}
-{@let vat_digits = 0 if abs(float(vat) - round(float(vat))) < 0.0001 else (1 if abs(float(vat) * 10 - round(float(vat) * 10)) < 0.0001 else 2)}
-{@let vat_txt = vat | num(vat_digits, lang=eff_lang)}
+{@let calc_items = [{"qty": qty_of(p), "price": price_of(p), "vat": p.get("vat"), "tax_category": p.get("tax_category")} for p in items]}
+{@let t = invoice_totals({"items": calc_items, "vat": vat, "small_business": small_business, "tax_category": tax_category, "exemption_reason": exemption_reason, "allowances": allowances, "charges": charges, "prepaid": prepaid, "currency": currency, "lang": eff_lang})}
+{@let rate_txt = lambda r: r | num(0 if abs(float(r) - round(float(r))) < 0.0001 else (1 if abs(float(r) * 10 - round(float(r) * 10)) < 0.0001 else 2), lang=eff_lang)}
+{@let taxed = [g for g in t.groups if g.category in ["S", "L", "M"]]}
+{@let notes = [g.reason for g in t.groups if g.reason != None]}
 
 <table class="items">
   <thead>
@@ -48,12 +53,13 @@ props:
     {@let q = qty_of(p)}
     {@let u = unit_of(p)}
     {@let q_txt = q | num(lang=eff_lang)}
+    {@let line = t.lines[i]}
     <tr>
       <td>{i + 1}</td>
-      <td>{desc_of(p)}</td>
-      <td>{f"{q_txt} {u}" if u != "" else q_txt}</td>
+      <td>{f"{desc_of(p)} ({rate_txt(line.rate)} %)" if t.mixed_rates and line.category in ["S", "L", "M"] else desc_of(p)}</td>
+      <td>{f"{q_txt} {u}" if u != "" else q_txt}</td>
       <td>{price_of(p) | currency(currency, lang=eff_lang)}</td>
-      <td>{totals[i] | currency(currency, lang=eff_lang)}</td>
+      <td>{line.total | currency(currency, lang=eff_lang)}</td>
     </tr>
     {/each}
   </tbody>
@@ -63,21 +69,47 @@ props:
   <tbody>
     <tr>
       <td>{"Subtotal" if is_en else "Zwischensumme (netto)"}</td>
-      <td>{net | currency(currency, lang=eff_lang)}</td>
+      <td>{t.net | currency(currency, lang=eff_lang)}</td>
     </tr>
-    {#if not small_business}
+    {#each t.allowances as a}
     <tr>
-      <td>{f"VAT {vat_txt} %" if is_en else f"zzgl. {vat_txt} % MwSt."}</td>
-      <td>{tax | currency(currency, lang=eff_lang)}</td>
+      <td>{(f"plus {a.reason}" if is_en else f"zzgl. {a.reason}") if a.charge else (f"less {a.reason}" if is_en else f"abzgl. {a.reason}")}</td>
+      <td>{(a.amount if a.charge else -a.amount) | currency(currency, lang=eff_lang)}</td>
+    </tr>
+    {/each}
+    {#if len(t.allowances) > 0}
+    <tr>
+      <td>{"Net amount" if is_en else "Nettobetrag"}</td>
+      <td>{t.tax_basis | currency(currency, lang=eff_lang)}</td>
     </tr>
     {/if}
+    {#each taxed as g}
+    <tr>
+      <td>{f"VAT {rate_txt(g.rate)} %" if is_en else f"zzgl. {rate_txt(g.rate)} % MwSt."}</td>
+      <td>{g.tax | currency(currency, lang=eff_lang)}</td>
+    </tr>
+    {/each}
     <tr>
       <td>**{"Total" if is_en else "Gesamtbetrag"}**</td>
-      <td>**{gross | currency(currency, lang=eff_lang)}**</td>
+      <td>**{t.gross | currency(currency, lang=eff_lang)}**</td>
     </tr>
+    {#if t.prepaid != 0}
+    <tr>
+      <td>{"Less prepayment" if is_en else "abzgl. Anzahlung"}</td>
+      <td>{-t.prepaid | currency(currency, lang=eff_lang)}</td>
+    </tr>
+    <tr>
+      <td>**{"Amount due" if is_en else "Zahlbetrag"}**</td>
+      <td>**{t.due | currency(currency, lang=eff_lang)}**</td>
+    </tr>
+    {/if}
   </tbody>
 </table>
 
 {#if small_business}
 <comp class="small-biz">{"In accordance with § 19 UStG (German small business regulation) no VAT is charged." if is_en else "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."}</comp>
+{:else}
+{#each notes as n}
+<comp class="small-biz">{n}</comp>
+{/each}
 {/if}

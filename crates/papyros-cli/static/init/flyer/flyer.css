@@ -1,0 +1,7 @@
+body { font-size: 10pt; }
+.page { height: 210mm; background: #fdf6e3; }
+.hero { background: #264653; color: white; padding: 14mm 8mm; }
+.hero h1 { font-size: 22pt; }
+.grid { display: flex; flex-direction: column; gap: 4mm; padding: 8mm; }
+.tile { background: white; padding: 4mm; border-radius: 3mm; text-align: center; }
+.badge { position: absolute; top: 10mm; right: 6mm; background: #e76f51; color: white; padding: 3mm 5mm; border-radius: 30mm; transform: rotate(-10deg); font-weight: bold; font-size: 9pt; }

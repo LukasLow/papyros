@@ -1,0 +1,27 @@
+---
+title: Test credit
+lang: de
+use: std/norm/din5008-invoice
+data: data.json
+props:
+  number: any
+  date: any
+  sender: any
+  customer: any
+  zugferd: any
+  type_code: any
+  preceding_invoice: any
+  preceding_invoice_date: any
+  items: any
+---
+<din5008-invoice
+  number={number}
+  date={date}
+  sender={sender}
+  customer={customer}
+  zugferd={zugferd}
+  type_code={type_code}
+  preceding_invoice={preceding_invoice}
+  preceding_invoice_date={preceding_invoice_date}
+  items={items}
+/>

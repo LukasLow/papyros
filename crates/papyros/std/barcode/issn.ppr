@@ -11,6 +11,7 @@ props:
   show_text: bool = true
   text: string?
   check_digit: bool = false
+  addon: string?
   frame: string = "none"
   label: string?
 ---
@@ -25,6 +26,7 @@ props:
   show_text={show_text}
   text={text}
   check_digit={check_digit}
+  addon={addon}
   frame={frame}
   label={label}
 />

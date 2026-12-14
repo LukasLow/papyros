@@ -1,5 +1,6 @@
 ---
-# EAN-13-Barcode (ISO/IEC 15420; 12 Ziffern mit automatischer Prüfziffer oder 13 validierte Ziffern).
+# EAN-13-Barcode (ISO/IEC 15420; 12 Ziffern mit automatischer Prüfziffer oder 13 validierte Ziffern;
+# optionales EAN-2/EAN-5-Add-on per `addon` oder `value="4006381333931 12"`).
 use: std/barcode/barcode
 props:
   value: string
@@ -11,6 +12,7 @@ props:
   show_text: bool = true
   text: string?
   check_digit: bool = false
+  addon: string?
   frame: string = "none"
   label: string?
 ---
@@ -25,6 +27,7 @@ props:
   show_text={show_text}
   text={text}
   check_digit={check_digit}
+  addon={addon}
   frame={frame}
   label={label}
 />

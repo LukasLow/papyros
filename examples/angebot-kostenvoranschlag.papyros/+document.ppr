@@ -13,7 +13,8 @@ use:
   date="13.12.2026"
   subject="Angebot Nr. AN-2026-304 – Terrassenüberdachung Lärche"
   info={{"Angebotsnummer": "AN-2026-304", "Gültig bis": "15.01.2027", "Ansprechpartner": "Markus Huber"}}
-  greeting="Sehr geehrte Familie Lindner,"
+  salutation="Sehr geehrte Familie Lindner,"
+  greeting=""
 >
   vielen Dank für das freundliche Gespräch vor Ort. Gerne unterbreiten wir Ihnen folgendes Angebot:
 

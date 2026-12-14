@@ -1,0 +1,19 @@
+---
+title: Business Letter
+use: std/norm/us-letter
+---
+<us-letter
+  sender="Alex Morgan · 123 Main St · New York, NY 10001"
+  recipient="Acme Corporation\n456 Market St\nSan Francisco, CA 94105"
+  date="December 6, 2026"
+  subject="Project Proposal Follow-Up"
+  name="Alex Morgan"
+  role="Principal Consultant"
+>
+  Dear Ms. Rivera,
+
+  Thank you for taking the time to discuss the upcoming platform redesign.
+  Please find the revised scope and schedule attached for your review.
+
+  We look forward to working with your team.
+</us-letter>

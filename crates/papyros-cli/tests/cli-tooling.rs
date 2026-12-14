@@ -122,21 +122,26 @@ fn cli_max_pages_enforces_limit() {
 }
 
 #[test]
-fn skill_subcommand_prints_and_installs_skill_md() {
-    let out = Command::new(BIN).args(["skill"]).output().unwrap();
+fn skill_subcommand_prints_topics_and_installs_skill_md() {
+    let run = |args: &[&str]| Command::new(BIN).args(args).output().unwrap();
+    let out = run(&["skill"]);
     assert!(out.status.success(), "papyros skill failed: {}", String::from_utf8_lossy(&out.stderr));
     let txt = String::from_utf8_lossy(&out.stdout);
-    assert!(txt.contains("name: papyros"), "{txt}");
-    assert!(txt.contains("std/qr/") && txt.contains("girocode"), "{txt}");
-    assert!(txt.contains("zugferd"), "{txt}");
+    assert!(txt.contains("name: papyros") && txt.contains("papyros skill <topic>"), "{txt}");
+
+    let codes = run(&["skill", "codes"]);
+    assert!(codes.status.success() && String::from_utf8_lossy(&codes.stdout).contains("girocode"));
+    let einvoice = run(&["skill", "einvoice"]);
+    assert!(String::from_utf8_lossy(&einvoice.stdout).contains("xrechnung.xml"));
+    let unknown = run(&["skill", "quatsch"]);
+    assert!(!unknown.status.success() && String::from_utf8_lossy(&unknown.stderr).contains("available topics"));
 
     let dir = std::env::temp_dir().join(format!("papyros-skill-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let out2 = Command::new(BIN).args(["skill", "--install", dir.to_str().unwrap()]).output().unwrap();
+    let out2 = run(&["skill", "--install", dir.to_str().unwrap()]);
     assert!(out2.status.success(), "papyros skill --install failed: {}", String::from_utf8_lossy(&out2.stderr));
     let installed = dir.join("papyros").join("SKILL.md");
-    assert!(installed.is_file(), "SKILL.md should be installed at {}", installed.display());
-    let content = std::fs::read_to_string(&installed).unwrap();
-    assert!(content.contains("name: papyros"));
+    assert!(std::fs::read_to_string(&installed).unwrap().contains("name: papyros"));
+    assert!(dir.join("papyros").join("einvoice.md").is_file(), "Themen liegen neben SKILL.md");
     let _ = std::fs::remove_dir_all(&dir);
 }

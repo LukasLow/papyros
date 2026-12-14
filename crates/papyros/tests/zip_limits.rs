@@ -193,3 +193,22 @@ fn einzeldatei_liest_nur_bis_zur_tiefe_drei() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn einzeldatei_in_grossem_ordner_laedt_nachbarn_bis_zur_grenze_und_warnt() {
+    let root = temp_ordner("gross");
+    schreibe(&root, "brief.ppr", "---\nuse: comp/karte\n---\n<karte/>\n");
+    schreibe(&root, "comp/karte.ppr", "<comp>Karte</comp>\n");
+    // 600 Dateien: früher wurde dann *gar nichts* geladen und `comp/karte` fehlte still.
+    for i in 0..600 {
+        schreibe(&root, &format!("zz-daten/datei-{i:03}.txt"), "x");
+    }
+    let projekt = Project::open(&root.join("brief.ppr")).expect("Einzeldatei öffnen");
+    assert!(projekt.files().contains_key("comp/karte.ppr"), "Komponente muss trotz großem Ordner geladen sein");
+    let warnungen = projekt.check(&papyros::Options::default()).expect("muss kompilieren");
+    assert!(
+        warnungen.iter().any(|w| w.to_string().contains("neighbouring files were not loaded")),
+        "Warnung zum Limit erwartet: {warnungen:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

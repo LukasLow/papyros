@@ -40,7 +40,7 @@ props:
 #let items = (("name": "A", "price": 10), ("name": "B", "price": 25.5))
 #let data = ("items": (("name": "A", "price": 10), ("name": "B", "price": 25.5)))
 #set std.text(lang: "en")
-#let total = (__pp_sum(__pp_iter(items).filter(x => __pp_truthy((x.price > 0))).map(x => x.price)));
+#let total = (__pp_sum({ let __pp_s = __pp_iter(items, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); __pp_s.filter(x => __pp_truthy((x.price > 0))).map(x => x.price) }));
 
 #{
 let c = [#(__pp_concat("Total: ", __pp_f_currency(total, "USD")));]

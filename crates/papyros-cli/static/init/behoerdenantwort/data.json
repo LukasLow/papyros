@@ -1,0 +1,9 @@
+{
+  "absender": { "name": "Erika Mustermann", "strasse": "Heidestraße 17", "plz": "51147", "ort": "Köln" },
+  "behoerde": { "name": "Stadt Köln", "abteilung": "Amt für Bürgerdienste", "strasse": "Willy-Brandt-Platz 2", "ort": "50679 Köln" },
+  "aktenzeichen": "32-41/2026-0815",
+  "schreiben_vom": "2026-12-01",
+  "datum": "2026-12-14",
+  "betreff": "Stellungnahme und Nachreichung von Unterlagen",
+  "anlagen": ["Kopie Personalausweis", "Meldebescheinigung"]
+}

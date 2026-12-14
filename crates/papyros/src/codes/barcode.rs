@@ -1,23 +1,29 @@
 //! Pure-Rust 1D barcode encoder & vector SVG renderer (0 external dependencies).
 //!
 //! Supported symbologies:
-//! - EAN-13 (ISO/IEC 15420) — 12 digits (auto check digit) or 13 digits (validated)
+//! - EAN-13 (ISO/IEC 15420) — 12 digits (auto check digit) or 13 digits (validated), optional EAN-2/EAN-5 add-on
 //! - EAN-8  (ISO/IEC 15420) — 7 digits (auto check digit) or 8 digits (validated)
-//! - ISBN   (ISBN-10 / ISBN-13 -> EAN-13 with formatted HRI)
-//! - ISSN   (ISO 3297 -> 977 EAN-13 with formatted HRI)
-//! - Code 128 (ISO/IEC 15417 — full ASCII 0..127 with optimal Code A/B/C switching)
-//! - Code 39  (ISO/IEC 16388 — optional Mod-43 check digit)
+//! - ISBN   (ISBN-10 / ISBN-13 -> EAN-13 with formatted HRI, optional EAN-5 price add-on)
+//! - ISSN   (ISO 3297 -> 977 EAN-13 with formatted HRI, optional EAN-2 issue add-on)
+//! - Code 128 (ISO/IEC 15417 — full ASCII 0..127 with Code A/B/C switching)
+//! - GS1-128 (Code 128 with FNC1, validated GS1 Application Identifiers)
+//! - Code 39  (ISO/IEC 16388 — optional Mod-43 check digit, optional Full ASCII)
 //! - ITF / Interleaved 2 of 5 (ISO/IEC 16390 — optional Mod-10 check digit)
+//! - ITF-14 (GS1 shipping container code with bearer bars)
 
 use std::fmt::Write;
+
+use super::gs1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarcodeFormat {
     Code128,
+    Gs1_128,
     Ean13,
     Ean8,
     Code39,
     Itf,
+    Itf14,
     Isbn,
     Issn,
 }
@@ -26,14 +32,16 @@ impl BarcodeFormat {
     pub fn parse(s: &str) -> Result<Self, String> {
         match s.trim().to_ascii_lowercase().replace(['-', '_', ' '], "").as_str() {
             "code128" | "c128" | "128" => Ok(Self::Code128),
+            "gs1128" | "ean128" | "ucc128" | "sscc" => Ok(Self::Gs1_128),
             "ean13" | "gtin13" => Ok(Self::Ean13),
             "ean8" | "gtin8" => Ok(Self::Ean8),
             "code39" | "c39" | "39" => Ok(Self::Code39),
-            "itf" | "itf14" | "i2of5" | "interleaved2of5" => Ok(Self::Itf),
+            "itf" | "i2of5" | "interleaved2of5" => Ok(Self::Itf),
+            "itf14" | "gtin14" => Ok(Self::Itf14),
             "isbn" | "isbn13" | "isbn10" => Ok(Self::Isbn),
             "issn" => Ok(Self::Issn),
             other => Err(format!(
-                "unsupported barcode format `{other}` (expected code128, ean13, ean8, code39, itf, isbn, issn)"
+                "unsupported barcode format `{other}` (expected code128, gs1-128, ean13, ean8, code39, itf, itf14, isbn, issn)"
             )),
         }
     }
@@ -48,6 +56,10 @@ pub struct BarcodeOptions {
     pub bar_height: f64,
     pub check_digit: bool,
     pub guard_drop: bool,
+    /// Code 39 Full ASCII (lower case & punctuation via `$`, `%`, `/`, `+` pairs).
+    pub full_ascii: bool,
+    /// EAN-2 / EAN-5 add-on digits for EAN-13, ISBN and ISSN.
+    pub addon: Option<String>,
 }
 
 impl Default for BarcodeOptions {
@@ -60,6 +72,8 @@ impl Default for BarcodeOptions {
             bar_height: 40.0,
             check_digit: false,
             guard_drop: true,
+            full_ascii: false,
+            addon: None,
         }
     }
 }
@@ -72,29 +86,83 @@ pub struct EncodedBarcode {
     pub guard_mask: Vec<bool>,
     /// Canonical human-readable interpretation (HRI) text including computed check digit.
     pub hri: String,
+    /// Minimum quiet zone (left, right) in modules required by the symbology specification.
+    pub min_quiet: (usize, usize),
+    /// First module of an EAN-2/EAN-5 add-on (drawn shorter, below the add-on HRI area).
+    pub addon_start: Option<usize>,
+    /// Draw ITF-14 bearer bars (frame) around the symbol.
+    pub bearer: bool,
 }
 
-pub fn encode(value: &str, format: BarcodeFormat, check_digit: bool) -> Result<EncodedBarcode, String> {
-    match format {
-        BarcodeFormat::Ean13 => encode_ean13(value),
-        BarcodeFormat::Ean8 => encode_ean8(value),
-        BarcodeFormat::Isbn => encode_isbn(value),
-        BarcodeFormat::Issn => encode_issn(value),
-        BarcodeFormat::Code128 => encode_code128(value),
-        BarcodeFormat::Code39 => encode_code39(value, check_digit),
-        BarcodeFormat::Itf => encode_itf(value, check_digit),
+impl EncodedBarcode {
+    fn plain(modules: Vec<bool>, hri: String, min_quiet: usize) -> Self {
+        let guard_mask = vec![false; modules.len()];
+        Self { modules, guard_mask, hri, min_quiet: (min_quiet, min_quiet), addon_start: None, bearer: false }
     }
+}
+
+pub fn encode(value: &str, opts: &BarcodeOptions) -> Result<EncodedBarcode, String> {
+    let ean_like = matches!(opts.format, BarcodeFormat::Ean13 | BarcodeFormat::Isbn | BarcodeFormat::Issn);
+    let (main, addon) = match (&opts.addon, ean_like) {
+        (Some(a), true) if !a.trim().is_empty() => (value.to_string(), Some(a.trim().to_string())),
+        (_, true) => split_addon(value, opts.format),
+        _ => (value.to_string(), None),
+    };
+    let mut enc = match opts.format {
+        BarcodeFormat::Ean13 => encode_ean13(&main)?,
+        BarcodeFormat::Ean8 => encode_ean8(&main)?,
+        BarcodeFormat::Isbn => encode_isbn(&main)?,
+        BarcodeFormat::Issn => encode_issn(&main)?,
+        BarcodeFormat::Code128 => encode_code128_symbols(&ascii_symbols(value, "Code 128")?, value.to_string())?,
+        BarcodeFormat::Gs1_128 => {
+            let elems = gs1::parse(value)?;
+            encode_code128_symbols(&gs1::to_symbols(&elems), gs1::hri(&elems))?
+        }
+        BarcodeFormat::Code39 => encode_code39(value, opts.check_digit, opts.full_ascii)?,
+        BarcodeFormat::Itf => encode_itf(value, opts.check_digit)?,
+        BarcodeFormat::Itf14 => encode_itf14(value)?,
+    };
+    if let Some(a) = addon {
+        append_addon(&mut enc, &a)?;
+    }
+    Ok(enc)
+}
+
+/// Split a trailing EAN-2/EAN-5 add-on (`… 12`, `…+51999`) off the value when the main part
+/// alone is a complete EAN-13 / ISBN / ISSN.
+fn split_addon(value: &str, format: BarcodeFormat) -> (String, Option<String>) {
+    let digits = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric()).count();
+    let valid_main = |n: usize| match format {
+        BarcodeFormat::Ean13 => n == 12 || n == 13,
+        BarcodeFormat::Isbn => n == 10 || n == 12 || n == 13,
+        _ => n == 8 || n == 12 || n == 13,
+    };
+    let t = value.trim();
+    if valid_main(digits(t)) {
+        return (t.to_string(), None);
+    }
+    if let Some(i) = t.rfind(['+', ' ']) {
+        let (main, add) = (t[..i].trim(), t[i + 1..].trim());
+        if matches!(add.len(), 2 | 5) && add.bytes().all(|b| b.is_ascii_digit()) && valid_main(digits(main)) {
+            return (main.to_string(), Some(add.to_string()));
+        }
+    }
+    (t.to_string(), None)
 }
 
 /// Render a 1D barcode as a crisp vector SVG `<path>`.
 pub fn render_svg(value: &str, opts: &BarcodeOptions) -> Result<String, String> {
-    let enc = encode(value, opts.format, opts.check_digit)?;
+    let enc = encode(value, opts)?;
     let qz = opts.quiet_zone.clamp(0, 40);
-    let total_w = enc.modules.len() + 2 * qz;
+    let (ql, qr) = (qz.max(enc.min_quiet.0), qz.max(enc.min_quiet.1));
+    let bearer = if enc.bearer { 4usize } else { 0 };
+    let total_w = enc.modules.len() + ql + qr + 2 * bearer;
     let bar_h = opts.bar_height.clamp(8.0, 200.0);
     let has_guards = opts.guard_drop && enc.guard_mask.iter().any(|&g| g);
-    let guard_extra = if has_guards { (bar_h * 0.12).clamp(2.0, 8.0) } else { 0.0 };
-    let total_h = bar_h + guard_extra;
+    let guard_extra = if has_guards || enc.addon_start.is_some() { (bar_h * 0.12).clamp(2.0, 8.0) } else { 0.0 };
+    let total_h = bar_h + guard_extra + 2.0 * bearer as f64;
+    let top = bearer as f64;
+    let addon_top = top + bar_h * 0.18;
 
     let mut svg = String::with_capacity(enc.modules.len() * 8 + 256);
     let _ = write!(
@@ -111,17 +179,37 @@ pub fn render_svg(value: &str, opts: &BarcodeOptions) -> Result<String, String> 
     }
 
     let mut path = String::with_capacity(enc.modules.len() * 6);
+    if bearer > 0 {
+        // ITF-14 bearer bars: a closed frame (GS1 General Specifications §5.3.2.3)
+        let b = bearer;
+        let _ = write!(path, "M0,0h{total_w}v{b}h-{total_w}z");
+        let _ = write!(path, "M0,{:.2}h{total_w}v{b}h-{total_w}z", total_h - b as f64);
+        let _ = write!(path, "M0,0h{b}v{total_h:.2}h-{b}z");
+        let _ = write!(path, "M{},0h{b}v{total_h:.2}h-{b}z", total_w - b);
+    }
+    let x0 = ql + bearer;
     let mut i = 0;
     while i < enc.modules.len() {
         if enc.modules[i] {
             let start = i;
             let is_guard = has_guards && enc.guard_mask[i];
-            while i < enc.modules.len() && enc.modules[i] && (!has_guards || enc.guard_mask[i] == is_guard) {
+            let is_addon = enc.addon_start.is_some_and(|a| i >= a);
+            while i < enc.modules.len()
+                && enc.modules[i]
+                && (!has_guards || enc.guard_mask[i] == is_guard)
+                && enc.addon_start.is_some_and(|a| i >= a) == is_addon
+            {
                 i += 1;
             }
             let w = i - start;
-            let h = if is_guard { total_h } else { bar_h };
-            let _ = write!(path, "M{},0h{}v{h:.2}h-{}z", start + qz, w, w);
+            let (y, h) = if is_addon {
+                (addon_top, top + bar_h + guard_extra - addon_top)
+            } else if is_guard {
+                (top, bar_h + guard_extra)
+            } else {
+                (top, bar_h)
+            };
+            let _ = write!(path, "M{},{y:.2}h{}v{h:.2}h-{}z", start + x0, w, w);
         } else {
             i += 1;
         }
@@ -235,7 +323,8 @@ fn encode_ean13(value: &str) -> Result<EncodedBarcode, String> {
 
     let s: String = digits.iter().map(|d| (b'0' + d) as char).collect();
     let hri = format!("{} {} {}", &s[0..1], &s[1..7], &s[7..13]);
-    Ok(EncodedBarcode { modules, guard_mask: guard, hri })
+    // ISO/IEC 15420: 11 modules light margin left, 7 right
+    Ok(EncodedBarcode { modules, guard_mask: guard, hri, min_quiet: (11, 7), addon_start: None, bearer: false })
 }
 
 fn encode_ean8(value: &str) -> Result<EncodedBarcode, String> {
@@ -271,7 +360,47 @@ fn encode_ean8(value: &str) -> Result<EncodedBarcode, String> {
 
     let s: String = digits.iter().map(|d| (b'0' + d) as char).collect();
     let hri = format!("{} {}", &s[0..4], &s[4..8]);
-    Ok(EncodedBarcode { modules, guard_mask: guard, hri })
+    Ok(EncodedBarcode { modules, guard_mask: guard, hri, min_quiet: (7, 7), addon_start: None, bearer: false })
+}
+
+// EAN-2 / EAN-5 add-on symbols (ISO/IEC 15420 Annex, GS1 GenSpecs §5.2.3.4)
+const EAN5_PARITY: [u8; 10] = [
+    0b11000, 0b10100, 0b10010, 0b10001, 0b01100, 0b00110, 0b00011, 0b01010, 0b01001, 0b00101,
+];
+
+fn append_addon(enc: &mut EncodedBarcode, addon: &str) -> Result<(), String> {
+    let digits = clean_digits(addon, "EAN add-on")?;
+    let parity: Vec<bool> = match digits.len() {
+        2 => {
+            let v = (digits[0] * 10 + digits[1]) % 4;
+            vec![v & 2 != 0, v & 1 != 0]
+        }
+        5 => {
+            let sum = 3 * (digits[0] as u32 + digits[2] as u32 + digits[4] as u32) + 9 * (digits[1] as u32 + digits[3] as u32);
+            let p = EAN5_PARITY[(sum % 10) as usize];
+            (0..5).map(|i| (p >> (4 - i)) & 1 != 0).collect()
+        }
+        n => return Err(format!("EAN add-on must have 2 or 5 digits, got {n} (`{addon}`)")),
+    };
+    // 7–12 modules gap between main symbol and add-on; we use 9
+    for _ in 0..9 {
+        enc.modules.push(false);
+        enc.guard_mask.push(false);
+    }
+    let start = enc.modules.len();
+    push_bits(&mut enc.modules, &mut enc.guard_mask, 0b1011, 4, false);
+    for (i, &d) in digits.iter().enumerate() {
+        if i > 0 {
+            push_bits(&mut enc.modules, &mut enc.guard_mask, 0b01, 2, false);
+        }
+        let pat = if parity[i] { EAN_G[d as usize] } else { EAN_L[d as usize] };
+        push_bits(&mut enc.modules, &mut enc.guard_mask, pat, 7, false);
+    }
+    enc.addon_start = Some(start);
+    enc.min_quiet.1 = 5;
+    let add: String = digits.iter().map(|d| (b'0' + d) as char).collect();
+    enc.hri = format!("{}  {add}", enc.hri);
+    Ok(())
 }
 
 fn encode_isbn(value: &str) -> Result<EncodedBarcode, String> {
@@ -401,6 +530,7 @@ const CODE128_STOP: [u8; 7] = [2, 3, 3, 1, 1, 1, 2];
 const C128_CODE_C: u8 = 99;
 const C128_CODE_B: u8 = 100;
 const C128_CODE_A: u8 = 101;
+const C128_FNC1: u8 = 102;
 const C128_START_A: u8 = 103;
 const C128_START_B: u8 = 104;
 const C128_START_C: u8 = 105;
@@ -412,30 +542,35 @@ enum C128Set {
     C,
 }
 
-fn count_digits(bytes: &[u8], pos: usize) -> usize {
-    bytes[pos..].iter().take_while(|b| b.is_ascii_digit()).count()
+fn ascii_symbols(value: &str, label: &str) -> Result<Vec<Option<u8>>, String> {
+    if value.is_empty() {
+        return Err(format!("{label} requires non-empty value"));
+    }
+    if !value.is_ascii() {
+        return Err(format!("{label} supports ASCII 0..127 only (found non-ASCII in `{value}`)"));
+    }
+    Ok(value.bytes().map(Some).collect())
 }
 
-fn encode_code128(value: &str) -> Result<EncodedBarcode, String> {
-    if value.is_empty() {
+/// Number of consecutive digits at `pos` and whether the run ends at the end of data or at FNC1
+/// (both of which Code Set C can continue through).
+fn digit_run(syms: &[Option<u8>], pos: usize) -> (usize, bool) {
+    let d = syms[pos..].iter().take_while(|s| matches!(s, Some(b) if b.is_ascii_digit())).count();
+    (d, pos + d == syms.len() || syms[pos + d].is_none())
+}
+
+/// Code 128 encoder over data symbols (`None` = FNC1).
+fn encode_code128_symbols(syms: &[Option<u8>], hri: String) -> Result<EncodedBarcode, String> {
+    if syms.iter().all(|s| s.is_none()) {
         return Err("Code 128 requires non-empty value".into());
     }
-    let bytes = value.as_bytes();
-    for &b in bytes {
-        if b > 127 {
-            return Err(format!("Code 128 supports ASCII 0..127 only (found non-ASCII in `{value}`)"));
-        }
-    }
-
-    let mut codes: Vec<u8> = Vec::with_capacity(bytes.len() + 4);
-    let mut i = 0;
-
-    // Pick optimal start code set
-    let lead_digits = count_digits(bytes, 0);
-    let mut set = if lead_digits >= 4 || (lead_digits == bytes.len() && lead_digits >= 2 && lead_digits % 2 == 0) {
+    let mut codes: Vec<u8> = Vec::with_capacity(syms.len() + 4);
+    let first = syms.iter().position(|s| s.is_some()).unwrap_or(0);
+    let (lead, lead_end) = digit_run(syms, first);
+    let mut set = if lead >= 4 || (lead_end && lead >= 2 && lead % 2 == 0) {
         codes.push(C128_START_C);
         C128Set::C
-    } else if bytes[0] < 32 {
+    } else if matches!(syms[first], Some(b) if b < 32) {
         codes.push(C128_START_A);
         C128Set::A
     } else {
@@ -443,15 +578,20 @@ fn encode_code128(value: &str) -> Result<EncodedBarcode, String> {
         C128Set::B
     };
 
-    while i < bytes.len() {
+    let mut i = 0;
+    while i < syms.len() {
+        let Some(b) = syms[i] else {
+            codes.push(C128_FNC1);
+            i += 1;
+            continue;
+        };
+        let (d, run_end) = digit_run(syms, i);
         match set {
             C128Set::C => {
-                let d = count_digits(bytes, i);
                 if d >= 2 {
-                    let pair = (bytes[i] - b'0') * 10 + (bytes[i + 1] - b'0');
-                    codes.push(pair);
+                    codes.push((b - b'0') * 10 + (syms[i + 1].unwrap_or(b'0') - b'0'));
                     i += 2;
-                } else if bytes[i] < 32 {
+                } else if b < 32 {
                     codes.push(C128_CODE_A);
                     set = C128Set::A;
                 } else {
@@ -459,41 +599,25 @@ fn encode_code128(value: &str) -> Result<EncodedBarcode, String> {
                     set = C128Set::B;
                 }
             }
-            C128Set::B => {
-                let d = count_digits(bytes, i);
-                if d >= 6 || (d >= 4 && i + d == bytes.len()) {
+            C128Set::A | C128Set::B => {
+                if d >= 6 || (d >= 4 && run_end) {
                     if d % 2 == 1 {
-                        // Emit one digit in B so remaining is even for C
-                        codes.push(bytes[i] - 32);
+                        codes.push(b - 32);
                         i += 1;
                     }
                     codes.push(C128_CODE_C);
                     set = C128Set::C;
-                } else if bytes[i] < 32 {
+                } else if set == C128Set::B && b < 32 {
                     codes.push(C128_CODE_A);
                     set = C128Set::A;
-                } else {
-                    codes.push(bytes[i] - 32);
-                    i += 1;
-                }
-            }
-            C128Set::A => {
-                let d = count_digits(bytes, i);
-                if d >= 6 || (d >= 4 && i + d == bytes.len()) {
-                    if d % 2 == 1 {
-                        codes.push(bytes[i] - 32);
-                        i += 1;
-                    }
-                    codes.push(C128_CODE_C);
-                    set = C128Set::C;
-                } else if bytes[i] >= 96 {
+                } else if set == C128Set::A && b >= 96 {
                     codes.push(C128_CODE_B);
                     set = C128Set::B;
-                } else if bytes[i] < 32 {
-                    codes.push(bytes[i] + 64);
+                } else if b < 32 {
+                    codes.push(b + 64);
                     i += 1;
                 } else {
-                    codes.push(bytes[i] - 32);
+                    codes.push(b - 32);
                     i += 1;
                 }
             }
@@ -525,13 +649,7 @@ fn encode_code128(value: &str) -> Result<EncodedBarcode, String> {
         }
         dark = !dark;
     }
-
-    let guard_mask = vec![false; modules.len()];
-    Ok(EncodedBarcode {
-        modules,
-        guard_mask,
-        hri: value.to_string(),
-    })
+    Ok(EncodedBarcode::plain(modules, hri, 10))
 }
 
 // ── Code 39 (ISO/IEC 16388) ──────────────────────────────────────
@@ -553,19 +671,49 @@ const CODE39_TABLE: &[(char, u16)] = &[
 ];
 const CODE39_STAR: u16 = 0b010010100;
 
-fn encode_code39(value: &str, check_digit: bool) -> Result<EncodedBarcode, String> {
+/// Code 39 Full ASCII mapping (ISO/IEC 16388 Annex F): every ASCII byte as one or two characters.
+fn code39_full_ascii(b: u8) -> Option<String> {
+    let s = match b {
+        0 => "%U".to_string(),
+        1..=26 => format!("${}", (b'A' + b - 1) as char),
+        27..=31 => format!("%{}", (b'A' + b - 27) as char),
+        b' ' | b'-' | b'.' | b'0'..=b'9' | b'A'..=b'Z' => (b as char).to_string(),
+        b'!'..=b',' | b'/' => format!("/{}", (b'A' + b - b'!') as char),
+        b':' => "/Z".into(),
+        b';'..=b'?' => format!("%{}", (b'F' + b - b';') as char),
+        b'@' => "%V".into(),
+        b'['..=b'_' => format!("%{}", (b'K' + b - b'[') as char),
+        b'`' => "%W".into(),
+        b'a'..=b'z' => format!("+{}", (b - 32) as char),
+        b'{'..=127 => format!("%{}", (b'P' + b - b'{') as char),
+        _ => return None,
+    };
+    Some(s)
+}
+
+fn encode_code39(value: &str, check_digit: bool, full_ascii: bool) -> Result<EncodedBarcode, String> {
     if value.is_empty() {
         return Err("Code 39 requires non-empty value".into());
     }
-    let upper = value.to_ascii_uppercase();
-    let mut indices = Vec::with_capacity(upper.len() + 1);
-    for ch in upper.chars() {
+    let symbols = if full_ascii {
+        let mut s = String::with_capacity(value.len() * 2);
+        for b in value.bytes() {
+            s.push_str(&code39_full_ascii(b).ok_or_else(|| format!("Code 39 Full ASCII: unsupported character in `{value}`"))?);
+        }
+        s
+    } else {
+        value.to_ascii_uppercase()
+    };
+    let mut indices = Vec::with_capacity(symbols.len() + 1);
+    for ch in symbols.chars() {
         let Some(idx) = CODE39_TABLE.iter().position(|&(c, _)| c == ch) else {
-            return Err(format!("Code 39: unsupported character `{ch}` in `{value}`"));
+            return Err(format!(
+                "Code 39: unsupported character `{ch}` in `{value}` (use `full_ascii` for lower case and punctuation)"
+            ));
         };
         indices.push(idx);
     }
-    let mut hri = upper;
+    let mut hri = if full_ascii { value.to_string() } else { symbols };
     if check_digit {
         let sum: usize = indices.iter().sum();
         let chk = sum % 43;
@@ -593,12 +741,7 @@ fn encode_code39(value: &str, check_digit: bool) -> Result<EncodedBarcode, Strin
     }
     push_c39(&mut modules, CODE39_STAR);
 
-    let guard_mask = vec![false; modules.len()];
-    Ok(EncodedBarcode {
-        modules,
-        guard_mask,
-        hri: format!("*{hri}*"),
-    })
+    Ok(EncodedBarcode::plain(modules, format!("*{hri}*"), 10))
 }
 
 // ── Interleaved 2 of 5 (ISO/IEC 16390) ───────────────────────────
@@ -620,7 +763,7 @@ const ITF_DIGITS: [u8; 10] = [
 fn encode_itf(value: &str, check_digit: bool) -> Result<EncodedBarcode, String> {
     let mut digits = clean_digits(value, "ITF")?;
     if digits.is_empty() {
-        return Err("ITF requires at least 2 digits".into());
+        return Err("ITF requires at least one digit (odd counts get a leading zero)".into());
     }
     if check_digit {
         digits.push(ean_check_digit(&digits));
@@ -652,8 +795,30 @@ fn encode_itf(value: &str, check_digit: bool) -> Result<EncodedBarcode, String> 
     modules.extend_from_slice(&[true, true, true, false, true]);
 
     let hri: String = digits.iter().map(|d| (b'0' + d) as char).collect();
-    let guard_mask = vec![false; modules.len()];
-    Ok(EncodedBarcode { modules, guard_mask, hri })
+    Ok(EncodedBarcode::plain(modules, hri, 10))
+}
+
+/// ITF-14 (GS1 GTIN-14 on shipping containers): 13 digits + Mod-10 check digit (or 14 validated),
+/// quiet zones of at least 10 modules and bearer bars.
+fn encode_itf14(value: &str) -> Result<EncodedBarcode, String> {
+    let digits = clean_digits(value, "ITF-14")?;
+    let body = match digits.len() {
+        13 => digits.clone(),
+        14 => {
+            let want = ean_check_digit(&digits[..13]);
+            if digits[13] != want {
+                return Err(format!("ITF-14 check digit mismatch for `{value}` (expected `{want}`, got `{}`)", digits[13]));
+            }
+            digits[..13].to_vec()
+        }
+        n => return Err(format!("ITF-14 requires 13 or 14 digits, got {n} in `{value}`")),
+    };
+    let s: String = body.iter().map(|d| (b'0' + d) as char).collect();
+    let mut enc = encode_itf(&s, true)?;
+    let h = &enc.hri;
+    enc.hri = format!("{} {} {} {} {}", &h[0..1], &h[1..3], &h[3..8], &h[8..13], &h[13..14]);
+    enc.bearer = true;
+    Ok(enc)
 }
 
 // ── Roundtrip Barcode Scanner & Verification Tests ───────────────
@@ -863,7 +1028,7 @@ mod tests {
         // EAN-13 (auto check digit + explicit check digit)
         let svg13 = render_svg("400638133393", &BarcodeOptions { format: BarcodeFormat::Ean13, ..Default::default() }).unwrap();
         assert_eq!(decode_ean13(&scan_svg_modules(&svg13)), "4006381333931");
-        assert!(encode("4006381333939", BarcodeFormat::Ean13, false).is_err());
+        assert!(encode("4006381333939", &BarcodeOptions { format: BarcodeFormat::Ean13, ..Default::default() }).is_err());
 
         // EAN-8
         let svg8 = render_svg("9638507", &BarcodeOptions { format: BarcodeFormat::Ean8, ..Default::default() }).unwrap();
@@ -896,5 +1061,38 @@ mod tests {
         assert_eq!(decode_itf(&scan_svg_modules(&svg_itf)), "001234567890");
         let svg_itf14 = render_svg("1001234567890", &BarcodeOptions { format: BarcodeFormat::Itf, check_digit: true, ..Default::default() }).unwrap();
         assert_eq!(decode_itf(&scan_svg_modules(&svg_itf14)), "10012345678902");
+    }
+
+    #[test]
+    fn gs1_128_full_ascii_itf14_and_addons() {
+        let o = |format| BarcodeOptions { format, ..Default::default() };
+        // GS1-128: FNC1 right after the start code, HRI with parentheses
+        let e = encode("(00)340123450000000017", &o(BarcodeFormat::Gs1_128)).unwrap();
+        assert_eq!(e.hri, "(00)340123450000000017");
+        let svg = render_svg("(01)04012345678901(10)LOT42(17)261231", &o(BarcodeFormat::Gs1_128)).unwrap();
+        let runs = run_lengths(&scan_svg_modules(&svg));
+        assert_eq!(&runs[6..12], &CODE128_PATTERNS[C128_FNC1 as usize]);
+        assert!(encode("(01)04012345678902", &o(BarcodeFormat::Gs1_128)).unwrap_err().contains("check digit"));
+
+        // Code 39 Full ASCII
+        assert!(encode("lower!", &o(BarcodeFormat::Code39)).is_err());
+        let fa = BarcodeOptions { full_ascii: true, ..o(BarcodeFormat::Code39) };
+        let svg39 = render_svg("Ab!", &fa).unwrap();
+        assert_eq!(decode_code39(&scan_svg_modules(&svg39)), "A+B/A");
+
+        // ITF-14: check digit, bearer bars, GS1 grouping
+        let e = encode("1540014128876", &o(BarcodeFormat::Itf14)).unwrap();
+        assert!(e.bearer);
+        assert_eq!(e.hri, "1 54 00141 28876 3");
+        assert!(encode("15400141288760", &o(BarcodeFormat::Itf14)).is_err());
+
+        // EAN add-ons via value suffix or option; EAN-13 light margins 11/7
+        let e = encode("4006381333931 12", &o(BarcodeFormat::Ean13)).unwrap();
+        assert_eq!(e.addon_start, Some(95 + 9));
+        assert_eq!(e.modules.len(), 95 + 9 + 4 + 7 + 2 + 7);
+        let e5 = encode("978-3-16-148410-0", &BarcodeOptions { addon: Some("51999".into()), ..o(BarcodeFormat::Isbn) }).unwrap();
+        assert_eq!(e5.modules.len(), 95 + 9 + 4 + 5 * 7 + 4 * 2);
+        assert_eq!(encode("400638133393", &o(BarcodeFormat::Ean13)).unwrap().min_quiet, (11, 7));
+        assert!(encode("4006381333931 123", &o(BarcodeFormat::Ean13)).is_err());
     }
 }

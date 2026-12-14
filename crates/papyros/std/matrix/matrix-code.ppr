@@ -1,6 +1,7 @@
 ---
 # Drucktaugliche 2D-Matrixcode-Komponente (Vektor-SVG).
-# Unterstützt DataMatrix ECC 200, GS1-DataMatrix, Aztec Code und PDF417.
+# Unterstützt DataMatrix ECC 200 (quadratisch, rechteckig, DMRE), GS1-DataMatrix, Aztec Code,
+# Aztec-Runen und PDF417. Nicht-ASCII-Text wird per ECI als UTF-8 gekennzeichnet.
 props:
   value: string
   format: string = "datamatrix"
@@ -14,6 +15,7 @@ props:
   cols: number?
   row_height: number = 3
   gs1: bool = false
+  shape: string = "square"
   frame: string = "none"
   label: string?
 ---
@@ -36,6 +38,7 @@ props:
   "cols": cols,
   "row_height": row_height,
   "gs1": gs1,
+  "shape": shape,
 })}
 
 <comp class={"wrap-card" if frame == "card" else ("wrap-badge" if frame == "badge" else "wrap")}>

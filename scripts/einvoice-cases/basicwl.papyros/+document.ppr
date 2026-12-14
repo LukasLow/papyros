@@ -1,0 +1,21 @@
+---
+title: Test basicwl
+lang: de
+use: std/norm/din5008-invoice
+data: data.json
+props:
+  number: any
+  date: any
+  sender: any
+  customer: any
+  zugferd: any
+  items: any
+---
+<din5008-invoice
+  number={number}
+  date={date}
+  sender={sender}
+  customer={customer}
+  zugferd={zugferd}
+  items={items}
+/>

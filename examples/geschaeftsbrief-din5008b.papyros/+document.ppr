@@ -11,7 +11,7 @@ use:
   date="13.12.2026"
   subject="Zählerwechsel & Umstellung auf Ökostrom-Tarif"
   info={{"Vertragskonto": "VK-5540921", "Zählernummer": "1EMH009841234", "Service-Telefon": "0911 800-1200"}}
-  greeting="Sehr geehrte Frau Hartmann,"
+  salutation="Sehr geehrte Frau Hartmann,"
 >
   vielen Dank für Ihren Wechsel in unseren Tarif **NaturStrom Fix 24**. Der Austausch auf ein modernes Messsystem findet am **18.01.2027 zwischen 09:00 und 11:00 Uhr** statt.
 

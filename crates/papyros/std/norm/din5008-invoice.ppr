@@ -1,6 +1,17 @@
 ---
-# Deutsche Rechnung nach DIN 5008 Form B und § 14 UStG.
-# Kombiniert din5008-b, line-items und bank-details (optional mit EPC-QR GiroCode).
+# Deutsche Rechnung nach DIN 5008 Form B und § 14 UStG, optional mit EPC-QR GiroCode und
+# eingebetteter E-Rechnung (ZUGFeRD 2.3 / Factur-X 1.07 oder XRechnung 3.0 als PDF/A-3b).
+# Alle Beträge kommen aus `invoice_totals()` (Rust, Integer-Cent): PDF und XML stimmen überein.
+#
+# type_code: 380 Rechnung, 381 Gutschrift, 384 Rechnungskorrektur, 326 Teilrechnung,
+#            386 Vorauszahlungsrechnung, 389 Gutschrift (Selbstfakturierung), 875–877 Bau-Abschläge.
+# service_date: Datum (2026-11-30), Zeitraum (2026-11-01..2026-11-30, „01.11.2026 bis 30.11.2026")
+#               oder Monat (2026-11). Ohne Angabe gilt das Rechnungsdatum als Leistungsdatum.
+# tax_category: S (Standard), Z, E (+ exemption_reason), AE (Reverse Charge § 13b, braucht
+#               customer.vat_id), K (innergemeinschaftliche Lieferung), G (Ausfuhr), O (nicht steuerbar).
+# lang: Sprache der Rechnung (Standard "de"; "en" für englische Texte, auch in der XML).
+# zugferd: false | true (= en16931) | "en16931" | "basic" | "xrechnung" | "basic-wl" | "minimum"
+#          (MINIMUM und BASIC WL sind in Deutschland seit 2025 keine gültigen Rechnungen).
 lang: de
 use:
   - std/norm/din5008-b
@@ -10,18 +21,34 @@ use:
 props:
   number: string
   date: date
+  type_code: string = "380"
+  title: string?
   service_date: string?
   due_days: number = 14
   vat: number = 19
   small_business: bool = false
+  tax_category: string?
+  exemption_reason: string?
+  allowances: list?
+  charges: list?
+  prepaid: number?
+  skonto: object?
+  payment_means: string?
+  payment_terms: string?
   girocode: bool = false
   zugferd: any = false
   buyer_reference: string?
+  order_reference: string?
+  contract_reference: string?
+  preceding_invoice: string?
+  preceding_invoice_date: date?
+  note: string?
   currency: string = "EUR"
-  sender: { name: string, street: string, city: string, country: string?, contact: string?, email: string?, phone: string?, iban: string, bic: string?, bank: string?, tax_id: string? }
-  customer: { name: string, street: string, city: string, country: string?, email: string?, number: string? }
-  items: [{ text: string, qty: number = 1, unit: string?, price: number }]
-  intro: string = "Vielen Dank für Ihren Auftrag. Wie vereinbart berechnen wir:"
+  sender: { name: string, street: string, city: string, zip: string?, country: string?, contact: string?, email: string?, phone: string?, iban: string, bic: string?, bank: string?, tax_id: string?, vat_id: string?, tax_number: string?, legal_id: string?, electronic_address: string? }
+  customer: { name: string, street: string, city: string, zip: string?, country: string?, email: string?, number: string?, contact: string?, vat_id: string?, legal_id: string?, electronic_address: string? }
+  items: [{ text: string, qty: number = 1, unit: string?, price: number, vat: number?, tax_category: string? }]
+  intro: string?
+  lang: string = "de"
 ---
 <style>
 .kopf { text-align: right; padding-top: 12mm; }
@@ -29,31 +56,60 @@ props:
 .adresse { font-size: 8.5pt; color: var(--muted); }
 .einleitung { margin-bottom: 4mm; }
 .zusatz { margin-top: 4mm; }
+.skonto { margin-top: 3mm; font-size: 9pt; }
 </style>
 
+{@let is_en = lang.lower().startswith("en")}
+{@let tc = str(type_code)}
+{@let titles_de = {"380": "Rechnung", "381": "Gutschrift", "384": "Rechnungskorrektur", "326": "Teilrechnung", "386": "Vorauszahlungsrechnung", "389": "Gutschrift", "875": "Abschlagsrechnung", "876": "Teilschlussrechnung", "877": "Schlussrechnung"}}
+{@let titles_en = {"380": "Invoice", "381": "Credit note", "384": "Corrected invoice", "326": "Partial invoice", "386": "Prepayment invoice", "389": "Self-billed invoice", "875": "Partial construction invoice", "876": "Partial final construction invoice", "877": "Final construction invoice"}}
+{@let doc_title = title if title != None else (titles_en.get(tc, "Invoice") if is_en else titles_de.get(tc, "Rechnung"))}
 {@let sender_line = f"{sender.name} · {sender.street} · {sender.city}"}
 {@let recip = f"{customer.name}\n{customer.street}\n{customer.city}"}
 {@let datum_text = date | date}
-{@let info = {
+{@let seller_tax = sender.get("vat_id") or sender.get("tax_id") or sender.get("tax_number")}
+{@let service_txt = str(service_date).replace("..", " – ") if service_date != None else datum_text}
+{@let ref_txt = (f"{preceding_invoice}" + (f" ({preceding_invoice_date | date})" if preceding_invoice_date != None else "")) if preceding_invoice != None else None}
+{@let info_de = {
   "Rechnungsnummer": number,
   "Kundennummer": customer.number,
-  "Leistungsdatum": service_date if service_date != None else datum_text,
-  "Steuernummer / USt-IdNr.": sender.tax_id,
+  "Ihre Referenz": buyer_reference,
+  "Bestellnummer": order_reference,
+  "Leistungsdatum": service_txt,
+  "Bezug": ref_txt,
+  "Steuernummer / USt-IdNr.": seller_tax,
+  "USt-IdNr. Kunde": customer.get("vat_id"),
 }}
+{@let info_en = {
+  "Invoice no.": number,
+  "Customer no.": customer.number,
+  "Your reference": buyer_reference,
+  "Order no.": order_reference,
+  "Service date": service_txt,
+  "Refers to": ref_txt,
+  "Tax no. / VAT ID": seller_tax,
+  "Customer VAT ID": customer.get("vat_id"),
+}}
+{@let info = info_en if is_en else info_de}
 {@let absender = f"{sender.name}\n{sender.street}\n{sender.city}"}
 {@let kontakt = [p for p in [sender.email, sender.phone] if p != None] | join("\n")}
 {@let bank_col = (f"{sender.bank}\n" if sender.bank != None else "") + f"IBAN {sender.iban}" + (f"\nBIC {sender.bic}" if sender.bic != None else "")}
 {@let footer_cols = [c for c in [absender, kontakt, bank_col] if c != ""]}
-{@let round_half = lambda x: -floor(-x + 0.5) if x < 0 else floor(x + 0.5)}
-{@let cent = lambda x: round_half(float(x) * 100) / 100}
-{@let net = cent(sum([cent(float(p.qty) * float(p.price)) for p in items]))}
-{@let gross = net if small_business else net + cent(net * vat / 100.0)}
+{@let calc_items = [{"qty": p.get("qty") if "qty" in p else p.get("menge"), "price": p.get("price") if "price" in p else p.get("preis"), "vat": p.get("vat"), "tax_category": p.get("tax_category")} for p in items]}
+{@let t = invoice_totals({"items": calc_items, "vat": vat, "small_business": small_business, "tax_category": tax_category, "exemption_reason": exemption_reason, "allowances": allowances, "charges": charges, "prepaid": prepaid, "currency": currency, "lang": lang})}
+{@let transfer = payment_means == None or str(payment_means).lower() in ["sepa", "58", "transfer", "30", "ueberweisung", "überweisung", "credit-transfer", "sepa-transfer"]}
+{@let zf_on = zugferd != False and zugferd != None and zugferd != ""}
+{@let zf = ("en16931" if zugferd == True else str(zugferd).lower().replace("_", "-").replace(" ", "-")) if zf_on else ""}
+{@let zf_xr = zf.startswith("xrechnung")}
+{@let zf_partial = zf in ["minimum", "min", "basic-wl", "basicwl"]}
+{@let zf_label = {"minimum": "MINIMUM", "min": "MINIMUM", "basic-wl": "BASIC WL", "basicwl": "BASIC WL", "basic": "BASIC"}.get(zf, "EN 16931")}
+{@let default_intro = ("Thank you for your order. As agreed, we invoice:" if is_en else "Vielen Dank für Ihren Auftrag. Wie vereinbart berechnen wir:") if tc not in ["381", "384"] else ("We credit you with the following items:" if is_en and tc == "381" else ("Wir schreiben Ihnen folgende Positionen gut:" if tc == "381" else ("This document corrects the invoice referenced above:" if is_en else "Hiermit korrigieren wir die oben genannte Rechnung:")))}
 
 <din5008-b
   sender={sender_line}
   recipient={recip}
   date={datum_text}
-  subject={f"Rechnung Nr. {number}"}
+  subject={f"{doc_title} {'no.' if is_en else 'Nr.'} {number}"}
   info={info}
   greeting=""
 >
@@ -66,46 +122,88 @@ props:
     <letter-footer columns={footer_cols}/>
   </comp>
 
-  <comp class="einleitung">{intro}</comp>
+  <comp class="einleitung">{intro if intro != None else default_intro}</comp>
 
-  <line-items items={items} vat={vat} small_business={small_business} lang="de"/>
+  <line-items
+    items={items}
+    vat={vat}
+    small_business={small_business}
+    tax_category={tax_category}
+    exemption_reason={exemption_reason}
+    allowances={allowances}
+    charges={charges}
+    prepaid={prepaid}
+    currency={currency}
+    lang={lang}
+  />
 
+  {#if skonto != None and tc != "381"}
+  {@let sk_amount = round(float(t.due) * float(skonto.percent) / 100.0, 2)}
+  <comp class="skonto">{f"For payment within {skonto.days} days we grant a {skonto.percent} % early payment discount ({sk_amount | currency(currency, lang=lang)})." if is_en else f"Bei Zahlung innerhalb von {skonto.days} Tagen gewähren wir {skonto.percent} % Skonto ({sk_amount | currency(currency, lang=lang)})."}</comp>
+  {/if}
+
+  {#if payment_terms != None}
+  <comp class="skonto">{payment_terms}</comp>
+  {/if}
+
+  {#if transfer and tc != "381" and float(t.due) > 0}
   <bank-details
     holder={sender.name}
     bank={sender.bank}
     iban={sender.iban}
     bic={sender.bic}
-    reference={f"Rechnung {number}"}
+    reference={f"{doc_title} {number}"}
     due_days={due_days}
-    amount={gross}
-    girocode={girocode}
-    lang="de"
+    amount={t.due}
+    currency={currency}
+    girocode={girocode and currency == "EUR"}
+    lang={lang}
   />
+  {/if}
+
+  {#if note != None}
+  <comp class="zusatz">{note}</comp>
+  {/if}
 
   {#if has_slot()}
   <comp class="zusatz"><slot/></comp>
   {/if}
 
-  {#if zugferd != False and zugferd != None and zugferd != ""}
+  {#if zf_on}
   <attach
     src={zugferd_url({
-      "profile": "en16931" if zugferd == True else zugferd,
+      "profile": zf,
+      "lang": lang,
       "number": number,
+      "type_code": tc,
       "date": date,
       "service_date": service_date,
       "due_days": due_days,
       "vat": vat,
       "small_business": small_business,
+      "tax_category": tax_category,
+      "exemption_reason": exemption_reason,
+      "allowances": allowances,
+      "charges": charges,
+      "prepaid": prepaid,
+      "skonto": skonto,
+      "payment_means": payment_means,
+      "payment_terms": payment_terms,
       "currency": currency,
       "buyer_reference": buyer_reference,
+      "order_reference": order_reference,
+      "contract_reference": contract_reference,
+      "preceding_invoice": preceding_invoice,
+      "preceding_invoice_date": preceding_invoice_date,
+      "note": note,
       "sender": sender,
       "customer": customer,
       "items": items,
     })}
-    name="factur-x.xml"
+    name={"xrechnung.xml" if zf_xr else "factur-x.xml"}
     mime="text/xml"
-    relationship="alternative"
-    description="ZUGFeRD / Factur-X EN 16931 electronic invoice"
+    relationship={"data" if zf_partial else "alternative"}
+    description={"XRechnung 3.0 (EN 16931) electronic invoice" if zf_xr else f"ZUGFeRD 2.3 / Factur-X {zf_label} electronic invoice"}
   />
   {/if}
 </din5008-b>

@@ -1,0 +1,25 @@
+---
+title: Test xr_month
+lang: de
+use: std/norm/din5008-invoice
+data: data.json
+props:
+  number: any
+  date: any
+  sender: any
+  customer: any
+  zugferd: any
+  buyer_reference: any
+  service_date: any
+  items: any
+---
+<din5008-invoice
+  number={number}
+  date={date}
+  sender={sender}
+  customer={customer}
+  zugferd={zugferd}
+  buyer_reference={buyer_reference}
+  service_date={service_date}
+  items={items}
+/>

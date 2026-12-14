@@ -25,11 +25,30 @@ props:
 </us-letter>
 ```
 
+## Install with Nix
+
+The repo is a flake: `packages.default` is the `papyros` CLI, including the language server (`papyros lsp`).
+
+```sh
+# from a local checkout (e.g. a specific tag)
+nix profile install "git+file://$PWD?ref=v0.0.1"
+# from a private GitHub repo over SSH
+nix profile install "git+ssh://git@github.com/LukasLow/papyros?ref=v0.0.1"
+# try it without installing
+nix run "git+file://$PWD" -- init invoice my.papyros
+# update / remove
+nix profile upgrade papyros
+nix profile remove papyros
+```
+
+In a NixOS or home-manager config, add the flake as an input and use `inputs.papyros.packages.${system}.default` or `overlays.default`. `nix develop` opens a shell with the Rust toolchain, rust-analyzer, clippy and rustfmt.
+
 ## Quick Start
 
 ```sh
 cargo build --release -p papyros-cli               # builds target/release/papyros
-papyros new letter my-letter.papyros               # templates: empty, letter, invoice, thesis, report, flyer
+papyros init                                       # list templates (letter, invoice, behoerdenantwort, …)
+papyros init letter my-letter.papyros              # create a project from a template
 papyros build my-letter.papyros                    # -> my-letter.papyros/.out/my-letter.pdf
 papyros build my-letter.papyros --format svg       # -> one SVG per page in .out/
 papyros build my-letter.papyros -o report.pdf      # custom target (`-o -` = stdout, `-o dir` = batch)
@@ -38,7 +57,7 @@ papyros build invoice.papyros --data rows.jsonl    # batch render: one PDF per l
 papyros build letter.papyros --data items.json     # JSON array [{...}, {...}] = one PDF per object
 cat rows.jsonl | papyros build letter.papyros -d - # read data from stdin (JSON or JSONL)
 papyros check letter.papyros --strict              # validate; treat warnings as errors (CI)
-papyros build untrusted.papyros --safe             # sandbox mode: blocks user <typst>, math code, source reads, caps pages/loops
+papyros build untrusted.papyros --safe             # sandbox: blocks user <typst>, math code, source reads; caps pages/loops; 60 s timeout
 papyros build invoice.papyros --pdf-standard a-3b,ua-1  # PDF/A-2b/3b & PDF/UA-1 conformance (`--tagged` / `--no-tagged`)
 papyros build report.papyros --attach raw.csv      # embed PDF/A-3 file attachments
 papyros schema invoice.papyros                     # export declared props as JSON Schema
@@ -46,7 +65,8 @@ papyros fmt my-letter.papyros                      # format .ppr files (`--check
 papyros pack my-letter.papyros                     # pack directory into a single .papyros archive
 papyros unpack my-letter.papyros                   # extract .papyros archive back to a directory
 papyros std                                        # list all built-in std/ modules
-papyros skill --install .agents/skills             # print or install the AI agent SKILL.md
+papyros skill [topic]                              # AI agent guide: overview, or syntax, codes, einvoice, typst-escape, …
+papyros skill --install .agents/skills             # install SKILL.md + topic files for agents
 ```
 
 ## Project Layout

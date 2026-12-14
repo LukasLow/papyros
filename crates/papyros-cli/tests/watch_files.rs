@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use papyros::{Options, Project, parse_json};
-use papyros_cli::watch::{Snapshot, Stamp, build_preview, changes, snapshot, watch_roots};
+use papyros_cli::args_watch::{Snapshot, Stamp, build_preview, changes, snapshot, watch_roots};
 
 /// Frischer Testordner unter `temp`.
 fn wurzel(name: &str) -> PathBuf {

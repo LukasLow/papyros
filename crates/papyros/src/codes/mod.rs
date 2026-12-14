@@ -2,6 +2,8 @@
 //! served dynamically through `MemoryWorld::file()` under `/__pp_code/<kind>/<hex>.svg`.
 
 pub mod barcode;
+pub mod gs1;
+pub mod invoice;
 pub mod matrix;
 pub mod payloads;
 mod pdf417_table;
@@ -20,18 +22,24 @@ pub fn render_virtual_code(subpath: &str) -> Result<Vec<u8>, String> {
         .strip_suffix(".svg")
         .or_else(|| file.strip_suffix(".txt"))
         .or_else(|| file.strip_suffix(".xml"))
+        .or_else(|| file.strip_suffix(".json"))
         .unwrap_or(file);
     let raw = decode_hex(hex)?;
     let json_str = std::str::from_utf8(&raw).map_err(|_| "invalid UTF-8 in code parameters".to_string())?;
     let val = akku::json::parse(json_str).map_err(|e| format!("invalid code JSON parameters: {e}"))?;
     let obj = val.as_object().ok_or_else(|| "code parameters must be a JSON object".to_string())?;
+    render_code_from_json(kind, obj).map(String::into_bytes)
+}
 
+/// Render one code (`qr`, `barcode`, `barcode-hri`, `matrix`, `zugferd`, `invoice-totals`) from its JSON parameters.
+pub fn render_code_from_json(kind: &str, obj: &akku::json::Object) -> Result<String, String> {
     match kind {
-        "qr" => render_qr_from_json(obj).map(String::into_bytes),
-        "barcode" => render_barcode_from_json(obj).map(String::into_bytes),
-        "barcode-hri" => render_barcode_hri_from_json(obj).map(String::into_bytes),
-        "matrix" => render_matrix_from_json(obj).map(String::into_bytes),
-        "zugferd" => zugferd::render_xml_from_json(obj).map(String::into_bytes),
+        "qr" => render_qr_from_json(obj),
+        "barcode" => render_barcode_from_json(obj),
+        "barcode-hri" => render_barcode_hri_from_json(obj),
+        "matrix" => render_matrix_from_json(obj),
+        "zugferd" => zugferd::render_xml_from_json(obj),
+        "invoice-totals" => invoice::totals_json(obj),
         other => Err(format!("unknown code generator `{other}`")),
     }
 }
@@ -58,7 +66,9 @@ fn render_matrix_from_json(obj: &akku::json::Object) -> Result<String, String> {
     let cols = json_num(obj.get("cols")).map(|n| n.max(1.0) as usize);
     let row_height = json_num(obj.get("row_height")).unwrap_or(3.0);
     let gs1 = obj.get("gs1").and_then(Json::as_bool).unwrap_or(false);
+    let shape = matrix::DmShape::parse(obj.get("shape").and_then(Json::as_str).unwrap_or(""))?;
     let opts = matrix::MatrixOptions {
+        shape,
         format,
         color,
         background,
@@ -100,6 +110,8 @@ fn render_barcode_from_json(obj: &akku::json::Object) -> Result<String, String> 
         bar_height,
         check_digit,
         guard_drop,
+        full_ascii: obj.get("full_ascii").and_then(Json::as_bool).unwrap_or(false),
+        addon: obj.get("addon").and_then(Json::as_str).filter(|s| !s.is_empty()).map(str::to_string),
     };
     barcode::render_svg(value, &opts)
 }
@@ -113,12 +125,21 @@ fn render_barcode_hri_from_json(obj: &akku::json::Object) -> Result<String, Stri
         Some(f) => barcode::BarcodeFormat::parse(f)?,
         None => barcode::BarcodeFormat::Code128,
     };
-    let check_digit = obj.get("check_digit").and_then(Json::as_bool).unwrap_or(false);
-    let enc = barcode::encode(value, format, check_digit)?;
-    Ok(enc.hri)
+    let opts = barcode::BarcodeOptions {
+        format,
+        check_digit: obj.get("check_digit").and_then(Json::as_bool).unwrap_or(false),
+        full_ascii: obj.get("full_ascii").and_then(Json::as_bool).unwrap_or(false),
+        addon: obj.get("addon").and_then(Json::as_str).filter(|s| !s.is_empty()).map(str::to_string),
+        ..Default::default()
+    };
+    Ok(barcode::encode(value, &opts)?.hri)
 }
 
 fn render_qr_from_json(obj: &akku::json::Object) -> Result<String, String> {
+    // EPC069-12 (GiroCode) declares its character set inside the payload; banking apps expect no ECI.
+    let is_epc = matches!(obj.get("payload"), Some(Json::Object(p))
+        if matches!(p.get("type").and_then(Json::as_str), Some("girocode" | "epc" | "sepa")));
+    let eci = !is_epc && obj.get("eci").and_then(Json::as_bool).unwrap_or(true);
     let value = if let Some(Json::Object(p)) = obj.get("payload") {
         payloads::build_payload(p)?
     } else {
@@ -137,6 +158,15 @@ fn render_qr_from_json(obj: &akku::json::Object) -> Result<String, String> {
         Some(e) => qr::Ecc::parse(e)?,
         None => if has_logo { qr::Ecc::High } else { qr::Ecc::Medium },
     };
+    if is_epc {
+        // EPC069-12 §3: error correction level M, version ≤ 13 (ensured by the 331-byte limit)
+        if has_logo {
+            return Err("GiroCode (EPC069-12) requires error correction level M; a centre logo is not allowed".into());
+        }
+        if ecc != qr::Ecc::Medium {
+            return Err("GiroCode (EPC069-12) requires error correction level M".into());
+        }
+    }
 
     let color = match obj.get("color").and_then(Json::as_str) {
         Some(c) if !c.is_empty() => validate_svg_color(c, false)?,
@@ -203,6 +233,7 @@ fn render_qr_from_json(obj: &akku::json::Object) -> Result<String, String> {
         logo_padding,
         logo_bg,
         logo_shape,
+        eci,
     };
     qr::render_svg(&value, &opts)
 }

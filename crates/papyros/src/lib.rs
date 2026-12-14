@@ -18,6 +18,7 @@ pub mod compiler;
 pub mod css;
 pub mod diag;
 pub mod expr;
+mod facturx;
 pub mod fmt;
 pub mod front;
 pub mod markdown;
@@ -46,6 +47,8 @@ pub struct Project {
     files: BTreeMap<String, Vec<u8>>,
     entry: String,
     name: String,
+    /// Hinweise beim Laden (z. B. übersprungene Nachbardateien), erscheinen als Warnungen.
+    load_warnings: Vec<Diagnostic>,
 }
 
 /// Compilation options (input data, date, and security/resource policy).
@@ -107,6 +110,37 @@ pub fn zugferd_xml(invoice: &Json) -> Result<String, String> {
         .as_object()
         .ok_or_else(|| "ZUGFeRD invoice input must be a JSON object".to_string())?;
     codes::zugferd::render_xml_from_json(obj)
+}
+
+/// Current date (UTC) from the system clock; `None` where no clock exists (WebAssembly).
+pub fn today_utc() -> Option<(i32, u8, u8)> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        None
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+        // Howard Hinnant's civil_from_days.
+        let z = secs.div_euclid(86_400) + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = (doy - (153 * mp + 2) / 5 + 1) as u8;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
+        let y = (yoe + era * 400 + i64::from(m <= 2)) as i32;
+        Some((y, m, d))
+    }
+}
+
+/// Render a standalone code as SVG with the same generators the `std/qr`, `std/barcode` and
+/// `std/matrix` components use. `kind` is `qr`, `barcode` or `matrix`; `params` is the JSON
+/// object those components pass (`value`, `format`, `ecc`, `color`, …).
+pub fn code_svg(kind: &str, params: &Json) -> Result<String, String> {
+    let obj = params.as_object().ok_or_else(|| "code parameters must be a JSON object".to_string())?;
+    codes::render_code_from_json(kind, obj)
 }
 
 /// Supported PDF versions, archival (PDF/A), and accessibility (PDF/UA) standards.
@@ -322,6 +356,8 @@ pub struct CompiledDocument {
     pdf_standards: Vec<PdfStandard>,
     tagged: bool,
     today: Option<(i32, u8, u8)>,
+    /// Embedded ZUGFeRD / Factur-X / XRechnung invoice (gets Factur-X XMP metadata in PDF/A).
+    einvoice: Option<facturx::EInvoice>,
 }
 
 impl CompiledDocument {
@@ -364,13 +400,16 @@ impl CompiledDocument {
             .introspector()
             .query(&typst::pdf::AttachElem::ELEM.select())
             .is_empty();
-        let effective_ymd = self.today.or_else(|| {
-            if has_attach && standards.iter().any(|s| s.is_pdf_a()) {
-                Some((2026, 1, 1))
-            } else {
-                None
-            }
-        });
+        let is_pdf_a = standards.iter().any(|s| s.is_pdf_a());
+        // PDF/A attachments need a modification date: without an explicit `today` use the
+        // real current date (UTC) instead of a fixed placeholder.
+        let effective_ymd = self.today.or_else(|| if has_attach && is_pdf_a { today_utc() } else { None });
+        if has_attach && is_pdf_a && effective_ymd.is_none() {
+            return Err(vec![
+                Diagnostic::error("PDF/A attachments need a creation date, but no current date is available")
+                    .hint("pass the date explicitly (`Options::with_today`, or `setToday` in WebAssembly)"),
+            ]);
+        }
         let timestamp = effective_ymd
             .and_then(|(y, m, d)| typst::foundations::Datetime::from_ymd_hms(y, m, d, 0, 0, 0))
             .map(typst_pdf::Timestamp::new_utc);
@@ -380,7 +419,7 @@ impl CompiledDocument {
             timestamp,
             ..typst_pdf::PdfOptions::default()
         };
-        typst_pdf::pdf(&self.document, &pdf_opts).map_err(|errors| {
+        let pdf = typst_pdf::pdf(&self.document, &pdf_opts).map_err(|errors| {
             errors
                 .iter()
                 .map(|e| {
@@ -391,7 +430,13 @@ impl CompiledDocument {
                     d
                 })
                 .collect::<Vec<_>>()
-        })
+        })?;
+        match &self.einvoice {
+            Some(inv) if is_pdf_a => facturx::add_facturx_xmp(&pdf, inv).map_err(|e| {
+                vec![Diagnostic::error(format!("could not add Factur-X XMP metadata: {e}"))]
+            }),
+            _ => Ok(pdf),
+        }
     }
 
     /// Ein SVG pro Seite.
@@ -440,7 +485,7 @@ impl Project {
     pub fn from_source(source: &str) -> Self {
         let mut files = BTreeMap::new();
         files.insert(ENTRY.to_string(), source.as_bytes().to_vec());
-        Self { files, entry: ENTRY.into(), name: "document".into() }
+        Self { files, entry: ENTRY.into(), name: "document".into(), load_warnings: vec![] }
     }
 
     /// Ein Projekt aus einer Map `Pfad → Inhalt`. Einstieg: `+document.ppr`
@@ -448,7 +493,7 @@ impl Project {
     pub fn from_files(files: impl IntoIterator<Item = (String, Vec<u8>)>) -> Result<Self, Diagnostic> {
         let files: BTreeMap<String, Vec<u8>> = files.into_iter().map(|(k, v)| (norm_path(&k), v)).collect();
         let entry = find_entry(&files)?;
-        Ok(Self { files, entry, name: "document".into() })
+        Ok(Self { files, entry, name: "document".into(), load_warnings: vec![] })
     }
 
     /// Gepacktes Projekt (`.papyros`-Datei = Zip).
@@ -493,7 +538,7 @@ impl Project {
             files.retain(|k, _| !k.contains('/'));
         }
         let entry = find_entry(&files)?;
-        Ok(Self { files, entry, name: "document".into() })
+        Ok(Self { files, entry, name: "document".into(), load_warnings: vec![] })
     }
 
     /// Projekt von der Platte laden: Ordner, `.papyros`-Datei oder einzelne `.ppr`.
@@ -514,13 +559,13 @@ impl Project {
             let text = std::fs::read(path).map_err(|e| Diagnostic::error(format!("{}: {e}", path.display())))?;
             let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or(ENTRY).to_string();
             let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-            let mut files = read_dir_files_limited(dir).unwrap_or_default();
+            let (mut files, load_warnings) = read_dir_files_limited(dir, &file_name);
             // Nur die anderen Wurzel-`.ppr` weglassen: Komponenten in Unterordnern
             // (`comp/karte.ppr`) sollen erreichbar bleiben.
             files.retain(|(k, _)| !(k.ends_with(".ppr") && !k.contains('/')) || k == &file_name);
             files.push((file_name.clone(), text));
             let files: BTreeMap<String, Vec<u8>> = files.into_iter().map(|(k, v)| (norm_path(&k), v)).collect();
-            Self { files, entry: file_name, name: name.clone() }
+            Self { files, entry: file_name, name: name.clone(), load_warnings }
         };
         project.name = name;
         Ok(project)
@@ -780,7 +825,8 @@ impl<'a> Prepared<'a> {
             args.push(format!("description: {}", expr::quote(desc)));
             generated.code.push_str(&format!(
                 "\n#std.pdf.attach({}, std.read(\"/__pp_attach/{idx}\", encoding: none), {});\n",
-                expr::quote(&att.name),
+                // Root-absolute so the embedded name is not prefixed with `.papyros/`.
+                expr::quote(&format!("/{}", att.name.trim_start_matches('/'))),
                 args.join(", ")
             ));
         }
@@ -793,7 +839,8 @@ impl<'a> Prepared<'a> {
             opts.security.block_source_reads,
         );
         let warned = typst::compile::<PagedDocument>(&world);
-        let mut warnings = generated.warnings.clone();
+        let mut warnings = self.project.load_warnings.clone();
+        warnings.extend(generated.warnings.iter().cloned());
         warnings.extend(warned.warnings.iter().map(|d| map_diag(&world, &generated.marks, d, Severity::Warning)));
         let document = match warned.output {
             Ok(doc) => doc,
@@ -817,18 +864,28 @@ impl<'a> Prepared<'a> {
         };
         // Auto-enable PDF/A-3b if an e-invoice XML (ZUGFeRD / Factur-X / XRechnung) is attached
         // and the caller did not specify another PDF/A standard.
-        let has_zugferd_attach = document
+        let einvoice = document
             .introspector()
             .query(&typst::pdf::AttachElem::ELEM.select())
             .iter()
-            .any(|el| {
-                el.to_packed::<typst::pdf::AttachElem>().is_some_and(|a| {
-                    let p = a.path.derived.to_ascii_lowercase();
-                    p.ends_with("factur-x.xml") || p.ends_with("zugferd-invoice.xml") || p.ends_with("xrechnung.xml")
-                })
+            .find_map(|el| {
+                let a = el.to_packed::<typst::pdf::AttachElem>()?;
+                let name = a.path.derived.as_str();
+                facturx::is_einvoice_name(name).then(|| facturx::detect(name, a.data.as_slice()))
             });
-        if has_zugferd_attach && !pdf_standards.iter().any(|s| s.is_pdf_a()) {
-            pdf_standards.push(PdfStandard::A3b);
+        if let Some(inv) = &einvoice {
+            if !pdf_standards.iter().any(|s| s.is_pdf_a()) {
+                pdf_standards.push(PdfStandard::A3b);
+            }
+            if !inv.profile.is_full_invoice() {
+                warnings.push(
+                    Diagnostic::warning(format!(
+                        "ZUGFeRD profile {} is not an EN 16931 invoice: in Germany it is not a valid e-invoice since 2025",
+                        inv.profile.conformance_level()
+                    ))
+                    .hint("use zugferd=\"en16931\" (or \"xrechnung\" for public authorities)"),
+                );
+            }
         }
         let tagged = opts.tagged.or(self.unit.entry.front.tagged).unwrap_or(true);
         Ok(CompiledDocument {
@@ -838,6 +895,7 @@ impl<'a> Prepared<'a> {
             pdf_standards,
             tagged,
             today: opts.today,
+            einvoice,
         })
     }
 }
@@ -957,37 +1015,66 @@ fn read_dir_files(root: &std::path::Path) -> Result<Vec<(String, Vec<u8>)>, Diag
     Ok(out)
 }
 
-/// Für einzelne `.ppr`-Dateien: Nachbardateien laden, aber nur in kleinen Ordnern.
+/// Für einzelne `.ppr`-Dateien: Nachbardateien (Komponenten, Bilder, Daten) laden.
+/// Unlesbare Dateien werden einzeln übersprungen; sehr große Ordner werden nur bis zur
+/// Grenze gelesen (Dateien neben der `.ppr` zuerst) – beides als Warnung statt still.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_dir_files_limited(root: &std::path::Path) -> Option<Vec<(String, Vec<u8>)>> {
-    let mut count = 0usize;
-    let mut total = 0u64;
-    let walk = || akku::fs::WalkBuilder::new(root).max_depth(MAX_DIR_DEPTH).include_hidden(false).skip_errors(true);
-    for entry in walk().build().flatten() {
-        if entry.is_file() {
-            count += 1;
-            total += entry.metadata().map(|m| m.len()).unwrap_or(0);
-            if count > 500 || total > 300 * 1024 * 1024 {
-                return None;
-            }
-        }
-    }
-    // `read_dir_files` liest ohne Tiefenlimit – hier deshalb der begrenzte Durchlauf.
-    let mut out = vec![];
-    for entry in walk().sort_by_name(true).build().flatten() {
+fn read_dir_files_limited(root: &std::path::Path, entry: &str) -> (Vec<(String, Vec<u8>)>, Vec<Diagnostic>) {
+    const MAX_COUNT: usize = 500;
+    const MAX_BYTES: u64 = 300 * 1024 * 1024;
+    let mut candidates = vec![];
+    let walk = akku::fs::WalkBuilder::new(root).max_depth(MAX_DIR_DEPTH).include_hidden(false).skip_errors(true).sort_by_name(true);
+    for entry in walk.build().flatten() {
         if !entry.is_file() {
             continue;
         }
         let rel = entry.path.strip_prefix(root).unwrap_or(&entry.path);
         let rel_s = rel.to_string_lossy().replace('\\', "/");
+        if rel_s.split('/').any(|s| s.starts_with('.') || s == "target" || s == "node_modules") {
+            continue;
+        }
         let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
         if size > MAX_FILE {
             continue;
         }
-        let data = std::fs::read(&entry.path).ok()?;
-        out.push((rel_s, data));
+        candidates.push((rel_s, entry.path.clone(), size));
     }
-    Some(out)
+    // Flache Nachbarn zuerst: sie werden am ehesten referenziert.
+    candidates.sort_by_key(|(rel, _, _)| (rel.matches('/').count(), rel.clone()));
+    let mut out = vec![];
+    let mut warnings = vec![];
+    let mut total = 0u64;
+    let mut skipped = 0usize;
+    let mut unreadable = vec![];
+    for (rel, path, size) in candidates {
+        if rel == entry {
+            continue;
+        }
+        if out.len() >= MAX_COUNT || total + size > MAX_BYTES {
+            skipped += 1;
+            continue;
+        }
+        match std::fs::read(&path) {
+            Ok(data) => {
+                total += size;
+                out.push((rel, data));
+            }
+            Err(e) => unreadable.push(format!("{rel} ({e})")),
+        }
+    }
+    if skipped > 0 {
+        warnings.push(
+            Diagnostic::warning(format!(
+                "folder `{}` is large: {skipped} neighbouring files were not loaded (limit {MAX_COUNT} files / 300 MB)",
+                root.display()
+            ))
+            .hint("put the document into its own folder (`name.papyros/` with `+document.ppr`)"),
+        );
+    }
+    if !unreadable.is_empty() {
+        warnings.push(Diagnostic::warning(format!("skipped unreadable files: {}", unreadable.join(", "))));
+    }
+    (out, warnings)
 }
 
 fn translate_message(msg: &str) -> String {

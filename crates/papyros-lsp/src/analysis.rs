@@ -227,7 +227,7 @@ pub fn diagnose(uri: &str, open_docs: &HashMap<String, String>) -> Vec<Json> {
                     Ok(None) => proj.props().ok().filter(|p| !p.is_empty()).map(|p| placeholder_object(&p)),
                     _ => None,
                 };
-                let opts = Options { data: placeholder.as_ref(), today: Some((2026, 1, 1)), ..Default::default() };
+                let opts = Options { data: placeholder.as_ref(), today: papyros::today_utc(), ..Default::default() };
                 match proj.check(&opts) {
                     Ok(warnings) => diags.extend(warnings),
                     Err(errors) => diags.extend(errors),
@@ -258,13 +258,13 @@ pub fn diagnose(uri: &str, open_docs: &HashMap<String, String>) -> Vec<Json> {
             continue;
         }
 
-        let line_len = text.lines().nth(line0).map_or(1, |l| l.encode_utf16().count().max(1));
+        let (col_start, col_end) = diagnostic_columns(text.lines().nth(line0).unwrap_or(""), &d.message);
         let mut start = Object::new();
         start.insert("line", Json::from(line0 as i64));
-        start.insert("character", Json::from(0i64));
+        start.insert("character", Json::from(col_start as i64));
         let mut end = Object::new();
         end.insert("line", Json::from(line0 as i64));
-        end.insert("character", Json::from(line_len as i64));
+        end.insert("character", Json::from(col_end as i64));
         let mut range = Object::new();
         range.insert("start", Json::Object(start));
         range.insert("end", Json::Object(end));
@@ -280,6 +280,31 @@ pub fn diagnose(uri: &str, open_docs: &HashMap<String, String>) -> Vec<Json> {
         lsp_diags.push(Json::Object(item));
     }
     lsp_diags
+}
+
+/// UTF-16 column range for a line-based diagnostic: the first `quoted` token of the message
+/// that occurs in the line (e.g. an unknown prop or variable), otherwise the line without
+/// its indentation.
+pub(crate) fn diagnostic_columns(line: &str, message: &str) -> (usize, usize) {
+    let utf16 = |s: &str| s.encode_utf16().count();
+    let mut rest = message;
+    while let Some(a) = rest.find('`') {
+        let after = &rest[a + 1..];
+        let Some(b) = after.find('`') else { break };
+        let token = &after[..b];
+        rest = &after[b + 1..];
+        let token = token.trim_start_matches(['<', '/', '{', '#', '@', '.', ':']).trim_end_matches(['>', '}', '(', ')']);
+        if token.chars().count() >= 2
+            && let Some(pos) = line.find(token)
+        {
+            let start = utf16(&line[..pos]);
+            return (start, start + utf16(token));
+        }
+    }
+    let indent = line.len() - line.trim_start().len();
+    let start = utf16(&line[..indent]);
+    let end = utf16(line.trim_end()).max(start + 1);
+    (start, end)
 }
 
 /// Parsed metadata collected from the current file and its imported components/styles.
@@ -998,7 +1023,7 @@ fn placeholder_value(ty: &Ty) -> Json {
         Ty::Bool => Json::Bool(false),
         Ty::Length => Json::String("0pt".into()),
         Ty::Color => Json::String("#000000".into()),
-        Ty::Date => Json::String("2026-01-01".into()),
+        Ty::Date => Json::String(papyros::today_utc().map_or_else(|| "2000-01-01".into(), |(y, m, d)| format!("{y:04}-{m:02}-{d:02}"))),
         Ty::Any => Json::Null,
         Ty::List(_) => Json::Array(vec![]),
         Ty::Object(fields) => placeholder_object(fields),

@@ -1,0 +1,46 @@
+---
+title: Invoice
+use:
+  - std/paper/a4
+  - std/comp/line-items
+  - std/comp/bank-details
+data: sample.json
+output: "Invoice-{number}"
+props:
+  number: string
+  date: date
+  customer: { name: string, address: string }
+  items: [{ text: string, qty: number = 1, unit: string?, price: number }]
+---
+<style>
+.header { display: flex; justify-content: space-between; margin-bottom: 10mm; }
+.brand { font-size: 16pt; font-weight: bold; }
+.muted { color: var(--muted); font-size: 9pt; }
+</style>
+
+<A4>
+  <comp class="header">
+    <comp>
+      <comp class="brand">Studio North LLC</comp>
+      <comp class="muted">123 Main St · New York, NY 10001</comp>
+    </comp>
+    <comp>
+      **Invoice #{number}**\
+      Date: {date | date}
+    </comp>
+  </comp>
+
+  **Bill to:**\
+  {customer.name}\
+  {customer.address}
+
+  <line-items items={items} vat={0} currency="USD"/>
+
+  <bank-details
+    holder="Studio North LLC"
+    bank="First National Bank"
+    iban="US00 0000 0000 0000 0000 00"
+    reference={f"Invoice {number}"}
+    due_days={14}
+  />
+</A4>

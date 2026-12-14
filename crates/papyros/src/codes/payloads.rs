@@ -91,6 +91,10 @@ pub fn build_epc(p: &Object) -> Result<String, String> {
     if structured_ref.chars().count() > 35 {
         return Err(format!("GiroCode `structured_ref` exceeds 35 characters (got {})", structured_ref.chars().count()));
     }
+    let structured_ref = structured_ref.replace(' ', "");
+    if structured_ref.len() >= 2 && structured_ref[..2].eq_ignore_ascii_case("RF") {
+        validate_rf_reference(&structured_ref)?;
+    }
     if reference.chars().count() > 140 {
         return Err(format!("GiroCode `reference` exceeds 140 characters (got {})", reference.chars().count()));
     }
@@ -110,7 +114,7 @@ pub fn build_epc(p: &Object) -> Result<String, String> {
         iban,
         amount_line,
         purpose,
-        sanitize(structured_ref),
+        sanitize(&structured_ref.to_ascii_uppercase()),
         sanitize(reference),
         sanitize(info),
     ];
@@ -118,7 +122,29 @@ pub fn build_epc(p: &Object) -> Result<String, String> {
     while lines.len() > 7 && lines.last().is_some_and(String::is_empty) {
         lines.pop();
     }
-    Ok(lines.join("\n"))
+    let payload = lines.join("\n");
+    // EPC069-12 §3: at most 331 bytes, so that the code fits QR version 13 at ECC level M
+    if payload.len() > 331 {
+        return Err(format!("GiroCode payload is {} bytes; EPC069-12 allows at most 331 (shorten `reference`/`info`)", payload.len()));
+    }
+    Ok(payload)
+}
+
+/// ISO 11649 structured creditor reference: `RF` + 2 check digits + 1–21 alphanumerics, Mod-97 = 1.
+pub fn validate_rf_reference(r: &str) -> Result<(), String> {
+    let r = r.to_ascii_uppercase();
+    let b = r.as_bytes();
+    if !(5..=25).contains(&b.len()) || !b[2].is_ascii_digit() || !b[3].is_ascii_digit() || !b[4..].iter().all(u8::is_ascii_alphanumeric) {
+        return Err(format!("invalid RF creditor reference `{r}` (expected RF + 2 check digits + up to 21 letters/digits)"));
+    }
+    let mut rem = 0u32;
+    for &ch in b[4..].iter().chain(&b[..4]) {
+        rem = if ch.is_ascii_digit() { (rem * 10 + (ch - b'0') as u32) % 97 } else { (rem * 100 + (ch - b'A' + 10) as u32) % 97 };
+    }
+    if rem != 1 {
+        return Err(format!("invalid RF creditor reference `{r}` (ISO 11649 check digits do not match)"));
+    }
+    Ok(())
 }
 
 /// ISO 13616 IBAN syntax + Mod-97 checksum validation.
@@ -154,10 +180,12 @@ pub fn build_wifi(p: &Object) -> Result<String, String> {
     let ssid = get_str(p, "ssid").ok_or_else(|| "Wi-Fi QR requires `ssid`".to_string())?;
     let auth_raw = get_str(p, "auth").unwrap_or("WPA");
     let auth = match auth_raw.to_ascii_uppercase().as_str() {
-        "WPA" | "WPA2" | "WPA3" | "WPA/WPA2" => "WPA",
+        "WPA" | "WPA2" | "WPA3" | "WPA/WPA2" | "WPA2/WPA3" => "WPA",
+        // WPA3-only networks (Simultaneous Authentication of Equals); WPA3 transition mode keeps `WPA`
+        "SAE" | "WPA3-SAE" | "WPA3SAE" => "SAE",
         "WEP" => "WEP",
         "NOPASS" | "NONE" | "OPEN" => "nopass",
-        other => return Err(format!("unknown Wi-Fi `auth` `{other}` (allowed: WPA, WEP, nopass)")),
+        other => return Err(format!("unknown Wi-Fi `auth` `{other}` (allowed: WPA, SAE, WEP, nopass)")),
     };
     let password = get_str(p, "password").unwrap_or("");
     let hidden = get_bool(p, "hidden");
@@ -191,7 +219,8 @@ pub fn build_vcard(p: &Object) -> Result<String, String> {
     if full.is_empty() {
         return Err("vCard QR requires `name` (or `first_name` / `last_name`)".into());
     }
-    let esc = |s: &str| s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace('\n', "\\n");
+    // RFC 2426 §4: escape backslash, `;`, `,` and line breaks in every text value
+    let esc = |s: &str| s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace("\r\n", "\\n").replace(['\n', '\r'], "\\n");
     let mut lines = vec!["BEGIN:VCARD".to_string(), "VERSION:3.0".to_string()];
     let (n_last, n_first) = if !last.is_empty() || !first.is_empty() {
         (last.to_string(), first.to_string())
@@ -209,16 +238,16 @@ pub fn build_vcard(p: &Object) -> Result<String, String> {
         lines.push(format!("TITLE:{}", esc(title)));
     }
     if let Some(phone) = get_str(p, "phone") {
-        lines.push(format!("TEL;TYPE=WORK,VOICE:{}", phone));
+        lines.push(format!("TEL;TYPE=WORK,VOICE:{}", esc(phone)));
     }
     if let Some(mobile) = get_str(p, "mobile") {
-        lines.push(format!("TEL;TYPE=CELL:{}", mobile));
+        lines.push(format!("TEL;TYPE=CELL:{}", esc(mobile)));
     }
     if let Some(email) = get_str(p, "email") {
-        lines.push(format!("EMAIL:{}", email));
+        lines.push(format!("EMAIL:{}", esc(email)));
     }
     if let Some(url) = get_str(p, "url") {
-        lines.push(format!("URL:{}", url));
+        lines.push(format!("URL:{}", esc(url)));
     }
     let street = get_str(p, "street").unwrap_or("");
     let city = get_str(p, "city").unwrap_or("");
@@ -295,7 +324,8 @@ fn ical_time(s: &str) -> Result<String, String> {
 pub fn build_event(p: &Object) -> Result<String, String> {
     let title = get_str(p, "title").ok_or_else(|| "Event QR requires `title`".to_string())?;
     let start = get_str(p, "start").ok_or_else(|| "Event QR requires `start`".to_string())?;
-    let esc = |s: &str| s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace('\n', "\\n");
+    // RFC 2426 §4: escape backslash, `;`, `,` and line breaks in every text value
+    let esc = |s: &str| s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace("\r\n", "\\n").replace(['\n', '\r'], "\\n");
     let mut lines = vec![
         "BEGIN:VEVENT".to_string(),
         format!("SUMMARY:{}", esc(title)),

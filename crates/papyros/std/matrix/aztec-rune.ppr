@@ -1,0 +1,23 @@
+---
+# Aztec-Rune (ISO/IEC 24778 §8): winziges 11×11-Symbol mit genau einem Wert 0–255,
+# z. B. für Sortier-, Fach- oder Stationskennungen.
+use: std/matrix/matrix-code
+props:
+  value: number
+  size: length = 8mm
+  color: string = "#000000"
+  background: string = "#ffffff"
+  quiet_zone: number = 2
+  frame: string = "none"
+  label: string?
+---
+<matrix-code
+  value={str(value)}
+  format="aztec-rune"
+  size={size}
+  color={color}
+  background={background}
+  quiet_zone={quiet_zone}
+  frame={frame}
+  label={label}
+/>

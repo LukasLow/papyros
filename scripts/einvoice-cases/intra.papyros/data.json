@@ -1,0 +1,35 @@
+{
+ "number": "T-intra",
+ "date": "2026-12-13",
+ "sender": {
+  "name": "Atelier Nord GmbH",
+  "street": "Speicherstraße 12",
+  "city": "20457 Hamburg",
+  "email": "buchhaltung@atelier-nord.example",
+  "phone": "+49 40 1234567",
+  "iban": "DE89 3704 0044 0532 0130 00",
+  "bic": "COBADEFFXXX",
+  "bank": "Commerzbank",
+  "vat_id": "DE298765432",
+  "tax_number": "22/123/45678"
+ },
+ "customer": {
+  "name": "Paris SARL",
+  "street": "Marktplatz 5",
+  "city": "75001 Paris",
+  "email": "rechnung@kunde.example",
+  "number": "K-17",
+  "country": "FR",
+  "vat_id": "FR12345678901"
+ },
+ "zugferd": "en16931",
+ "tax_category": "K",
+ "items": [
+  {
+   "text": "Maschine",
+   "qty": 1,
+   "unit": "Stk.",
+   "price": 5000
+  }
+ ]
+}

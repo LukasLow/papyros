@@ -27,5 +27,5 @@ props:
   customer={customer}
   items={items}
 >
-  Diese Rechnung enthält eine maschinenlesbare **XRechnung 3.0 / EN 16931** (`factur-x.xml`) als PDF/A-3b-Anhang.
+  Diese Rechnung enthält eine maschinenlesbare **XRechnung 3.0 / EN 16931** (`xrechnung.xml`) als PDF/A-3b-Anhang.
 </din5008-invoice>

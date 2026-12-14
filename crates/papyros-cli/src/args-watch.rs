@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use akku::cli::Matches;
+use akku::cli::{Arg, Command, Matches};
 use akku::http::{App, Response, ResponseBuilder, StatusCode};
 use papyros::{Diagnostic, Options, Prepared, Project};
 
@@ -282,7 +282,7 @@ const MAX_DATEIEN: usize = 4000;
 pub fn watch_roots(project: &Path, data: Option<&str>) -> Vec<PathBuf> {
     let mut roots = vec![project.to_path_buf()];
     // `--data -` (stdin) lässt sich beim nächsten Rebuild nicht erneut lesen.
-    if let Some(path) = data.filter(|d| *d != crate::STDIN) {
+    if let Some(path) = data.filter(|d| *d != crate::input::STDIN) {
         let path = PathBuf::from(path);
         if !roots.contains(&path) {
             roots.push(path);
@@ -394,13 +394,13 @@ fn rebuild(path: &Path, data: Option<&str>) {
     let start = Instant::now();
     let result = (|| -> Result<(Vec<u8>, Vec<String>, Vec<Diagnostic>), (Vec<Diagnostic>, Vec<Diagnostic>)> {
         let project = Project::open(path).map_err(|e| (vec![e], vec![]))?;
-        let data = crate::load_data(data).map_err(|e| (e, vec![]))?;
+        let data = crate::input::load_data(data).map_err(|e| (e, vec![]))?;
         let prepared = project.prepare().map_err(|e| (e, vec![]))?;
         // Vorschau = erster Lauf: Beispieldaten oder der erste Datensatz.
-        let opts = Options { data: data.runs().first().and_then(|(d, _)| *d), today: crate::today(), ..Default::default() };
+        let opts = Options { data: data.runs().first().and_then(|(d, _)| *d), today: crate::clock::today(), ..Default::default() };
         // PDF und SVG aus **einer** Kompilierung (Warnungen sonst doppelt).
         let (pdf, svgs, warnings) = build_preview(&prepared, &opts).map_err(|e| (e, vec![]))?;
-        let out_dir = crate::out_dir(path);
+        let out_dir = crate::args_build::out_dir(path);
         let _ = std::fs::create_dir_all(&out_dir);
         let name_data = opts.data.or(prepared.default_data());
         let file = out_dir.join(project.output_name(name_data, None));
@@ -413,22 +413,31 @@ fn rebuild(path: &Path, data: Option<&str>) {
         Ok((pdf, svgs, warnings)) => {
             let pages = svgs.len();
             apply_success(&mut s, pdf, svgs, ms, &warnings);
-            crate::print_diags(&warnings);
-            println!("\x1b[1;32m✓\x1b[0m rebuilt: {pages} {} in {ms} ms", if pages == 1 { "page" } else { "pages" });
+            crate::term::print_diags(&warnings);
+            crate::term::ok(format!("rebuilt: {pages} {} in {ms} ms", if pages == 1 { "page" } else { "pages" }));
         }
         Err((errors, warnings)) => {
             apply_warnings(&mut s, &warnings);
-            crate::print_diags(&errors);
+            crate::term::print_diags(&errors);
             apply_failure(&mut s, &errors);
         }
     }
+}
+
+pub fn command() -> Command {
+    Command::new("watch")
+        .about("Rebuild on every change with live browser preview")
+        .arg(Arg::positional("project").required(true))
+        .arg(Arg::option("data").short('d').long("data").value_name("FILE"))
+        .arg(Arg::option("host").long("host").default_value("127.0.0.1").help("Bind address (e.g. 0.0.0.0 in containers)"))
+        .arg(Arg::option("port").short('p').long("port").default_value("4242"))
 }
 
 pub fn run(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     let path = PathBuf::from(m.get_str("project").unwrap_or("."));
     let data = m.get_str("data").map(str::to_string);
     // stdin lässt sich beim nächsten Rebuild nicht erneut lesen.
-    if data.as_deref() == Some(crate::STDIN) {
+    if data.as_deref() == Some(crate::input::STDIN) {
         return Err(vec![
             Diagnostic::error("`--data -` (stdin) cannot be used with `watch`").hint("pass a data file – every change triggers a rebuild"),
         ]);

@@ -15,9 +15,9 @@ use:
 <A7 landscape={true} margin="5mm">
   <comp class="hdr">VERIFIZIERUNGSPFLICHTIGES ARZNEIMITTEL · FMD / EU 2016/161</comp>
   <comp class="row">
-    <gs1-datamatrix value="01041501234567891728063010LOT2612A^121SN9948271602" size="22mm"/>
+    <gs1-datamatrix value="01041501234567821728063010LOT2612A^121SN9948271602" size="22mm"/>
     <comp class="mono">
-      **PC (01):** 04150123456789\
+      **PC (01):** 04150123456782\
       **EXP (17):** 280630 (06/2028)\
       **LOT (10):** LOT2612A\
       **SN (21):** SN9948271602

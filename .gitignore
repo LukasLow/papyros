@@ -6,3 +6,9 @@ crates/papyros-wasm/pkg-node/
 /.worktrees/
 /.tmp/
 .DS_Store
+node_modules/
+*.vsix
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/

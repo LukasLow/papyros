@@ -9,7 +9,7 @@ use: std/norm/din5008-a
   date="13.12.2026"
   subject="Jahresabschlussprüfung 2026 – Terminabstimmung"
   info={{"Unser Zeichen": "BP-2026/412", "Durchwahl": "+49 30 9018-24", "E-Mail": "bergmann@kanzlei.example"}}
-  greeting="Sehr geehrte Damen und Herren,"
+  salutation="Sehr geehrte Damen und Herren,"
 >
   wie im Herbstgespräch vereinbart, möchten wir die Termine für die Vorprüfung und Hauptprüfung Ihres Jahresabschlusses 2026 frühzeitig festlegen.
 

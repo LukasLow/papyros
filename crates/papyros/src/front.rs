@@ -403,7 +403,7 @@ fn parse_ty(v: &Yaml) -> Result<(Ty, Option<String>, bool), String> {
                     return Err(format!("field name `{k}` is not a string ({})", yaml_type(k)));
                 };
                 if let Some(msg) = prop_name_problem(name, false) {
-                    return Err(format!("Feld `{name}`: {msg}"));
+                    return Err(format!("field `{name}`: {msg}"));
                 }
                 let (ty, default, optional) = parse_ty(v)?;
                 let required = default.is_none() && !optional;

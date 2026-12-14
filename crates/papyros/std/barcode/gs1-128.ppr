@@ -1,0 +1,30 @@
+---
+# GS1-128-Barcode (Code 128 mit FNC1) für SSCC-Palettenetiketten, GTIN, Charge, MHD & Co.
+# `value` in Klartextform `(00)340123450000000017` oder `(01)…(10)…(17)…`; Datenbezeichner,
+# Längen, Prüfziffern und Datumsangaben werden geprüft.
+use: std/barcode/barcode
+props:
+  value: string
+  width: length = 80mm
+  height: length = 16mm
+  color: string = "#000000"
+  background: string = "#ffffff"
+  quiet_zone: number = 10
+  show_text: bool = true
+  text: string?
+  frame: string = "none"
+  label: string?
+---
+<barcode
+  value={value}
+  format="gs1-128"
+  width={width}
+  height={height}
+  color={color}
+  background={background}
+  quiet_zone={quiet_zone}
+  show_text={show_text}
+  text={text}
+  frame={frame}
+  label={label}
+/>

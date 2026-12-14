@@ -27,6 +27,10 @@ pub struct SecurityPolicy {
     pub max_pages: Option<usize>,
     /// Maximum iterations per loop (`{#each}`, `range()`, comprehensions; `None` = unlimited).
     pub max_loop_iterations: Option<usize>,
+    /// Total iteration budget across **nested** loops, comprehensions and component calls
+    /// (product of the nested sequence lengths), also the maximum size of string/list
+    /// repetition (`"x" * n`). `None` = unlimited.
+    pub max_total_iterations: Option<usize>,
     /// Block Typst `World` reads of `.ppr`, `.json`, `.jsonl`, and `.ndjson` files
     /// so `std.read` cannot exfiltrate templates or raw data.
     pub block_source_reads: bool,
@@ -43,6 +47,8 @@ impl SecurityPolicy {
     pub const DEFAULT_SANDBOX_MAX_PAGES: usize = 100;
     /// Default loop iteration limit in [`SecurityPolicy::sandbox()`].
     pub const DEFAULT_SANDBOX_MAX_LOOP_ITERATIONS: usize = 10_000;
+    /// Default total iteration budget (nested loops, repetition) in [`SecurityPolicy::sandbox()`].
+    pub const DEFAULT_SANDBOX_MAX_TOTAL_ITERATIONS: usize = 1_000_000;
 
     /// Permissive policy: all features enabled, no artificial limits (default).
     pub const fn permissive() -> Self {
@@ -51,6 +57,7 @@ impl SecurityPolicy {
             allow_math_code: true,
             max_pages: None,
             max_loop_iterations: None,
+            max_total_iterations: None,
             block_source_reads: false,
         }
     }
@@ -59,13 +66,14 @@ impl SecurityPolicy {
     /// - `<typst>` disabled in user files (built-in `std/` components keep working)
     /// - `#...` code execution disabled inside user math blocks
     /// - `std.read` of `.ppr` / `.json` / `.jsonl` files blocked
-    /// - `max_pages = 100`, `max_loop_iterations = 10_000`
+    /// - `max_pages = 100`, `max_loop_iterations = 10_000`, `max_total_iterations = 1_000_000`
     pub const fn sandbox() -> Self {
         Self {
             typst: TypstPolicy::StdOnly,
             allow_math_code: false,
             max_pages: Some(Self::DEFAULT_SANDBOX_MAX_PAGES),
             max_loop_iterations: Some(Self::DEFAULT_SANDBOX_MAX_LOOP_ITERATIONS),
+            max_total_iterations: Some(Self::DEFAULT_SANDBOX_MAX_TOTAL_ITERATIONS),
             block_source_reads: true,
         }
     }
@@ -92,6 +100,11 @@ impl SecurityPolicy {
 
     pub const fn with_max_loop_iterations(mut self, max_loop_iterations: Option<usize>) -> Self {
         self.max_loop_iterations = max_loop_iterations;
+        self
+    }
+
+    pub const fn with_max_total_iterations(mut self, max_total_iterations: Option<usize>) -> Self {
+        self.max_total_iterations = max_total_iterations;
         self
     }
 

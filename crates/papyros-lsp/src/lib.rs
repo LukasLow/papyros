@@ -11,8 +11,7 @@ use std::io::{self, BufReader, BufWriter};
 
 /// Run the papyros LSP server over stdin/stdout until the client exits.
 pub fn run_stdio() -> io::Result<()> {
-    let stdin = io::stdin();
     let stdout = io::stdout();
     let mut server = server::Server::new();
-    server.run(BufReader::new(stdin.lock()), BufWriter::new(stdout.lock()))
+    server.run(BufReader::new(io::stdin()), BufWriter::new(stdout.lock()))
 }

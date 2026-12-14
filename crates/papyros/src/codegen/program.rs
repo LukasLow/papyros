@@ -14,6 +14,11 @@ impl<'a> Gen<'a> {
             Some(limit) => self.w(&format!("#let __pp_max_iter = {limit}\n")),
             None => self.w("#let __pp_max_iter = none\n"),
         }
+        match self.security.max_total_iterations {
+            Some(limit) => self.w(&format!("#let __pp_max_total = {limit}\n")),
+            None => self.w("#let __pp_max_total = none\n"),
+        }
+        self.w("#let __pp_budget = __pp_max_total\n");
         // Farbtabelle aus `value.rs` – eine Quelle für Rust und Typst.
         self.w(&crate::value::typst_named_colors());
         self.w(PRELUDE);

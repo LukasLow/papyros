@@ -124,6 +124,20 @@ pub fn parse_today(today: Option<String>) -> Result<Option<(i32, u8, u8)>, Strin
         .ok_or_else(|| format!("today: invalid date \"{t}\" – expected YYYY-MM-DD"))
 }
 
+/// `today` from the caller, otherwise the browser's local date (`new Date()`), so `today`,
+/// PDF timestamps and PDF/A attachment dates are real instead of a placeholder.
+fn today_or_now(today: Option<String>) -> Result<Option<(i32, u8, u8)>, JsValue> {
+    let parsed = parse_today(today).map_err(js_single_err)?;
+    #[cfg(target_arch = "wasm32")]
+    {
+        if parsed.is_none() {
+            let d = js_sys::Date::new_0();
+            return Ok(Some((d.get_full_year() as i32, (d.get_month() + 1) as u8, d.get_date() as u8)));
+        }
+    }
+    Ok(parsed)
+}
+
 /// Convert text directly to bytes without an extra JS copy.
 pub fn text_to_bytes(s: &str) -> Vec<u8> {
     s.as_bytes().to_vec()
@@ -241,6 +255,18 @@ pub fn parse_security_json(val: &Json) -> Result<SecurityPolicy, String> {
                 Some(i as usize)
             }
             _ => return Err("security.maxLoopIterations: expected non-negative integer or null".into()),
+        };
+    }
+    if let Some(v) = obj.get("maxTotalIterations") {
+        policy.max_total_iterations = match v {
+            Json::Null => None,
+            Json::Number(n) => {
+                let Some(i) = n.as_i64().filter(|&i| i >= 0) else {
+                    return Err("security.maxTotalIterations: expected non-negative integer or null".into());
+                };
+                Some(i as usize)
+            }
+            _ => return Err("security.maxTotalIterations: expected non-negative integer or null".into()),
         };
     }
     if let Some(b) = obj.get("blockSourceReads").and_then(Json::as_bool) {
@@ -424,7 +450,7 @@ impl Prepared {
     /// Render the prepared project to PDF (`Uint8Array`).
     pub fn render(&self, data: JsValue, today: Option<String>) -> Result<Vec<u8>, JsValue> {
         let data = parse_data(&data)?;
-        let today = parse_today(today).map_err(js_single_err)?;
+        let today = today_or_now(today)?;
         let opts = Options {
             data: data.as_ref(),
             today,
@@ -440,7 +466,7 @@ impl Prepared {
     #[wasm_bindgen(js_name = renderSvg)]
     pub fn render_svg(&self, data: JsValue, today: Option<String>) -> Result<Array, JsValue> {
         let data = parse_data(&data)?;
-        let today = parse_today(today).map_err(js_single_err)?;
+        let today = today_or_now(today)?;
         let opts = Options { data: data.as_ref(), today, security: self.security, ..Default::default() };
         self.inner.render_svg(&opts).map(|o| strings_to_js_array(o.pages)).map_err(js_err)
     }
@@ -448,7 +474,7 @@ impl Prepared {
     /// Validate the prepared project and return `{ ok: boolean, diagnostics: Diagnostic[] }`.
     pub fn check(&self, data: JsValue, today: Option<String>) -> Result<JsValue, JsValue> {
         let data = parse_data(&data)?;
-        let today = parse_today(today).map_err(js_single_err)?;
+        let today = today_or_now(today)?;
         let opts = Options {
             data: data.as_ref(),
             today,
@@ -477,7 +503,7 @@ impl Prepared {
     #[wasm_bindgen(js_name = typstSource)]
     pub fn typst_source(&self, data: JsValue, today: Option<String>) -> Result<String, JsValue> {
         let data = parse_data(&data)?;
-        let today = parse_today(today).map_err(js_single_err)?;
+        let today = today_or_now(today)?;
         self.inner.typst_source(&Options { data: data.as_ref(), today, security: self.security, ..Default::default() }).map_err(js_err)
     }
 
@@ -485,7 +511,7 @@ impl Prepared {
     #[wasm_bindgen(js_name = extractText)]
     pub fn extract_text(&self, data: JsValue, today: Option<String>) -> Result<Array, JsValue> {
         let data = parse_data(&data)?;
-        let today = parse_today(today).map_err(js_single_err)?;
+        let today = today_or_now(today)?;
         self.inner.extract_text(&Options { data: data.as_ref(), today, security: self.security, ..Default::default() }).map(strings_to_js_array).map_err(js_err)
     }
 
@@ -512,14 +538,14 @@ impl Prepared {
 
 fn run_pdf(project: Project, data: &JsValue, today: Option<String>) -> Result<Vec<u8>, JsValue> {
     let data = parse_data(data)?;
-    let today = parse_today(today).map_err(js_single_err)?;
+    let today = today_or_now(today)?;
     let opts = Options { data: data.as_ref(), today, ..Default::default() };
     project.render(&opts).map(|o| o.pdf).map_err(js_err)
 }
 
 fn run_svg(project: Project, data: &JsValue, today: Option<String>) -> Result<Array, JsValue> {
     let data = parse_data(data)?;
-    let today = parse_today(today).map_err(js_single_err)?;
+    let today = today_or_now(today)?;
     let opts = Options { data: data.as_ref(), today, ..Default::default() };
     project.render_svg(&opts).map(|o| strings_to_js_array(o.pages)).map_err(js_err)
 }
@@ -572,7 +598,7 @@ pub fn check(files: JsValue, data: JsValue, today: Option<String>) -> Result<JsV
         Err(e) => return Ok(json_to_js(&check_result_json(false, &[e]))),
     };
     let data = parse_data(&data)?;
-    let today = parse_today(today).map_err(js_single_err)?;
+    let today = today_or_now(today)?;
     let opts = Options { data: data.as_ref(), today, ..Default::default() };
     let res = match project.check(&opts) {
         Ok(warnings) => check_result_json(true, &warnings),

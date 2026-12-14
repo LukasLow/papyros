@@ -1,5 +1,6 @@
 ---
-# Code-39-Barcode (ISO/IEC 16388; alphanumerisch mit optionaler Mod-43-Prüfziffer).
+# Code-39-Barcode (ISO/IEC 16388; alphanumerisch mit optionaler Mod-43-Prüfziffer;
+# `full_ascii={true}` kodiert Kleinbuchstaben und Sonderzeichen als Zeichenpaare).
 use: std/barcode/barcode
 props:
   value: string
@@ -11,6 +12,7 @@ props:
   show_text: bool = true
   text: string?
   check_digit: bool = false
+  full_ascii: bool = false
   frame: string = "none"
   label: string?
 ---
@@ -25,6 +27,7 @@ props:
   show_text={show_text}
   text={text}
   check_digit={check_digit}
+  full_ascii={full_ascii}
   frame={frame}
   label={label}
 />

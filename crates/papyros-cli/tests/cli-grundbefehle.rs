@@ -1,6 +1,6 @@
 //! Grundbefehle der CLI: `build`, `check`, `new <vorlage>` und `std`.
 //!
-//! Die Vorlagen aus `papyros new` sind der schnellste End-to-End-Test der CLI:
+//! Die Vorlagen aus `papyros init` sind der schnellste End-to-End-Test der CLI:
 //! sie benutzen std/-Komponenten, `Include`-Muster, Beispiel-JSON und CSS – wenn
 //! eine dieser Vorlagen nicht mehr baut, bricht hier der erste Test.
 //!
@@ -11,8 +11,8 @@ use std::process::{Command, Output};
 
 const BIN: &str = env!("CARGO_BIN_EXE_papyros");
 
-/// Alle Vorlagen von `papyros new` (Reihenfolge wie im Hinweis der CLI).
-const VORLAGEN: [&str; 6] = ["empty", "letter", "invoice", "thesis", "report", "flyer"];
+/// Alle Vorlagen von `papyros init` (Reihenfolge wie im Hinweis der CLI).
+const VORLAGEN: [&str; 7] = ["behoerdenantwort", "empty", "flyer", "invoice", "letter", "report", "thesis"];
 
 /// Wurzel für einen Test: frischer Ordner unter `temp`.
 fn wurzel(name: &str) -> PathBuf {
@@ -160,16 +160,16 @@ fn check_prueft_bei_jsonl_jeden_datensatz() {
     assert!(fehler.contains("name"), "die Meldung nennt das Feld nicht: {fehler}");
 }
 
-// ----------------------------------------------------------------------- new
+// ---------------------------------------------------------------------- init
 
 #[test]
 fn jede_vorlage_legt_ein_baubares_projekt_an() {
     let w = wurzel("new");
     for vorlage in VORLAGEN {
         let ziel = w.join(vorlage);
-        let out = aufruf(&["new", vorlage, ziel.to_str().unwrap()]);
-        assert!(out.status.success(), "new {vorlage} scheiterte: {}", stderr(&out));
-        assert!(ziel.join("+document.ppr").exists(), "new {vorlage} hat kein +document.ppr angelegt");
+        let out = aufruf(&["init", vorlage, ziel.to_str().unwrap()]);
+        assert!(out.status.success(), "init {vorlage} scheiterte: {}", stderr(&out));
+        assert!(ziel.join("+document.ppr").exists(), "init {vorlage} hat kein +document.ppr angelegt");
 
         let out = aufruf(&["build", ziel.to_str().unwrap()]);
         assert!(out.status.success(), "Vorlage {vorlage} baut nicht: {}", stderr(&out));
@@ -194,7 +194,7 @@ fn new_mit_unbekannter_vorlage_nennt_die_auswahl() {
     let w = wurzel("new-unbekannt");
     let ziel = w.join("projekt");
 
-    let out = aufruf(&["new", "quatsch", ziel.to_str().unwrap()]);
+    let out = aufruf(&["init", "quatsch", ziel.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "unbekannte Vorlage muss scheitern");
     assert!(fehler.contains("unknown template"), "expected clear message: {fehler}");
@@ -210,11 +210,30 @@ fn new_ueberschreibt_kein_vorhandenes_verzeichnis() {
     let ziel = w.join("projekt");
     std::fs::write(&ziel, "ich bin eine Datei").expect("Datei anlegen");
 
-    let out = aufruf(&["new", "letter", ziel.to_str().unwrap()]);
+    let out = aufruf(&["init", "letter", ziel.to_str().unwrap()]);
     let fehler = stderr(&out);
     assert!(!out.status.success(), "ein vorhandenes Ziel muss scheitern");
     assert!(fehler.contains("already exists"), "expected clear message: {fehler}");
     assert_eq!(std::fs::read_to_string(&ziel).unwrap(), "ich bin eine Datei", "die vorhandene Datei bleibt unangetastet");
+}
+
+#[test]
+fn init_ohne_vorlage_listet_alle_vorlagen_mit_titel() {
+    let out = aufruf(&["init"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = stdout(&out);
+    for vorlage in VORLAGEN {
+        assert!(text.contains(vorlage), "`{vorlage}` fehlt in der Liste: {text}");
+    }
+    assert!(text.contains("Antwort an eine Behörde"), "Titel aus dem Frontmatter fehlt: {text}");
+}
+
+#[test]
+fn init_ohne_ziel_legt_vorlage_punkt_papyros_an() {
+    let w = wurzel("init-ziel");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_papyros")).current_dir(&w).args(["init", "letter"]).output().unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(w.join("letter.papyros").join("+document.ppr").is_file(), "Standardziel ist <vorlage>.papyros");
 }
 
 // ----------------------------------------------------------------------- std

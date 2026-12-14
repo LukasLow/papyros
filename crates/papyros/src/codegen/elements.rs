@@ -327,7 +327,17 @@ impl<'a> Gen<'a> {
             }
         };
 
+        // Typst resolves the attachment path relative to the generated main file
+        // (`/.papyros/main.typ`); a root-absolute path keeps the embedded file name
+        // exactly as written (`factur-x.xml`, not `.papyros/factur-x.xml`).
         let name_code = match el.attr("name").map(|a| &a.value) {
+            Some(AttrValue::Str(s)) => Some(quote(&format!("/{}", s.trim_start_matches('/')))),
+            Some(AttrValue::Expr(e)) => {
+                Some(format!("(\"/\" + __pp_str(({})).trim(\"/\", at: start))", self.expr(ctx.file, el.line, e)))
+            }
+            _ => None,
+        };
+        let desc_default = match el.attr("name").map(|a| &a.value) {
             Some(AttrValue::Str(s)) => Some(quote(s)),
             Some(AttrValue::Expr(e)) => Some(format!("__pp_str(({}))", self.expr(ctx.file, el.line, e))),
             _ => None,
@@ -369,7 +379,7 @@ impl<'a> Gen<'a> {
                 AttrValue::Flag => quote(""),
             };
             named_args.push(format!("description: {v}"));
-        } else if let Some(ref nc) = name_code {
+        } else if let Some(ref nc) = desc_default {
             named_args.push(format!("description: {nc}"));
         } else if let Some(s) = static_src {
             named_args.push(format!("description: {}", quote(s)));

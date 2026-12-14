@@ -1,0 +1,20 @@
+---
+title: The Effect of X on Y
+author: Alex Morgan
+citation-style: apa
+use:
+  - std/norm/thesis
+  - std/comp/title-page
+  - std/comp/toc
+  - std/comp/bibliography
+  - references.bib
+---
+<Thesis title="The Effect of X on Y">
+  <title-page title="The Effect of X on Y" subtitle="Research Paper" author="Alex Morgan" date="Fall 2026"/>
+
+  <toc/>
+
+  <Include src="chapters/*.ppr"/>
+
+  <bibliography/>
+</Thesis>

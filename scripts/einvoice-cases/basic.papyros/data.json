@@ -1,0 +1,39 @@
+{
+ "number": "T-basic",
+ "date": "2026-12-13",
+ "sender": {
+  "name": "Atelier Nord GmbH",
+  "street": "Speicherstraße 12",
+  "city": "20457 Hamburg",
+  "email": "buchhaltung@atelier-nord.example",
+  "phone": "+49 40 1234567",
+  "iban": "DE89 3704 0044 0532 0130 00",
+  "bic": "COBADEFFXXX",
+  "bank": "Commerzbank",
+  "vat_id": "DE298765432",
+  "tax_number": "22/123/45678"
+ },
+ "customer": {
+  "name": "Kunde GmbH",
+  "street": "Marktplatz 5",
+  "city": "80331 München",
+  "email": "rechnung@kunde.example",
+  "number": "K-17"
+ },
+ "zugferd": "basic",
+ "items": [
+  {
+   "text": "Beratung",
+   "qty": 4,
+   "unit": "Std.",
+   "price": 125.0
+  },
+  {
+   "text": "Fachbuch",
+   "qty": 2,
+   "unit": "Stk.",
+   "price": 24.9,
+   "vat": 7
+  }
+ ]
+}

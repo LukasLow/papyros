@@ -1,0 +1,67 @@
+[package]
+name = "papyros-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+# Eigenständiges Paket (nicht Teil des Workspaces): `cargo +nightly fuzz run <target>`.
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+papyros = { path = "../crates/papyros" }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "parse_and_codegen"
+path = "fuzz_targets/parse_and_codegen.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compile_sandboxed"
+path = "fuzz_targets/compile_sandboxed.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "expr"
+path = "fuzz_targets/expr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fmt"
+path = "fuzz_targets/fmt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zip"
+path = "fuzz_targets/zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "codes"
+path = "fuzz_targets/codes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zugferd"
+path = "fuzz_targets/zugferd.rs"
+test = false
+doc = false
+bench = false

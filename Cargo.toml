@@ -3,14 +3,14 @@ resolver = "3"
 members = ["crates/papyros", "crates/papyros-lsp", "crates/papyros-cli", "crates/papyros-wasm"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/LukasLow/papyros"
 
 [workspace.dependencies]
-papyros = { path = "crates/papyros" }
-papyros-lsp = { path = "crates/papyros-lsp" }
+papyros = { path = "crates/papyros", version = "0.0.1" }
+papyros-lsp = { path = "crates/papyros-lsp", version = "0.0.1" }
 akku = { version = "0.0.2", default-features = false }
 typst = "0.15.1"
 typst-pdf = "0.15.1"
