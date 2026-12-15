@@ -7,6 +7,19 @@ use super::util::{align_kw, args, pagebreak, pseudo_file, typst_ident_ok, wrap_e
 impl<'a> Gen<'a> {
     /// Kinder eines Grid/Flex-Containers als Array-Elemente.
     pub(super) fn cells(&mut self, ctx: &Ctx, children: &[Block]) {
+        self.cells_inner(ctx, children, None, &mut 0);
+    }
+
+    /// Wie [`Self::cells`], markiert aber Kinder in `auto`-Spalten eines Grids mit
+    /// `in_flex = true`, damit synthetisches `width: 100%` keine `fr`-Nachbarspalte verdrängt.
+    pub(super) fn cells_with_tracks(&mut self, ctx: &Ctx, children: &[Block], auto_tracks: &[bool]) {
+        self.cells_inner(ctx, children, Some(auto_tracks), &mut 0);
+    }
+
+    fn cells_inner<'b>(&mut self, ctx: &Ctx<'b>, children: &[Block], auto_tracks: Option<&[bool]>, col_idx: &mut usize) {
+        let is_auto = |col: usize| -> bool {
+            auto_tracks.is_some_and(|tracks| !tracks.is_empty() && tracks[col % tracks.len()])
+        };
         for child in children {
             // Wie in CSS: in einer Zeile wird jedes Element eine Zelle,
             // zusammenhängender Text dazwischen eine eigene (anonyme) Zelle.
@@ -45,7 +58,7 @@ impl<'a> Gen<'a> {
                         }
                     }
                     flush(&mut run, &mut blocks);
-                    self.cells(ctx, &blocks);
+                    self.cells_inner(ctx, &blocks, auto_tracks, col_idx);
                     continue;
                 }
             }
@@ -108,17 +121,19 @@ impl<'a> Gen<'a> {
                         let rowspan = span.and_then(|s| s.rowspan.clone());
                         if colspan.is_some() || rowspan.is_some() {
                             let mut a = vec![];
-                            if let Some(c) = colspan {
+                            if let Some(ref c) = colspan {
                                 a.push(format!("colspan: {c}"));
                             }
-                            if let Some(r) = rowspan {
+                            if let Some(ref r) = rowspan {
                                 a.push(format!("rowspan: {r}"));
                             }
                             self.w(&format!("std.grid.cell({})[", a.join(", ")));
                         } else {
                             self.w("[");
                         }
-                        self.block_styled(ctx, child, styled.as_ref());
+                        let cctx = if is_auto(*col_idx) { Ctx { in_flex: true, ..*ctx } } else { *ctx };
+                        *col_idx += colspan.as_deref().and_then(|c| c.parse::<usize>().ok()).unwrap_or(1);
+                        self.block_styled(&cctx, child, styled.as_ref());
                         self.w("], ");
                     }
                     // Ein <svg> mit `display: none` belegt ebenfalls keine Zelle.
@@ -135,19 +150,25 @@ impl<'a> Gen<'a> {
                         if styled.as_ref().is_some_and(|s| s.display == Display::None) {
                             continue;
                         }
+                        let cctx = if is_auto(*col_idx) { Ctx { in_flex: true, ..*ctx } } else { *ctx };
+                        *col_idx += 1;
                         self.w("[");
-                        self.block_styled(ctx, child, styled.as_ref());
+                        self.block_styled(&cctx, child, styled.as_ref());
                         self.w("], ");
                     }
                     _ => {
+                        let cctx = if is_auto(*col_idx) { Ctx { in_flex: true, ..*ctx } } else { *ctx };
+                        *col_idx += 1;
                         self.w("[");
-                        self.block(ctx, child);
+                        self.block(&cctx, child);
                         self.w("], ");
                     }
                 },
                 _ => {
+                    let cctx = if is_auto(*col_idx) { Ctx { in_flex: true, ..*ctx } } else { *ctx };
+                    *col_idx += 1;
                     self.w("[");
-                    self.block(ctx, child);
+                    self.block(&cctx, child);
                     self.w("], ");
                 }
             }
@@ -256,14 +277,14 @@ impl<'a> Gen<'a> {
         // Kopfzeilen-Anzahl für `(x, y) => ...`-Regeln bestimmen
         let header_rows = count_thead_rows(&el.children);
 
-        // Spaltenbreiten ermitteln: 1. `table-columns`/`grid-template-columns`, 2. Zell-`width` der ersten Zeile, 3. Spaltenzahl
+        // Spaltenbreiten ermitteln: 1. `table-columns`/`grid-template-columns`, 2. Zell-`width` der ersten Zeile, 3. Spaltenzahl (statisch oder dynamisch bei `{#each}`/`{#if}` in `<tr>`)
         let cols_expr = if let Some(c) = &tbl_s.grid_columns {
             c.clone()
         } else {
             let inferred = self.infer_table_columns(ctx, &el.children);
             inferred.unwrap_or_else(|| {
-                let n = count_first_row_cols(&el.children).max(1);
-                format!("if __pp_table_cols != none {{ __pp_table_cols }} else {{ {n} }}")
+                let count = self.first_row_cols_expr(ctx, &el.children);
+                format!("if __pp_table_cols != none {{ __pp_table_cols }} else {{ {count} }}")
             })
         };
 
@@ -454,6 +475,9 @@ impl<'a> Gen<'a> {
     /// Spaltenbreiten aus `width` der `<th>`/`<td>`-Zellen der ersten Zeile ableiten (falls mindestens eine gesetzt ist).
     fn infer_table_columns(&mut self, ctx: &Ctx, children: &[Block]) -> Option<String> {
         let first_tr = find_first_tr(children)?;
+        if row_has_dynamic_cells(&first_tr.children) {
+            return None;
+        }
         let cells = collect_direct_cells(&first_tr.children);
         if cells.is_empty() {
             return None;
@@ -1006,11 +1030,168 @@ fn static_span(el: &Element, name: &str) -> Option<usize> {
     el.attr_str(name)?.trim().parse::<usize>().ok().filter(|&n| n >= 1)
 }
 
-fn count_first_row_cols(children: &[Block]) -> usize {
-    let Some(tr) = find_first_tr(children) else { return 1 };
-    let mut cols = 0;
-    for cell in collect_direct_cells(&tr.children) {
-        cols += static_span(cell, "colspan").unwrap_or(1);
+fn row_has_dynamic_cells(children: &[Block]) -> bool {
+    unwrap_inline_table_blocks(children).iter().any(|b| {
+        matches!(b, Block::Item(it) if matches!(it.as_ref(), Item::Each { .. } | Item::If { .. }))
+    })
+}
+
+enum RowCols {
+    Static(usize),
+    Dynamic(String),
+}
+
+struct EnclosingLoop<'a> {
+    list: &'a str,
+    item: &'a str,
+    index: Option<&'a str>,
+    line: usize,
+}
+
+fn find_first_tr_with_loops<'a>(children: &'a [Block], loops: &mut Vec<EnclosingLoop<'a>>) -> Option<&'a Element> {
+    for b in children {
+        match b {
+            Block::Paragraph { body, .. } => {
+                for i in body {
+                    if let Inline::Item(item) = i
+                        && let Some(tr) = find_first_tr_in_item_with_loops(item, loops)
+                    {
+                        return Some(tr);
+                    }
+                }
+            }
+            Block::Item(item) => {
+                if let Some(tr) = find_first_tr_in_item_with_loops(item, loops) {
+                    return Some(tr);
+                }
+            }
+            _ => {}
+        }
     }
-    cols.max(1)
+    None
+}
+
+fn find_first_tr_in_item_with_loops<'a>(item: &'a Item, loops: &mut Vec<EnclosingLoop<'a>>) -> Option<&'a Element> {
+    match item {
+        Item::Element(el) => match el.name.to_ascii_lowercase().as_str() {
+            "tr" => Some(el),
+            "thead" | "tbody" | "tfoot" => find_first_tr_with_loops(&el.children, loops),
+            _ => None,
+        },
+        Item::Each { list, item: var, index, body, line } => {
+            loops.push(EnclosingLoop { list, item: var, index: index.as_deref(), line: *line });
+            if let Some(tr) = find_first_tr_with_loops(body, loops) {
+                return Some(tr);
+            }
+            loops.pop();
+            None
+        }
+        Item::If { branches, otherwise, .. } => {
+            for (_, body) in branches {
+                if let Some(tr) = find_first_tr_with_loops(body, loops) {
+                    return Some(tr);
+                }
+            }
+            otherwise.as_deref().and_then(|o| find_first_tr_with_loops(o, loops))
+        }
+        _ => None,
+    }
+}
+
+impl<'a> Gen<'a> {
+    /// Spaltenzahl der ersten `<tr>`-Zeile als Typst-Ausdruck: bei rein statischen Zellen
+    /// eine Ganzzahl (`3`), bei `{#each}`/`{#if}` in `<tr>` ein Laufzeitausdruck (mind. 1).
+    fn first_row_cols_expr(&mut self, ctx: &Ctx, children: &[Block]) -> String {
+        let mut loops = vec![];
+        let Some(tr) = find_first_tr_with_loops(children, &mut loops) else {
+            return "1".into();
+        };
+        match self.row_cols_expr(ctx, &tr.children) {
+            RowCols::Static(n) => n.max(1).to_string(),
+            RowCols::Dynamic(mut expr) => {
+                for lp in loops.iter().rev() {
+                    if !typst_ident_ok(lp.item) || lp.index.is_some_and(|i| !typst_ident_ok(i)) {
+                        return "1".into();
+                    }
+                    let l = self.expr(ctx.file, lp.line, lp.list);
+                    let idx_bind = lp.index.map(|i| format!("let {i} = 0; ")).unwrap_or_default();
+                    expr = format!(
+                        "{{ let __pp_r = __pp_iter({l}, budget: __pp_budget); if __pp_r.len() == 0 {{ 1 }} else {{ let {} = __pp_r.at(0); {idx_bind}({expr}) }} }}",
+                        lp.item
+                    );
+                }
+                format!("std.calc.max(1, {expr})")
+            }
+        }
+    }
+
+    fn row_cols_expr(&mut self, ctx: &Ctx, blocks: &[Block]) -> RowCols {
+        let mut stat = 0usize;
+        let mut dyns: Vec<String> = vec![];
+        for b in unwrap_inline_table_blocks(blocks) {
+            let Block::Item(item) = b else { continue };
+            match item.as_ref() {
+                Item::Element(el) if el.name.eq_ignore_ascii_case("th") || el.name.eq_ignore_ascii_case("td") => {
+                    if let Some(AttrValue::Expr(e)) = el.attr("colspan").map(|a| &a.value) {
+                        let ce = self.expr(ctx.file, el.line, e);
+                        dyns.push(format!("std.calc.max(1, std.int(({ce})))"));
+                    } else {
+                        stat += static_span(el, "colspan").unwrap_or(1);
+                    }
+                }
+                Item::Each { list, item: var, index, body, line } => {
+                    if !typst_ident_ok(var) || index.as_ref().is_some_and(|i| !typst_ident_ok(i)) {
+                        continue;
+                    }
+                    let l = self.expr(ctx.file, *line, list);
+                    match self.row_cols_expr(&ctx.conditional(), body) {
+                        RowCols::Static(0) => {}
+                        RowCols::Static(1) => dyns.push(format!("__pp_iter({l}, budget: __pp_budget).len()")),
+                        RowCols::Static(k) => dyns.push(format!("(__pp_iter({l}, budget: __pp_budget).len() * {k})")),
+                        RowCols::Dynamic(d) => {
+                            let loop_head = match index {
+                                Some(i) => format!("for ({i}, {var}) in __pp_s.enumerate()"),
+                                None => format!("for {var} in __pp_s"),
+                            };
+                            dyns.push(format!(
+                                "{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_n = 0; {loop_head} {{ __pp_n += ({d}) }}; __pp_n }}"
+                            ));
+                        }
+                    }
+                }
+                Item::If { branches, otherwise, line } => {
+                    let mut code = String::new();
+                    for (i, (cond, body)) in branches.iter().enumerate() {
+                        let c = self.expr(ctx.file, *line, cond);
+                        let part = match self.row_cols_expr(&ctx.conditional(), body) {
+                            RowCols::Static(n) => n.to_string(),
+                            RowCols::Dynamic(d) => d,
+                        };
+                        if i > 0 {
+                            code.push_str(" else ");
+                        }
+                        code.push_str(&format!("if __pp_truthy({c}) {{ {part} }}"));
+                    }
+                    let els = match otherwise {
+                        Some(o) => match self.row_cols_expr(&ctx.conditional(), o) {
+                            RowCols::Static(n) => n.to_string(),
+                            RowCols::Dynamic(d) => d,
+                        },
+                        None => "0".into(),
+                    };
+                    code.push_str(&format!(" else {{ {els} }}"));
+                    dyns.push(format!("({code})"));
+                }
+                _ => {}
+            }
+        }
+        if dyns.is_empty() {
+            RowCols::Static(stat)
+        } else {
+            if stat > 0 {
+                dyns.insert(0, stat.to_string());
+            }
+            RowCols::Dynamic(dyns.join(" + "))
+        }
+    }
 }

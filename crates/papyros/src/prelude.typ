@@ -287,6 +287,27 @@
 // Mehrzeilige Texte aus Props: ein echtes oder geschriebenes "\n" wird zum Zeilenumbruch.
 #let __pp_lines(s) = std.str(s).replace("\\n", "\n").split("\n").map(l => l.trim()).filter(l => l != "").join(std.linebreak())
 #let __pp_f_lines(s, ..a) = __pp_lines(s)
+// Spaltentext normalisieren (String, Zeilen-Array oder `{title?, lines}`-Objekt) für `std/comp/letter-footer`.
+#let __pp_col_text(c) = if c == none { "" } else if std.type(c) == std.array {
+  let lines = c.filter(x => x != none).map(__pp_str).map(l => l.trim()).filter(l => l != "")
+  if lines.len() == 0 { "" } else { lines.join("\n") }
+} else if std.type(c) == std.dictionary {
+  let parts = ()
+  if "title" in c and c.at("title") != none and __pp_str(c.at("title")).trim() != "" {
+    parts.push(__pp_str(c.at("title")).trim())
+  }
+  if "lines" in c and std.type(c.at("lines")) == std.array {
+    for l in c.at("lines") {
+      if l != none and __pp_str(l).trim() != "" { parts.push(__pp_str(l).trim()) }
+    }
+  }
+  if parts.len() == 0 { "" } else { parts.join("\n") }
+} else { __pp_str(c) }
+// Wert sicher in Inline-SVG einsetzen (Farben als Hex, XML-Sonderzeichen escapen).
+#let __pp_svg_val(x) = {
+  let s = if x == none { "" } else if std.type(x) == std.color { x.to-hex() } else { __pp_str(x) }
+  s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
+}
 // Seitenzahlen: `#set page(numbering: …)` in einer Komponente erreicht keine Seite,
 // weil der Komponenten-Block leer ist. `<page-number>` merkt sich das Format deshalb
 // in einem State, den die Fußzeile hier liest.

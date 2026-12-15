@@ -40,7 +40,15 @@ pub fn print_std() {
                 f.front
                     .props
                     .iter()
-                    .map(|p| format!("{}{}", p.name, if p.required { "" } else { "?" }))
+                    .map(|p| {
+                        let opt = if p.required { "" } else { "?" };
+                        let ty = p.ty.name();
+                        if ty.starts_with('[') || ty == "object" {
+                            format!("{}{opt}: {ty}", p.name)
+                        } else {
+                            format!("{}{opt}", p.name)
+                        }
+                    })
                     .collect::<Vec<_>>()
                     .join(", ")
             })

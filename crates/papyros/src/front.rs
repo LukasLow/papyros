@@ -176,8 +176,111 @@ fn line_of(yaml: &str, base: usize, key: &str) -> usize {
         .map_or(base, |i| base + i)
 }
 
+/// Quotet unquotierte `props:`-Default-Zeilen mit `:` (z. B. `signer: string = "Im Auftrag: K. Meier"`
+/// oder `sender: object = { name: "A" }`), damit YAML sie nicht als verschachteltes Mapping deutet.
+/// Erhält die Zeilenzahl 1:1 für genaue Fehlermeldungen.
+fn preprocess_props_yaml(yaml: &str) -> String {
+    let mut out = String::with_capacity(yaml.len() + 32);
+    let mut props_indent: Option<usize> = None;
+    for (idx, line) in yaml.split('\n').enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        let trimmed_cr = line.strip_suffix('\r').unwrap_or(line);
+        let cr = if line.ends_with('\r') { "\r" } else { "" };
+        let indent = trimmed_cr.bytes().take_while(|&b| b == b' ' || b == b'\t').count();
+        let rest = &trimmed_cr[indent..];
+
+        if rest.is_empty() || rest.starts_with('#') {
+            out.push_str(line);
+            continue;
+        }
+        if let Some(pi) = props_indent
+            && indent <= pi
+        {
+            props_indent = None;
+        }
+        if props_indent.is_none() {
+            if let Some(after) = rest.strip_prefix("props:") {
+                let after_t = after.trim();
+                if after_t.is_empty() || after_t.starts_with('#') {
+                    props_indent = Some(indent);
+                }
+            }
+            out.push_str(line);
+            continue;
+        }
+        if let Some(rewritten) = quote_prop_default_line(trimmed_cr, indent) {
+            out.push_str(&rewritten);
+            out.push_str(cr);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+/// Prüft eine Zeile innerhalb von `props:`: `<indent><name>: <typ> = <default mit ':'>`.
+fn quote_prop_default_line(line: &str, indent: usize) -> Option<String> {
+    let rest = &line[indent..];
+    if rest.starts_with('-') {
+        return None;
+    }
+    let colon = rest.find(':')?;
+    let key = &rest[..colon];
+    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return None;
+    }
+    let after_colon = &rest[colon + 1..];
+    if !after_colon.starts_with([' ', '\t']) {
+        return None;
+    }
+    let val_raw = strip_unquoted_yaml_comment(after_colon.trim());
+    if val_raw.is_empty() || val_raw.starts_with(['\'', '"', '|', '>', '&', '*']) {
+        return None;
+    }
+    let (ty_part, def_part) = split_default(val_raw);
+    let def_part = def_part?;
+    let ty_clean = ty_part.strip_suffix('?').unwrap_or(ty_part).trim();
+    let compound = val_raw.starts_with(['[', '{']);
+    if !compound && (!def_part.contains(':') || simple_ty(ty_clean).is_err()) {
+        return None;
+    }
+    let escaped = val_raw.replace('\\', "\\\\").replace('"', "\\\"");
+    Some(format!("{}{key}: \"{escaped}\"", &line[..indent]))
+}
+
+/// Entfernt einen YAML-Zeilenkommentar (` # ...`) außerhalb von Anführungszeichen.
+fn strip_unquoted_yaml_comment(s: &str) -> &str {
+    let bytes = s.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        match quote {
+            Some(q) => {
+                if c == b'\\' && q == b'"' {
+                    i += 2;
+                    continue;
+                }
+                if c == q {
+                    quote = None;
+                }
+            }
+            None => match c {
+                b'"' | b'\'' => quote = Some(c),
+                b'#' if i == 0 || bytes[i - 1].is_ascii_whitespace() => return s[..i].trim_end(),
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    s.trim_end()
+}
+
 pub fn parse(yaml: &str, base: usize, file: &str) -> Result<Front, Vec<Diagnostic>> {
-    let value = akku::yaml::parse(yaml).map_err(|e| {
+    let preprocessed = preprocess_props_yaml(yaml);
+    let value = akku::yaml::parse(&preprocessed).map_err(|e| {
         let line = base + e.line().saturating_sub(1) as usize;
         vec![Diagnostic::error(format!("invalid frontmatter YAML: {e}")).at(file, line)]
     })?;
@@ -403,6 +506,11 @@ fn parse_ty(v: &Yaml) -> Result<(Ty, Option<String>, bool), String> {
                     return Err(format!("field name `{k}` is not a string ({})", yaml_type(k)));
                 };
                 if let Some(msg) = prop_name_problem(name, false) {
+                    if name.contains('=') {
+                        return Err(format!(
+                            "field `{name}`: {msg} (if this is a default value containing `: `, wrap the prop definition in quotes, e.g. `'string = \"A: B\"'`)"
+                        ));
+                    }
                     return Err(format!("field `{name}`: {msg}"));
                 }
                 let (ty, default, optional) = parse_ty(v)?;
@@ -533,6 +641,15 @@ pub fn default_to_typst(d: &str, ty: &Ty, path: &str, errors: &mut Vec<String>) 
         Ok(None) => match crate::expr::translate(d) {
             Ok(code) => code,
             Err(msg) => {
+                // Inline-YAML-Objekte/-Listen als Default erlauben (`object = { name: "A" }`).
+                let trimmed = d.trim();
+                if matches!(ty, Ty::Object(_) | Ty::List(_) | Ty::Any)
+                    && trimmed.starts_with(['{', '['])
+                    && let Ok(yv) = akku::yaml::parse(trimmed)
+                {
+                    let jv = yaml_to_json(&yv);
+                    return value_to_typst(&jv, ty, path, errors);
+                }
                 errors.push(format!("`{path}`: default value `{d}` is not a valid expression: {msg}"));
                 "none".into()
             }

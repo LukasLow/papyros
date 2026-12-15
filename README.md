@@ -31,9 +31,9 @@ The repo is a flake: `packages.default` is the `papyros` CLI, including the lang
 
 ```sh
 # from a local checkout (e.g. a specific tag)
-nix profile install "git+file://$PWD?ref=v0.0.1"
+nix profile install "git+file://$PWD?ref=v0.0.2"
 # from a private GitHub repo over SSH
-nix profile install "git+ssh://git@github.com/LukasLow/papyros?ref=v0.0.1"
+nix profile install "git+ssh://git@github.com/LukasLow/papyros?ref=v0.0.2"
 # try it without installing
 nix run "git+file://$PWD" -- init invoice my.papyros
 # update / remove

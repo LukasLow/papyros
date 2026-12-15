@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.2 – 2026-12-15
+
+Bugfixes and usability improvements from real-world batch builds and multi-page document tests.
+
+### Layout & components
+- **`std/norm/din5008-invoice` / `std/comp/bank-details` (`girocode={true}`):** Fixed text and QR-code overlap in `grid-template-columns: 1fr auto` layouts. Blocks with only spacing/break properties (`margin`, `break-inside`) and blocks placed inside `auto` grid tracks no longer receive a synthetic `width: 100%` that crushes neighboring `fr` columns.
+- **Dynamic `:root` CSS variables across components:** Document data bindings are now emitted before component definitions and dynamic `:root` tokens (such as `--accent: {accent_color}`) are evaluated into `__pp_theme` and resolved without colliding with component props (fixes `unknown variable 'accent_color'` in `std/comp/callout`).
+- **`std/comp/letter-footer`:** Typed `columns` as `[string]`, added support for nested line arrays (`[[string]]`) and `{ title?, lines }` column objects, documented schemas in `papyros skill std`, and displayed list/object prop types in `papyros std`.
+
+### Templates, tables & frontmatter
+- **Block-level `{#each}` paragraphs:** Consecutive paragraphs rendered inside a block-level `{#each}` loop (e.g. inside `<din5008-b>`) are now cleanly separated instead of concatenated without a break, while inline `{#each}` loops remain inline.
+- **Dynamic table columns (`{#each}` / `{#if}` in `<tr>`):** Table column counts are now computed dynamically at runtime when the first `<tr>` uses `{#each}` or `{#if}` (including `<tbody>`-only tables without `<thead>`), instead of collapsing to a single column.
+- **Frontmatter YAML prop defaults:** Unquoted prop defaults containing `:` (e.g. `signer_name: string = "Im Auftrag: K. Meier"`, `sender: object = { name: "..." }`) and unquoted compound list/object defaults (`[string] = [...]`) now parse cleanly instead of being misread as nested YAML mappings.
+- **HTML entities in text nodes:** Named entities (`&lt;`, `&gt;`, `&amp;`, `&nbsp;`, `&ndash;`, `&mdash;`, `&euro;`, German umlauts, …) and numeric entities (`&#…;`, `&#x…;`) are decoded in text and `<comp>` bodies while leaving code spans, code blocks, math, and escaped `\&…` untouched.
+- **Inline `<svg>` interpolation:** `{expr}` placeholders inside inline `<svg>…</svg>` are now evaluated with XML escaping and automatic color-to-hex conversion, while preserving `<style>…</style>`, comments, and CDATA blocks.
+
 ## 0.0.1 – 2026-12-14
 
 First tagged version, not yet published.

@@ -408,7 +408,8 @@ fn parse_selector(s: &str) -> Result<Selector, String> {
 
 // ── Werte ─────────────────────────────────────────────────────────
 
-fn dyn_expr(v: &str) -> Option<Result<String, String>> {
+/// Liefert den inneren Ausdruck von `{…}`, falls `v` ein einziger geklammerter Ausdruck ist.
+pub(crate) fn dyn_expr_inner(v: &str) -> Option<&str> {
     let t = v.trim();
     if t.starts_with('{') && t.ends_with('}') && t.len() >= 2 {
         // Prüfen, ob die äußerste `{` wirklich erst am Ende schließt – Klammern in
@@ -429,10 +430,13 @@ fn dyn_expr(v: &str) -> Option<Result<String, String>> {
                 _ => {}
             }
         }
-        let inner = t[1..t.len() - 1].trim();
-        return Some(crate::expr::translate(inner));
+        return Some(t[1..t.len() - 1].trim());
     }
     None
+}
+
+fn dyn_expr(v: &str) -> Option<Result<String, String>> {
+    dyn_expr_inner(v).map(crate::expr::translate)
 }
 
 /// Zahl für Typst formatieren (ohne überflüssige Nullen).

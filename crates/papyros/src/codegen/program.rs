@@ -77,25 +77,50 @@ impl<'a> Gen<'a> {
             }
         }
         let mut theme_entries = vec![];
+        let mut dyn_theme_vars: Vec<(String, String, String)> = vec![];
         for (k, v) in &self.theme_vars {
             let resolved = css::resolve_vars(v, &self.theme_vars).unwrap_or_else(|_| v.clone());
             let name = k.trim_start_matches("--");
-            theme_entries.push(format!("{}: {}", quote(name), quote(&theme_value(&resolved))));
+            if let Some(inner) = css::dyn_expr_inner(&resolved) {
+                dyn_theme_vars.push((k.clone(), name.to_string(), inner.to_string()));
+            } else {
+                theme_entries.push(format!("{}: {}", quote(name), quote(&theme_value(&resolved))));
+            }
         }
         self.w(&format!(
             "#let __pp_theme = ({})\n#let __pp_var(name, default) = __pp_theme.at(name, default: default)\n#let __pp_color(name, default) = __pp_color_val(__pp_theme.at(name, default: default))\n",
             if theme_entries.is_empty() { ":".to_string() } else { theme_entries.join(", ") }
         ));
 
+        // Daten vor Komponenten binden, damit dynamische `:root`-Tokens (`--accent: {accent_color}`)
+        // in Komponenten verfügbar sind und nicht an unbekannten Variablen scheitern.
+        self.mark(&entry, 1);
+        self.data_bindings(&entry, data);
+
+        // Dynamische `:root`-Tokens nach den Datenbindungen in `__pp_theme` auswerten und
+        // für Komponenten/CSS über `__pp_var(…)` auflösen (vermeidet Namenskollisionen mit
+        // gleichnamigen Komponenten-Props).
+        if !dyn_theme_vars.is_empty() {
+            let mut dyn_entries = vec![];
+            for (k, name, inner) in dyn_theme_vars {
+                let expr = self.expr(&entry, 1, &inner);
+                dyn_entries.push(format!(
+                    "{}: {{ let __v = ({expr}); if std.type(__v) == std.color {{ __v.to-hex() }} else {{ __v }} }}",
+                    quote(&name)
+                ));
+                // Kein `var(` im Funktionsnamen – `css::resolve_vars` sucht nach `var(`.
+                self.theme_vars.insert(k, format!("{{__pp_tok({})}}", quote(&name)));
+            }
+            self.w(&format!(
+                "#let __pp_theme = __pp_theme + ({})\n#let __pp_tok(name) = __pp_theme.at(name, default: none)\n",
+                dyn_entries.join(", ")
+            ));
+        }
+
         // Komponenten
         for comp in &unit.components {
             self.component_def(comp);
         }
-
-        // Daten: Marke setzen, damit Fehler hier nicht auf die zuletzt geladene
-        // Komponente zeigen.
-        self.mark(&entry, 1);
-        self.data_bindings(&entry, data);
 
         // Globale Einstellungen
         self.mark(&entry, 1);

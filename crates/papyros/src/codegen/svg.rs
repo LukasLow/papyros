@@ -44,7 +44,11 @@ impl<'a> Gen<'a> {
                     svg.insert_str(4, " xmlns=\"http://www.w3.org/2000/svg\"");
                 }
             }
-            quote(&svg)
+            if !source.is_empty() {
+                self.interpolate_inline_svg(ctx, &svg, line)
+            } else {
+                quote(&svg)
+            }
         };
         let size = |name: &str, g: &mut Self| -> Option<String> {
             // Dynamische Größen sind Zahlen oder Text (`{20}`, `{"5mm"}`) → über
@@ -126,6 +130,116 @@ impl<'a> Gen<'a> {
         self.boxed(ctx, &styled_el, &styled, dyn_class.as_ref(), &|g: &mut Gen, _ctx: &Ctx, _| g.w(&format!("#{img};")));
         self.w(";");
     }
+
+    /// Wertet `{ausdruck}`-Platzhalter in Inline-`<svg>`-Inhalten aus (`__pp_svg_val` konvertiert
+    /// Farben zu Hex und escaped XML-Sonderzeichen). `<style>…</style>`, Kommentare und CDATA
+    /// bleiben unverändert; `\{` erzeugt eine literale `{`.
+    fn interpolate_inline_svg(&mut self, ctx: &Ctx, svg: &str, line: usize) -> String {
+        let bytes = svg.as_bytes();
+        let mut parts: Vec<String> = vec![];
+        let mut lit = String::new();
+        let mut has_dynamic = false;
+        let mut i = 0usize;
+        while i < bytes.len() {
+            // XML-Kommentar unverändert übernehmen
+            if svg[i..].starts_with("<!--") {
+                let end = svg[i + 4..].find("-->").map_or(bytes.len(), |e| i + 4 + e + 3);
+                lit.push_str(&svg[i..end]);
+                i = end;
+                continue;
+            }
+            // CDATA unverändert übernehmen
+            if svg[i..].starts_with("<![CDATA[") {
+                let end = svg[i + 9..].find("]]>").map_or(bytes.len(), |e| i + 9 + e + 3);
+                lit.push_str(&svg[i..end]);
+                i = end;
+                continue;
+            }
+            // `<style>…</style>` im SVG enthält CSS-Klammern und wird nicht interpoliert
+            if bytes[i] == b'<'
+                && bytes.len() >= i + 6
+                && bytes[i..i + 6].eq_ignore_ascii_case(b"<style")
+                && matches!(bytes.get(i + 6), Some(b' ' | b'\t' | b'\n' | b'\r' | b'>'))
+            {
+                let end = find_ci(&svg[i + 6..], "</style>")
+                    .map_or(bytes.len(), |e| i + 6 + e + 8);
+                lit.push_str(&svg[i..end]);
+                i = end;
+                continue;
+            }
+            // Escape `\{` → literale `{`
+            if bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'{') {
+                lit.push('{');
+                has_dynamic = true;
+                i += 2;
+                continue;
+            }
+            if bytes[i] == b'{'
+                && let Some(close) = match_svg_brace(svg, i)
+            {
+                    let inner = svg[i + 1..close].trim();
+                    if !inner.is_empty() {
+                        if !lit.is_empty() {
+                            parts.push(quote(&std::mem::take(&mut lit)));
+                        }
+                        let expr_line = line + svg[..i].bytes().filter(|&b| b == b'\n').count();
+                        let e = self.expr(ctx.file, expr_line, inner);
+                        parts.push(format!("__pp_svg_val(({e}))"));
+                        has_dynamic = true;
+                        i = close + 1;
+                        continue;
+                    }
+            }
+            let ch = svg[i..].chars().next().unwrap();
+            lit.push(ch);
+            i += ch.len_utf8();
+        }
+        if !has_dynamic {
+            return quote(svg);
+        }
+        if !lit.is_empty() {
+            parts.push(quote(&lit));
+        }
+        if parts.len() == 1 {
+            parts.remove(0)
+        } else {
+            format!("__pp_concat({})", parts.join(", "))
+        }
+    }
+}
+
+/// Findet die schließende `}` zu `open` (ignoriert Strings und verschachtelte `{…}`).
+fn match_svg_brace(s: &str, open: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut depth = 0usize;
+    let mut in_str: Option<u8> = None;
+    let mut i = open;
+    while i < b.len() {
+        let c = b[i];
+        if let Some(q) = in_str {
+            if c == b'\\' {
+                i += 2;
+                continue;
+            }
+            if c == q {
+                in_str = None;
+            }
+        } else {
+            match c {
+                b'"' | b'\'' => in_str = Some(c),
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(i);
+                    }
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Position von `pat` (ASCII) in `s` – Groß-/Kleinschreibung egal.
@@ -171,6 +285,8 @@ pub(super) fn strip_root_attrs(svg: &str, remove: &[&str]) -> String {
             if let Some(&q) = bytes.get(i).filter(|q| **q == b'"' || **q == b'\'') {
                 let close = svg[i + 1..].find(q as char).map_or(bytes.len(), |e| i + 1 + e);
                 i = close + 1;
+            } else if bytes.get(i) == Some(&b'{') {
+                i = match_svg_brace(svg, i).map_or(bytes.len(), |c| c + 1);
             } else {
                 while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
                     i += 1;

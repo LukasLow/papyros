@@ -256,6 +256,7 @@ fn std_listet_papier_normen_und_bausteine() {
     // Pflicht-Props ohne `?`, optionale mit.
     assert!(text.contains("recipient"), "die Props von din5008-b fehlen: {text}");
     assert!(text.contains("format?"), "optionale Props sind nicht als optional markiert: {text}");
+    assert!(text.contains("columns: [string]"), "Prop-Typ von letter-footer fehlt: {text}");
 }
 
 // ------------------------------------------------- Beispielprojekte über die CLI

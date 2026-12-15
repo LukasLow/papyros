@@ -148,6 +148,12 @@ impl<'a> Gen<'a> {
                         children.push(child.clone());
                     }
                 }
+                let auto_tracks = if l.display == Display::Grid {
+                    let cols = l.grid_columns.as_deref().unwrap_or("(1fr,)");
+                    parse_auto_tracks(cols)
+                } else {
+                    vec![]
+                };
                 self.w("let cells = (");
                 // Eigene Komponenten sind eine Zelle: ihre Kinder sind Slots/Props, keine
                 // Grid-Kinder – sonst verschluckt das Raster den Komponentenaufruf ganz.
@@ -155,6 +161,8 @@ impl<'a> Gen<'a> {
                     self.w("[");
                     content(self, &inner_ctx, true);
                     self.w("],");
+                } else if auto_tracks.iter().any(|&a| a) {
+                    self.cells_with_tracks(&inner_ctx, &children, &auto_tracks);
                 } else {
                     self.cells(&inner_ctx, &children);
                 }
@@ -320,9 +328,10 @@ impl<'a> Gen<'a> {
             // Typst nimmt die Box-Werte als Dict: Klassen zuerst, `style` zuletzt.
             if is_block {
                 // Wie in CSS füllen gestylte Blöcke die Breite (außer frei platziert,
-                // zentriert oder in einer flex-Zeile).
+                // zentriert, in einer flex-Zeile oder in einer `auto`-Grid-Spalte).
+                // Reine Abstands-/Umbruch-Eigenschaften (`above`/`below`/`breakable`) brauchen kein `width: 100%`.
                 if !ctx.in_flex && s.position.is_none() && !s.center_block && !s.right_block {
-                    self.w("if __b.len() > 0 and \"width\" not in __b { __b = __b + (width: 100%) }\n");
+                    self.w("if (\"fill\" in __b or \"stroke\" in __b or \"inset\" in __b or \"radius\" in __b or \"clip\" in __b) and \"width\" not in __b { __b = __b + (width: 100%) }\n");
                 }
                 self.w("if __b.len() > 0 { c = std.block(..__b, c) }");
                 if !el.children.is_empty() {
@@ -359,9 +368,11 @@ impl<'a> Gen<'a> {
             if s.background_image.is_some() {
                 self.background(s);
             }
-            // Wie in CSS: gestylte Blöcke füllen die Breite (außer frei platziert, zentriert oder in einer flex-Zeile);
-            // ungestylte Wrapper bleiben auto, damit auto-Spalten im Grid Nachbar-fr-Spalten nicht verdrängen.
-            let fill_width = !box_args.is_empty() || s.background_image.is_some() || s.align.is_some();
+            // Wie in CSS: visuell gestylte Blöcke (Hintergrund, Rahmen, Padding, Ausrichtung) füllen
+            // die Breite (außer frei platziert, zentriert, in flex-Zeilen oder `auto`-Grid-Spalten);
+            // reine `margin`/`break-inside`-Wrapper bleiben auto, damit `auto`-Spalten im Grid `fr`-Spalten nicht verdrängen.
+            let has_box_visual = box_args.iter().any(|(k, _)| matches!(k.as_str(), "fill" | "stroke" | "inset" | "radius" | "clip"));
+            let fill_width = has_box_visual || s.background_image.is_some() || s.align.is_some();
             if is_block && fill_width && s.width.is_none() && s.position.is_none() && !s.center_block && !s.right_block && !ctx.in_flex {
                 box_args.push(("width".into(), "100%".into()));
             }
@@ -549,4 +560,34 @@ impl<'a> Gen<'a> {
         let prefix = if pos.fixed { "context " } else { "" };
         self.w(&format!("c = {prefix}std.place({})\n", a.join(", ")));
     }
+}
+
+/// Zerlegt eine Typst-Spaltenliste wie `"(1fr, auto)"` in Flags je Spalte (`true` = `auto`).
+fn parse_auto_tracks(cols: &str) -> Vec<bool> {
+    let t = cols.trim();
+    let Some(inner) = t.strip_prefix('(').and_then(|s| s.strip_suffix(')')) else {
+        return vec![];
+    };
+    let mut parts = vec![];
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                let s = inner[start..i].trim();
+                if !s.is_empty() {
+                    parts.push(s == "auto");
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = inner[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail == "auto");
+    }
+    parts
 }

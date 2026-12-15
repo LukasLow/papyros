@@ -691,6 +691,15 @@ impl Md<'_> {
                     buf.push('–');
                     i += 2;
                 }
+                '&' => {
+                    if let Some((decoded, next)) = decode_html_entity(c, i) {
+                        buf.push(decoded);
+                        i = next;
+                    } else {
+                        buf.push('&');
+                        i += 1;
+                    }
+                }
                 INLINE_OPEN => {
                     let end = (i..n).find(|&j| c[j] == INLINE_CLOSE).unwrap_or(n);
                     let idx: String = c[i + 1..end].iter().collect();
@@ -709,6 +718,104 @@ impl Md<'_> {
         flush!();
         out
     }
+}
+
+/// HTML-Entity ab `at` (`&lt;`, `&amp;`, `&#123;`, `&#x1F600;` …) decodieren.
+/// Unbekannte Sequenzen bleiben unverändert als Rohtext stehen.
+fn decode_html_entity(c: &[char], at: usize) -> Option<(char, usize)> {
+    if c.get(at) != Some(&'&') {
+        return None;
+    }
+    let max_end = (at + 34).min(c.len());
+    let semi = (at + 1..max_end).find(|&j| c[j] == ';')?;
+    if semi == at + 1 {
+        return None;
+    }
+    let body: String = c[at + 1..semi].iter().collect();
+    let ch = if let Some(num) = body.strip_prefix('#') {
+        let code = if let Some(hex) = num.strip_prefix('x').or_else(|| num.strip_prefix('X')) {
+            if hex.is_empty() || hex.len() > 6 || !hex.chars().all(|x| x.is_ascii_hexdigit()) {
+                return None;
+            }
+            u32::from_str_radix(hex, 16).ok()?
+        } else {
+            if num.is_empty() || num.len() > 7 || !num.chars().all(|x| x.is_ascii_digit()) {
+                return None;
+            }
+            num.parse::<u32>().ok()?
+        };
+        if code == 0 {
+            return None;
+        }
+        char::from_u32(code)?
+    } else {
+        if !body.chars().all(|x| x.is_ascii_alphanumeric()) {
+            return None;
+        }
+        match body.as_str() {
+            "lt" => '<',
+            "gt" => '>',
+            "amp" => '&',
+            "quot" => '"',
+            "apos" => '\'',
+            "nbsp" => '\u{00A0}',
+            "ensp" => '\u{2002}',
+            "emsp" => '\u{2003}',
+            "thinsp" => '\u{2009}',
+            "shy" => '\u{00AD}',
+            "zwnj" => '\u{200C}',
+            "zwj" => '\u{200D}',
+            "ndash" => '–',
+            "mdash" => '—',
+            "hellip" => '…',
+            "bull" => '•',
+            "middot" => '·',
+            "laquo" => '«',
+            "raquo" => '»',
+            "lsaquo" => '‹',
+            "rsaquo" => '›',
+            "ldquo" => '“',
+            "rdquo" => '”',
+            "bdquo" => '„',
+            "lsquo" => '‘',
+            "rsquo" => '’',
+            "sbquo" => '‚',
+            "copy" => '©',
+            "reg" => '®',
+            "trade" => '™',
+            "sect" => '§',
+            "para" => '¶',
+            "deg" => '°',
+            "euro" => '€',
+            "pound" => '£',
+            "yen" => '¥',
+            "cent" => '¢',
+            "times" => '×',
+            "divide" => '÷',
+            "plusmn" => '±',
+            "minus" => '−',
+            "ne" => '≠',
+            "le" => '≤',
+            "ge" => '≥',
+            "approx" => '≈',
+            "infin" => '∞',
+            "permil" => '‰',
+            "larr" => '←',
+            "rarr" => '→',
+            "uarr" => '↑',
+            "darr" => '↓',
+            "harr" => '↔',
+            "auml" => 'ä',
+            "ouml" => 'ö',
+            "uuml" => 'ü',
+            "Auml" => 'Ä',
+            "Ouml" => 'Ö',
+            "Uuml" => 'Ü',
+            "szlig" => 'ß',
+            _ => return None,
+        }
+    };
+    Some((ch, semi + 1))
 }
 
 fn starts_with(c: &[char], at: usize, pat: &str) -> bool {

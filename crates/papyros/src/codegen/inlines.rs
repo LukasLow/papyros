@@ -199,6 +199,9 @@ impl<'a> Gen<'a> {
                     None => self.w(&format!("#{{ let __pp_s = __pp_iter({l}, budget: __pp_budget); let __pp_budget = __pp_split(__pp_budget, __pp_s.len()); for {var} in __pp_s [")),
                 }
                 self.children(&ctx.conditional(), body, block);
+                if block && !body.is_empty() {
+                    self.w("\n\n");
+                }
                 self.w("]};");
             }
         }
