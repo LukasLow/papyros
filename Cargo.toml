@@ -13,7 +13,7 @@ readme = "README.md"
 [workspace.dependencies]
 papyros = { path = "crates/papyros", version = "0.0.2" }
 papyros-lsp = { path = "crates/papyros-lsp", version = "0.0.2" }
-akku = { version = "0.0.2", default-features = false }
+akku = { version = "0.0.3", default-features = false, features = ["archive", "fs", "json", "yaml"] }
 typst = "0.15.1"
 typst-pdf = "0.15.1"
 typst-svg = "0.15.1"

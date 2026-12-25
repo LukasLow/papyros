@@ -19,23 +19,9 @@ dependencies = [
 
 [[package]]
 name = "akku"
-version = "0.0.2"
+version = "0.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "804487768df4c966bbda1ddf6d98098e5e502856da8aa682d09065b42c66fe13"
-dependencies = [
- "akku-drive",
-]
-
-[[package]]
-name = "akku-drive"
-version = "0.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b8a14e6cd9a538b5f5d2943cacb1b3f8c1b900f7f2ad1a7345c03885715100b"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
+checksum = "c901cc8b9ad50f48ac0ec54b2520e85bddb2c53cb2bd843cff6eb7c7a2fc540b"
 
 [[package]]
 name = "approx"
@@ -1359,7 +1345,7 @@ dependencies = [
 
 [[package]]
 name = "papyros"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "akku",
  "typst",

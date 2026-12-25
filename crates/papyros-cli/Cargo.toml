@@ -22,7 +22,7 @@ path = "src/main.rs"
 [dependencies]
 papyros.workspace = true
 papyros-lsp.workspace = true
-akku = { version = "0.0.2" }
+akku = { version = "0.0.3", features = ["cli", "fs", "http", "json"] }
 
 # Nur für die Ortszeit in `today()` (localtime_r) – steht ohnehin schon im Baum.
 [target.'cfg(unix)'.dependencies]
