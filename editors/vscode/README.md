@@ -25,7 +25,7 @@ Syntax highlighting, Language Server (LSP), formatting, and file icons for [papy
 cd editors/vscode
 npm ci                      # installs vscode-languageclient (official LSP client)
 npx @vscode/vsce package
-code --install-extension papyros-0.0.2.vsix
+code --install-extension papyros-0.0.3.vsix
 ```
 
 The extension uses Microsoft's `vscode-languageclient`; the server debounces typing

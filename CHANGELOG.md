@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.3 – 2026-12-25
+
+- **Dependencies:** Upgraded `akku` from `0.0.2` to `0.0.3` with explicit minimal feature flags (`archive`, `fs`, `json`, `yaml` in the workspace; `cli`, `fs`, `http`, `json` in `papyros-cli`), dropping the transitive proc-macro dependency `akku-drive`.
+- **Maintenance:** Added `.github/dependabot.yml` for `cargo` (`/` and `/fuzz`), `npm` (`/editors/vscode`), and `github-actions`.
+
 ## 0.0.2 – 2026-12-15
 
 Bugfixes and usability improvements from real-world batch builds and multi-page document tests.
