@@ -3,7 +3,7 @@
 use papyros::{Options, Project, parse_json};
 
 fn body_after_prelude(src: &str) -> String {
-    let marker = "// ── Ende Prelude ─────────────────────────────────────────────────\n";
+    let marker = "// ── Ende Prelude ─────────────────────────────────────────────────";
     let rest = src.split_once(marker).map_or(src, |(_, r)| r);
     rest.trim().to_string()
 }

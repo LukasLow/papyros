@@ -3,7 +3,7 @@
 
 use papyros::{Options, Project, parse_json};
 
-const PRELUDE_ENDE: &str = "// ── Ende Prelude ─────────────────────────────────────────────────\n";
+const PRELUDE_ENDE: &str = "// ── Ende Prelude ─────────────────────────────────────────────────";
 
 const SVG_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="currentColor"/></svg>"#;
 
