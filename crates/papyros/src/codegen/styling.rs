@@ -757,17 +757,26 @@ pub(super) fn same_layout(a: &Styled, b: &Styled) -> bool {
 
 /// Layout-Varianten eines Elements: je dynamischer Klasse mit eigener Layout-Wirkung eine,
 /// in umgekehrter Kaskaden-Reihenfolge (die zuletzt passende Klasse gewinnt), die Basis zuletzt.
-pub(super) fn layout_variants(s: &Styled, dyn_class: Option<&DynClass>) -> Vec<(Option<String>, Styled)> {
-    let mut out: Vec<(Option<String>, Styled)> = vec![];
+/// Aufeinanderfolgende Klassen mit identischem Layout werden zu einer `or`-Bedingung zusammengefasst,
+/// ohne die Kaskadenreihenfolge gegenüber dazwischenliegenden Layouts zu verändern.
+pub(super) fn layout_variants(s: &Styled, dyn_class: Option<&DynClass>) -> Vec<(Vec<String>, Styled)> {
+    let mut out: Vec<(Vec<String>, Styled)> = vec![];
     if let Some(dy) = dyn_class {
         for (name, st) in dy.rules.iter().rev() {
             let st = merge_layout(s, st);
-            if same_layout(&st, s) || out.iter().any(|(_, v)| same_layout(v, &st)) {
+            if let Some((names, prev)) = out.last_mut()
+                && same_layout(prev, &st)
+            {
+                names.push(name.clone());
                 continue;
             }
-            out.push((Some(name.clone()), st));
+            out.push((vec![name.clone()], st));
+        }
+        // Nachgestellte Varianten mit Basis-Layout fallen ohnehin ins abschließende `else`.
+        while out.last().is_some_and(|(_, st)| same_layout(st, s)) {
+            out.pop();
         }
     }
-    out.push((None, s.clone()));
+    out.push((vec![], s.clone()));
     out
 }

@@ -495,11 +495,19 @@ pub fn color(v: &str) -> Result<String, String> {
     if let Some(res) = dyn_expr(v) {
         return res.map(|e| format!("__pp_color_val(({e}))"));
     }
-    if v == "transparent" || v == "none" {
+    if v.eq_ignore_ascii_case("transparent") || v.eq_ignore_ascii_case("none") {
         return Ok("none".into());
     }
     if let Some(hex) = v.strip_prefix('#') {
         if matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            let zero_alpha = match hex.len() {
+                4 => hex.ends_with('0'),
+                8 => hex.ends_with("00"),
+                _ => false,
+            };
+            if zero_alpha {
+                return Ok("none".into());
+            }
             return Ok(format!("std.rgb({})", quote(v)));
         }
         return Err(format!("invalid color `{v}`"));
@@ -526,7 +534,11 @@ pub fn color(v: &str) -> Result<String, String> {
         if !a.is_finite() || !(0.0..=1.0).contains(&a) {
             return Err(format!("opacity in `{v}` must be between 0 and 1 (or 0% and 100%)"));
         }
-        return Ok(format!("std.rgb({r}, {g}, {b}, {}%)", fmt_num((a * 100.0).round())));
+        let pct = (a * 100.0).round();
+        if pct == 0.0 {
+            return Ok("none".into());
+        }
+        return Ok(format!("std.rgb({r}, {g}, {b}, {}%)", fmt_num(pct)));
     }
     if let Some(args) = lower.strip_prefix("cmyk(").and_then(|a| a.strip_suffix(')')) {
         let nums: Vec<&str> = args.split([',', ' ', '/']).filter(|s| !s.is_empty()).collect();
@@ -544,7 +556,7 @@ pub fn color(v: &str) -> Result<String, String> {
             if !factor.is_finite() || !(0.0..=1.0).contains(&factor) {
                 return Err(format!("cmyk() value `{n}` must be between 0 and 1 (or 0% and 100%)"));
             }
-            parts.push(if percent { format!("{}%", fmt_num(x)) } else { fmt_num(x) });
+            parts.push(format!("{}%", fmt_num(factor * 100.0)));
         }
         return Ok(format!("std.cmyk({})", parts.join(", ")));
     }
@@ -611,7 +623,16 @@ pub fn color_hex(v: &str) -> Option<String> {
             Some(hex)
         }
         ("cmyk", 4) => {
-            let factors: Vec<f64> = nums.iter().map(|n| channel(n).map(|c| c / 255.0)).collect::<Option<Vec<_>>>()?;
+            let cmyk_factor = |t: &str| -> Option<f64> {
+                let (num, percent) = match t.trim().strip_suffix('%') {
+                    Some(n) => (n.trim(), true),
+                    None => (t.trim(), false),
+                };
+                let n: f64 = num.parse().ok()?;
+                let f = if percent { n / 100.0 } else { n };
+                (f.is_finite() && (0.0..=1.0).contains(&f)).then_some(f)
+            };
+            let factors: Vec<f64> = nums.iter().map(|n| cmyk_factor(n)).collect::<Option<Vec<_>>>()?;
             let k = 1.0 - factors[3];
             let [r, g, b] = [0, 1, 2].map(|i| to_byte(255.0 * (1.0 - factors[i]) * k));
             Some(format!("#{r:02x}{g:02x}{b:02x}"))
@@ -895,6 +916,7 @@ pub struct Styled {
     pub page: Vec<(String, String)>,
     pub page_margin: Option<[String; 4]>,
     pub page_background_image: Option<(String, String)>,
+    pub page_clear_background_image: bool,
     pub page_hide_header: bool,
     pub page_hide_footer: bool,
 }
@@ -1529,12 +1551,44 @@ pub fn compute_page(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn F
                 "margin-right" => s.page_margin.get_or_insert_with(|| ["auto".into(), "auto".into(), "auto".into(), "auto".into()])[1] = length(v)?,
                 "margin-bottom" => s.page_margin.get_or_insert_with(|| ["auto".into(), "auto".into(), "auto".into(), "auto".into()])[2] = length(v)?,
                 "margin-left" => s.page_margin.get_or_insert_with(|| ["auto".into(), "auto".into(), "auto".into(), "auto".into()])[3] = length(v)?,
-                "background" | "background-color" | "background-image" => {
+                "background-color" => {
+                    s.page.push(("fill".into(), color(v)?));
+                }
+                "background-image" => {
+                    if v.eq_ignore_ascii_case("none") {
+                        s.page_background_image = None;
+                        s.page_clear_background_image = true;
+                    } else {
+                        let mut size = "cover".to_string();
+                        let mut found_url = false;
+                        for tok in split_ws_outside_parens(v) {
+                            if let Some(u) = url(&tok) {
+                                s.page_background_image = Some((resolve_url(&u)?, size.clone()));
+                                s.page_clear_background_image = false;
+                                found_url = true;
+                            } else if tok == "cover" || tok == "contain" {
+                                size = tok.clone();
+                                if let Some(bg) = s.page_background_image.as_mut() {
+                                    bg.1 = tok;
+                                }
+                            } else if !matches!(tok.as_str(), "center" | "no-repeat") {
+                                return Err(format!("invalid @page background-image `{v}` (expected `url(...)` or `none`)"));
+                            }
+                        }
+                        if !found_url {
+                            return Err(format!("invalid @page background-image `{v}` (expected `url(...)` or `none`)"));
+                        }
+                    }
+                }
+                "background" => {
                     let mut rest = vec![];
                     let mut size = "cover".to_string();
+                    let mut found_url = false;
                     for tok in split_ws_outside_parens(v) {
                         if let Some(u) = url(&tok) {
                             s.page_background_image = Some((resolve_url(&u)?, size.clone()));
+                            s.page_clear_background_image = false;
+                            found_url = true;
                         } else if tok == "cover" || tok == "contain" {
                             size = tok.clone();
                             if let Some(bg) = s.page_background_image.as_mut() {
@@ -1543,6 +1597,11 @@ pub fn compute_page(decls: &[Decl], file: &str, vars: &Vars, resolve_url: &dyn F
                         } else if !matches!(tok.as_str(), "center" | "no-repeat") {
                             rest.push(tok);
                         }
+                    }
+                    if !found_url {
+                        // CSS-Shorthand `background: ...` ohne `url(...)` setzt ein früheres Hintergrundbild zurück.
+                        s.page_background_image = None;
+                        s.page_clear_background_image = true;
                     }
                     if !rest.is_empty() {
                         s.page.push(("fill".into(), color(&rest.join(" "))?));

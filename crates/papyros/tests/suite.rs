@@ -73,3 +73,5 @@ mod qr_codes;
 mod security;
 #[path = "feedback-0-0-2.rs"]
 mod feedback_0_0_2;
+#[path = "release-0-0-4.rs"]
+mod release_0_0_4;

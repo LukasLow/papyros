@@ -86,6 +86,7 @@ fn format_body(body: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut i = 0usize;
     let mut indent: usize = 0;
+    let mut list_base_indent: Option<usize> = None;
     let mut in_fence: Option<(char, usize)> = None;
     let mut in_math_block = false;
     let mut in_multiline_tag = false;
@@ -151,6 +152,7 @@ fn format_body(body: &str) -> String {
 
         // 4. Blank lines: collapse multiple blank lines into one.
         if trimmed.is_empty() {
+            list_base_indent = None;
             if !prev_blank {
                 out.push(String::new());
                 prev_blank = true;
@@ -237,6 +239,7 @@ fn format_body(body: &str) -> String {
 
         // 9. Control flow closing / middle lines (`{/if}`, `{/each}`, `{:else...}`).
         if trimmed.starts_with("{/") {
+            list_base_indent = None;
             indent = indent.saturating_sub(1);
             let pad = INDENT.repeat(indent);
             out.push(format!("{pad}{trimmed}"));
@@ -245,6 +248,7 @@ fn format_body(body: &str) -> String {
             continue;
         }
         if trimmed.starts_with("{:") {
+            list_base_indent = None;
             let clause_indent = indent.saturating_sub(1);
             let pad = INDENT.repeat(clause_indent);
             out.push(format!("{pad}{trimmed}"));
@@ -255,6 +259,7 @@ fn format_body(body: &str) -> String {
 
         // 10. Closing tag on its own line (`</Tag>`).
         if is_standalone_close_tag(trimmed) {
+            list_base_indent = None;
             indent = indent.saturating_sub(1);
             let pad = INDENT.repeat(indent);
             out.push(format!("{pad}{trimmed}"));
@@ -289,6 +294,7 @@ fn format_body(body: &str) -> String {
 
         // 13. Standalone opening block tag (`<Tag ...>` without `/>` and without matching `</Tag>` on same line).
         if is_standalone_open_block_tag(trimmed) {
+            list_base_indent = None;
             let pad = INDENT.repeat(indent);
             out.push(format!("{pad}{trimmed}"));
             indent += 1;
@@ -301,9 +307,30 @@ fn format_body(body: &str) -> String {
         // Preserve relative Markdown list sub-indentation if inside a list; otherwise indent to current block depth.
         let pad = INDENT.repeat(indent);
         if indent == 0 {
+            list_base_indent = None;
             out.push(raw.to_string());
         } else {
-            out.push(format!("{pad}{trimmed}"));
+            let leading = leading_spaces(raw);
+            if is_markdown_list_item(trimmed) {
+                match list_base_indent {
+                    Some(base) if leading > base => {
+                        let extra = " ".repeat(leading - base);
+                        out.push(format!("{pad}{extra}{trimmed}"));
+                    }
+                    _ => {
+                        list_base_indent = Some(leading);
+                        out.push(format!("{pad}{trimmed}"));
+                    }
+                }
+            } else if let Some(base) = list_base_indent
+                && leading > base
+            {
+                let extra = " ".repeat(leading - base);
+                out.push(format!("{pad}{extra}{trimmed}"));
+            } else {
+                list_base_indent = None;
+                out.push(format!("{pad}{trimmed}"));
+            }
         }
         prev_blank = false;
         i += 1;
@@ -313,6 +340,18 @@ fn format_body(body: &str) -> String {
         out.pop();
     }
     out.join("\n")
+}
+
+fn leading_spaces(raw: &str) -> usize {
+    raw.chars().take_while(|&c| c == ' ' || c == '\t').map(|c| if c == '\t' { 2 } else { 1 }).sum()
+}
+
+fn is_markdown_list_item(trimmed: &str) -> bool {
+    if trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ ") {
+        return true;
+    }
+    let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+    digits > 0 && (trimmed[digits..].starts_with(". ") || trimmed[digits..].starts_with(") "))
 }
 
 fn opening_fence(trimmed: &str) -> Option<(char, usize)> {

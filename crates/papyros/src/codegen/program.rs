@@ -423,6 +423,9 @@ impl<'a> Gen<'a> {
                         if s.page_margin.is_some() {
                             margin = s.page_margin;
                         }
+                        if s.page_clear_background_image {
+                            bg = None;
+                        }
                         if s.page_background_image.is_some() {
                             bg = s.page_background_image;
                         }
@@ -450,7 +453,7 @@ impl<'a> Gen<'a> {
                                     .at(&file.path, r.line),
                             );
                         }
-                        if !s.page.is_empty() || s.page_background_image.is_some() {
+                        if !s.page.is_empty() || s.page_background_image.is_some() || s.page_clear_background_image {
                             self.warnings.push(
                                 Diagnostic::warning("`@page :first { background: ... }`/`size` is not supported – Typst uses one page background and size for all pages")
                                     .at(&file.path, r.line),

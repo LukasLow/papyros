@@ -151,7 +151,7 @@ pub const PAGE: &str = r#"<!doctype html>
   #err { top: 37px; background: #3a1010; color: #ffd7d7; border-color: #7f1d1d; }
   #warn { top: 37px; background: #3a2c10; color: #ffe9b5; border-color: #7f5d1d; }
   #pages { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 20px 16px 40px; }
-  .sheet { background: #fff; box-shadow: 0 8px 28px rgba(0,0,0,.45); max-width: min(92vw, 900px); line-height: 0; }
+  .sheet { background: repeating-conic-gradient(#e5e7eb 0 25%, #ffffff 0 50%) 50% / 16px 16px; box-shadow: 0 8px 28px rgba(0,0,0,.45); max-width: min(92vw, 900px); line-height: 0; }
   .sheet svg { width: 100%; height: auto; display: block; }
 </style></head>
 <body>
@@ -179,7 +179,7 @@ pub const PAGE: &str = r#"<!doctype html>
       document.getElementById('info').textContent = s.info;
       const hatFehler = !zeige('err', s.errors);
       // Warnungen nur zeigen, wenn kein Fehler steht (Fehler haben Vorrang).
-      zeige('warn', hatFehler ? s.warnings : '');
+      zeige('warn', !hatFehler ? s.warnings : '');
       if (s.version > v) {
         v = s.version;
         document.getElementById('pdf-link').href = '/pdf?v=' + v;
@@ -472,4 +472,21 @@ pub fn run(m: &Matches) -> Result<(), Vec<Diagnostic>> {
     // akku::http::main ist als Attribut für `main` gedacht; hier läuft der Server als Unterbefehl.
     akku::http::__private::run(app.serve(&addr))
         .map_err(|e| vec![Diagnostic::error(format!("Server: {e}"))])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PAGE;
+
+    #[test]
+    fn watch_html_shows_warnings_when_no_error_and_checkerboard_for_transparency() {
+        assert!(
+            PAGE.contains("zeige('warn', !hatFehler ? s.warnings : '');"),
+            "warnings banner must display when there is no build error"
+        );
+        assert!(
+            PAGE.contains("repeating-conic-gradient"),
+            ".sheet should show a checkerboard behind transparent pages"
+        );
+    }
 }

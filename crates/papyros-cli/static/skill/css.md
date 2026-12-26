@@ -1,7 +1,7 @@
 # Scoped print CSS
 
 - Theme variables: `:root { --accent: #1d4e89; --text: #111827; --muted: #6b7280; --surface: #f8fafc; --border: #e5e7eb; --radius: 2mm; }`
-- Pages: `@page { size: a4; margin: 20mm; }`, plus `@page :first`, `@page :left`, `@page :right`.
+- Pages: `@page { size: a4; margin: 20mm; background: transparent; }`, plus `@page :first`, `@page :left`, `@page :right`. Use `background: transparent` (or `none`) for transparent PDF/SVG pages (e.g. overlays on existing PDFs; PDF/A-1b compatible).
 - Scope:
   - `.class` rules in a file's `<style>` apply to that file only.
   - `.css` files imported via `use:` apply globally.

@@ -41,11 +41,12 @@ impl<'a> Gen<'a> {
             // Zur Laufzeit gewinnt die zuletzt passende Klasse; die Basis ist das `else`.
             let mut chain = String::new();
             let mut marks = vec![];
-            for (i, (cls, code, mk)) in parts.iter().enumerate() {
-                let head = match cls {
-                    Some(c) if i == 0 => format!("if {} in __cls {{", quote(c)),
-                    Some(c) => format!(" else if {} in __cls {{", quote(c)),
-                    None => " else {".to_string(),
+            for (i, (classes, code, mk)) in parts.iter().enumerate() {
+                let head = if classes.is_empty() {
+                    " else {".to_string()
+                } else {
+                    let cond = classes.iter().map(|c| format!("{} in __cls", quote(c))).collect::<Vec<_>>().join(" or ");
+                    if i == 0 { format!("if {cond} {{") } else { format!(" else if {cond} {{") }
                 };
                 push_captured(&mut chain, &mut marks, &head, &[]);
                 push_captured(&mut chain, &mut marks, code, mk);
@@ -217,7 +218,9 @@ impl<'a> Gen<'a> {
                         ),
                         _ => (format!("(auto,) * {n}"), "cells".to_string(), gap_c.clone()),
                     };
-                    self.w(&format!("let c = std.grid(columns: {cols}, column-gutter: {gutters}, align: {align}, ..{cells})\n"));
+                    self.w(&format!(
+                        "let c = if cells.len() == 0 {{ [] }} else {{ std.grid(columns: {cols}, column-gutter: {gutters}, align: {align}, ..{cells}) }}\n"
+                    ));
                 }
             }
             _ => {
