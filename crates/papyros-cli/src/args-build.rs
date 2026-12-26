@@ -131,7 +131,7 @@ pub fn out_target(path: &Path, out: Option<&str>, docs: usize, ext: &str) -> Res
         };
     }
     let ziel = PathBuf::from(out);
-    if docs != 1 || out.ends_with('/') || (ziel.exists() && ziel.is_dir()) {
+    if docs != 1 || out.ends_with('/') || out.ends_with('\\') || (ziel.exists() && ziel.is_dir()) {
         if ziel.exists() && !ziel.is_dir() {
             return Err(vec![Diagnostic::error(format!(
                 "{out}: is a file, expected an output directory ({docs} documents)"
@@ -387,7 +387,8 @@ mod tests {
         assert_eq!(out_target(projekt, Some("/tmp/bericht"), 1, "pdf").unwrap(), OutTarget::File(PathBuf::from("/tmp/bericht.pdf")));
         assert_eq!(out_target(projekt, Some("/tmp/bericht"), 1, "svg").unwrap(), OutTarget::File(PathBuf::from("/tmp/bericht.svg")));
         // Ein vorhandener Ordner gewinnt gegen die Datei-Annahme.
-        assert_eq!(out_target(projekt, Some("/tmp"), 1, "pdf").unwrap(), OutTarget::Dir(PathBuf::from("/tmp")));
+        let vorhanden = projekt_ordner();
+        assert_eq!(out_target(projekt, Some(vorhanden.to_str().unwrap()), 1, "pdf").unwrap(), OutTarget::Dir(vorhanden));
         // Abschließender `/` erzwingt den Ordner.
         assert_eq!(out_target(projekt, Some("/tmp/pdfs/"), 1, "pdf").unwrap(), OutTarget::Dir(PathBuf::from("/tmp/pdfs/")));
     }

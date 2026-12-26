@@ -80,7 +80,12 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     // Handle `file://localhost/...`
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
     let decoded = percent_decode(rest);
-    Some(PathBuf::from(decoded))
+    // On Windows, `file:///C:/foo` (or `file:///c%3A/foo`) has a leading `/` before the drive letter.
+    let path = match decoded.as_bytes() {
+        [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => &decoded[1..],
+        _ => decoded.as_str(),
+    };
+    Some(PathBuf::from(path))
 }
 
 /// Convert a local filesystem path into a `file://` URI.
