@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.4 – 2026-12-26
+
+### Features
+- **Transparent page background (`@page { background: transparent; }`):** Made `transparent` and `none` case-insensitive in `css::color()`, mapped zero-alpha colors (`rgba(..., 0)`, `#rrggbb00`) to Typst `fill: none` (keeping transparent PDFs valid under PDF/A-1b and removing the white background rectangle in SVG output for PDF/SVG overlays), properly cascaded `background: transparent` / `background-image: none` over earlier `@page { background-image: ... }` rules, added a checkerboard canvas behind pages in `papyros watch`, and documented transparent pages in `papyros skill css`.
+
+### Bugfixes
+- **Empty `display: flex` with `justify-content`:** Guarded empty flex containers (`cells.len() == 0`) in codegen so `justify-content: flex-end | center | space-between | space-around | space-evenly` no longer crashes Typst with a negative array repeat count.
+- **Dynamic `class={expr}` layout cascade:** Preserved all dynamic classes sharing identical layout rules using combined `or` conditions while keeping exact CSS cascade order for interleaved layouts.
+- **`papyros watch` warnings banner:** Fixed the inverted `hatFehler` condition in the live-preview UI so compiler warnings are shown after successful builds.
+- **Unitless `cmyk(c, m, y, k)` colors:** Emitted Typst percentage ratios (`std.cmyk(0%, 80%, 100%, 0%)`) instead of invalid bare floats in `css::color()`, and fixed `css::color_hex()` scaling for `0..=1` CMYK channels.
+- **Formatter nested Markdown lists:** Preserved relative sub-item indentation for nested Markdown lists inside indented block tags (`<A4>`, `<comp>`, `{#if}`, `{#each}`) in `papyros fmt`.
+
+### CI & Packaging
+- **GitHub Actions release automation:** Added `.github/workflows/release.yml` using crates.io Trusted Publishing (OIDC) to publish all workspace crates and create tagged GitHub Releases automatically.
+- **Windows & VS Code CI fixes:** Gated the Unix shell test in `papyros-wasm` with `#[cfg(unix)]` and removed the redundant `editors/vscode/.vscodeignore` conflicting with `package.json` `"files"`.
+
 ## 0.0.3 – 2026-12-25
 
 - **Dependencies:** Upgraded `akku` from `0.0.2` to `0.0.3` with explicit minimal feature flags (`archive`, `fs`, `json`, `yaml` in the workspace; `cli`, `fs`, `http`, `json` in `papyros-cli`), dropping the transitive proc-macro dependency `akku-drive`.

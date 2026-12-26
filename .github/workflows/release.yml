@@ -73,7 +73,7 @@ jobs:
         if: env.SKIP != '1'
         run: |
           python3 - "$VERSION" <<'PY'
-          import re, sys
+          import os, re, sys
           from pathlib import Path
 
           version = sys.argv[1]
@@ -82,7 +82,7 @@ jobs:
           start = next((i for i, l in enumerate(lines) if pat.match(l)), None)
           if start is None:
               print(f"no CHANGELOG.md section for {version}; Cargo.toml change is not a release")
-              with open(sys.path[0] if False else __import__("os").environ["GITHUB_ENV"], "a") as f:
+              with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
                   f.write("SKIP=1\n")
               sys.exit(0)
           end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
