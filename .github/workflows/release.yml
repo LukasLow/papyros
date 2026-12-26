@@ -1,0 +1,137 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths: ["Cargo.toml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      CARGO_INCREMENTAL: "0"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Read the workspace version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name=="papyros") | .version' \
+            | head -1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+          echo "release version: $version"
+
+      - name: Release guard (0.0.x only)
+        run: |
+          case "$VERSION" in
+            0.0.[0-9]*) ;;
+            *)
+              echo "release: version $VERSION is outside 0.0.x" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Skip when the tag already exists
+        run: |
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "tag $TAG already exists; nothing to publish"
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Skip when the version is already published
+        if: env.SKIP != '1'
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "User-Agent: papyros-release-ci (https://github.com/LukasLow/papyros)" \
+            "https://crates.io/api/v1/crates/papyros-cli/$VERSION")
+          if [ "$code" = "200" ]; then
+            echo "papyros-cli $VERSION is already published; nothing to publish"
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          elif [ "$code" != "404" ]; then
+            echo "crates.io returned $code for papyros-cli $VERSION" >&2
+            exit 1
+          fi
+
+      - name: Extract release notes from CHANGELOG.md
+        if: env.SKIP != '1'
+        run: |
+          python3 - "$VERSION" <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          version = sys.argv[1]
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          pat = re.compile(rf"^## {re.escape(version)}(?:\s|$)")
+          start = next((i for i, l in enumerate(lines) if pat.match(l)), None)
+          if start is None:
+              print(f"no CHANGELOG.md section for {version}; Cargo.toml change is not a release")
+              with open(sys.path[0] if False else __import__("os").environ["GITHUB_ENV"], "a") as f:
+                  f.write("SKIP=1\n")
+              sys.exit(0)
+          end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+          body = "\n".join(lines[start + 1 : end]).strip()
+          if not body:
+              print(f"CHANGELOG.md section for {version} is empty", file=sys.stderr)
+              sys.exit(1)
+          Path("/tmp/release-notes.md").write_text(f"# papyros {version}\n\n{body}\n", encoding="utf-8")
+          PY
+
+      - name: Run workspace test suite
+        if: env.SKIP != '1'
+        run: cargo test --workspace
+
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+        if: env.SKIP != '1'
+
+      - name: Publish workspace crates
+        if: env.SKIP != '1'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          set -euo pipefail
+          publish() {
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              -H "User-Agent: papyros-release-ci (https://github.com/LukasLow/papyros)" \
+              "https://crates.io/api/v1/crates/$1/$VERSION")
+            if [ "$code" = "200" ]; then
+              echo "$1 $VERSION is already published"
+              return 0
+            fi
+            if [ "$code" != "404" ]; then
+              echo "crates.io returned $code for $1 $VERSION" >&2
+              return 1
+            fi
+            cargo publish --locked -p "$1"
+          }
+          publish papyros
+          sleep 15
+          publish papyros-lsp
+          publish papyros-wasm
+          sleep 15
+          publish papyros-cli
+
+      - name: GitHub release and tag
+        if: env.SKIP != '1'
+        run: |
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "papyros $VERSION" \
+            --notes-file /tmp/release-notes.md
