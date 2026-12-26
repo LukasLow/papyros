@@ -75,4 +75,4 @@ use: std/norm/din5008-invoice
 
 XRechnung additionally requires `buyer_reference` (Leitweg-ID), the seller's phone and email, and the buyer's email or `electronic_address`.
 
-Validate the result externally with Mustang-CLI (`scripts/validate-einvoices.sh` in the repo).
+Validate the result externally with `python3 scripts/validate-einvoices.py` (uses `factur-x` and `saxonche` for XSD, XMP/PDF/A-3b metadata, and EN 16931 / XRechnung Schematron).
