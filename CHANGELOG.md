@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.5 – 2026-12-26
+
+### Bugfixes
+- **Windows path & LSP URI handling:** Strip the leading `/` before Windows drive letters in `papyros-lsp` `uri_to_path()` (fixing `file:///C:/…` and `file:///c%3A/…` URIs), recognize trailing `\` in CLI `-o` directory detection, and enforce LF line endings via `.gitattributes` (fixing Windows snapshot and CLI tests).
+
+### CI & Dependencies
+- **Python e-invoice validation (no Java):** Replaced Java/Mustang (`scripts/validate-einvoices.sh`) with `scripts/validate-einvoices.py` using `factur-x` and `saxonche` for PDF/A-3b & Factur-X XMP metadata, Factur-X XSD, EN 16931 CII Schematron, and KoSIT XRechnung 3.0.2 Schematron validation.
+- **Dependencies & Actions:** Updated `libc` to `0.2.192`, `vscode-languageclient` to `12.0.0` (aligning `engines.vscode` to `^1.91.0`), and GitHub Actions (`actions/checkout@v7`, `actions/setup-node@v7`, `actions/setup-python@v7`, `actions/cache@v6`).
+
 ## 0.0.4 – 2026-12-26
 
 ### Features

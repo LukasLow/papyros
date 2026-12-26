@@ -2,7 +2,7 @@
   "name": "papyros",
   "displayName": "papyros",
   "description": "Language support, syntax highlighting, LSP (autocomplete, live diagnostics, formatting), and icons for papyros (.ppr)",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "publisher": "lukaslow",
   "license": "MIT OR Apache-2.0",
   "repository": {
