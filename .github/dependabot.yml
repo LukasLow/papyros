@@ -18,7 +18,7 @@ updates:
     directory: "/editors/vscode"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     labels: ["dependencies"]
 
   - package-ecosystem: github-actions
